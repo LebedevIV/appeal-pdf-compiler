@@ -1,0 +1,260 @@
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Second-Wave Escalation: Brush-Off Rebuttal &amp; Closed Question Matrix</title>
+  <style>
+    @page { size: A4 landscape; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 9.5pt;
+      line-height: 1.38;
+      color: #0f172a;
+      background: #f1f5f9;
+      margin: 0;
+      padding: 14px;
+    }
+    .toolbar {
+      max-width: 273mm;
+      margin: 0 auto 12px auto;
+      padding: 10px 14px;
+      background: #0f2942;
+      color: #ffffff;
+      border-radius: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .toolbar .hint {
+      display: block;
+      font-size: 11px;
+      color: #cbd5e1;
+      margin-top: 2px;
+    }
+    .toolbar-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .toolbar button {
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .toolbar button.primary {
+      background: #059669;
+      border-color: #059669;
+    }
+    .sheet {
+      max-width: 273mm;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 12mm;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+    }
+    h1 {
+      margin: 0 0 6px 0;
+      font-size: 14pt;
+      color: #0f2942;
+      border-bottom: 2px solid #0f2942;
+      padding-bottom: 5px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 14px;
+      margin: 8px 0 12px 0;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid #0f2942;
+      font-size: 8.8pt;
+    }
+    .meta-label {
+      font-weight: 700;
+      color: #334155;
+    }
+    h2 {
+      margin: 12px 0 6px 0;
+      font-size: 11pt;
+      color: #0f2942;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 10px;
+      font-size: 8.6pt;
+    }
+    th, td {
+      border: 1px solid #94a3b8;
+      padding: 5px 7px;
+      vertical-align: top;
+      text-align: left;
+    }
+    thead th {
+      background: #0f2942;
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .col-num {
+      width: 34px;
+      text-align: center;
+      font-weight: 700;
+      background: #f1f5f9;
+      color: #0f2942;
+    }
+    .edit-cell {
+      background: #f8fbff;
+    }
+    .quote-cell {
+      font-style: italic;
+      color: #334155;
+    }
+    .ref-cell {
+      width: 24%;
+      font-weight: 600;
+      color: #0f2942;
+    }
+    .summary-box {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border: 1px solid #94a3b8;
+      border-left: 4px solid #b45309;
+      background: #fffbeb;
+      font-size: 8.8pt;
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .no-print { display: none !important; }
+      .sheet { max-width: none; padding: 0; box-shadow: none; }
+      .edit-cell { background: #ffffff; }
+      thead { display: table-header-group; }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <div>
+      <strong>Second-Wave Anti-Brushoff Matrix</strong>
+      <span class="hint">Click any blue-tinted cell to edit inline, then Print / Save as Vector PDF (A4 Landscape).</span>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" onclick="addRebuttalRow()">+ Add Rebuttal Row</button>
+      <button type="button" onclick="addQuestionRow()">+ Add Question</button>
+      <button type="button" class="primary" onclick="window.print()">Print / Save PDF</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <h1 contenteditable="true">Second-Wave Escalation: Brush-Off Rebuttal &amp; Closed Question Matrix</h1>
+    <div class="meta-grid">
+      <div><span class="meta-label">Oversight / Appellate Authority:</span> <span contenteditable="true">Supervisory Authority / Ombudsman / Inspector General / Appellate Committee</span></div>
+      <div><span class="meta-label">Date Compiled:</span> <span contenteditable="true">2026-10-20</span></div>
+      <div><span class="meta-label">Original Filing:</span> <span contenteditable="true">Original Filing #2026-0412 (submitted 2026-09-14)</span></div>
+      <div><span class="meta-label">Contested Reply:</span> <span contenteditable="true">Agency Reply #18-4/902 (dated 2026-10-12)</span></div>
+    </div>
+
+    <h2>1. Point-by-Point Rebuttal of Formalistic Brush-Off</h2>
+    <table id="rebuttal-table">
+      <thead>
+        <tr>
+          <th style="width:34px;">№</th>
+          <th style="width:23%;">Citizen Argument & Dossier Page</th>
+          <th style="width:23%;">Verbatim Quote from Agency Reply</th>
+          <th style="width:27%;">Factual / Legal Contradiction or Omission</th>
+          <th style="width:23%;">Required Corrective Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="col-num">1</td>
+          <td contenteditable="true" class="edit-cell">Exhibit B (pp. 8–11): Official inspection log confirms 14 unresolved safety violations in the district.</td>
+          <td contenteditable="true" class="edit-cell quote-cell">&quot;Routine monitoring is carried out in accordance with existing schedules; no systemic breaches were noted.&quot;</td>
+          <td contenteditable="true" class="edit-cell">Directly contradicts the agency’s own signed inspection log (Exhibit B, p. 9) and ignores all 14 cited incidents without factual assessment.</td>
+          <td contenteditable="true" class="edit-cell"><strong>Order a substantive on-site audit and issue a written finding addressing each of the 14 documented violations.</strong></td>
+        </tr>
+        <tr>
+          <td class="col-num">2</td>
+          <td contenteditable="true" class="edit-cell">Main Petition §3 (p. 3) &amp; Exhibit C (p. 14): Request for formal statutory interpretation and enforcement timeline.</td>
+          <td contenteditable="true" class="edit-cell quote-cell">&quot;Your appeal has been taken into consideration and forwarded for general information.&quot;</td>
+          <td contenteditable="true" class="edit-cell">Formalistic brush-off: provides zero legal reasoning, no responsible official, and no deadline for corrective action.</td>
+          <td contenteditable="true" class="edit-cell"><strong>Oblige the agency to provide a reasoned, point-by-point written response within the statutory review period.</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>2. Closed Numbered Question Matrix (Anti-Brushoff Checklist)</h2>
+    <table id="question-table">
+      <thead>
+        <tr>
+          <th style="width:34px;">№</th>
+          <th>Concrete Question Requiring a Reasoned Point-by-Point Answer</th>
+          <th style="width:24%;">Linked Evidence in Compiled PDF</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="col-num">Q1</td>
+          <td contenteditable="true" class="edit-cell">Does the agency confirm or contest the authenticity of the 14 recorded incidents listed in Exhibit B? If contested, cite the specific counter-evidence.</td>
+          <td contenteditable="true" class="edit-cell ref-cell">Exhibit B, pp. 8–11 (Bookmark: &quot;Exhibit B&quot;)</td>
+        </tr>
+        <tr>
+          <td class="col-num">Q2</td>
+          <td contenteditable="true" class="edit-cell">Which exact statutory clause justifies postponing mandatory enforcement measures beyond the current quarter?</td>
+          <td contenteditable="true" class="edit-cell ref-cell">Main Petition §2, p. 2</td>
+        </tr>
+        <tr>
+          <td class="col-num">Q3</td>
+          <td contenteditable="true" class="edit-cell">What concrete corrective measures, responsible official, and completion date have been assigned to resolve the violation?</td>
+          <td contenteditable="true" class="edit-cell ref-cell">Main Petition §4, p. 4</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="summary-box">
+      <strong>Legal Notice on Completeness of Review:</strong>
+      Please address every numbered question (Q1–Q3) individually with citations to verifiable records and statutory provisions. Leaving any numbered item unanswered establishes incomplete administrative review for supervisory or judicial appeal.
+    </div>
+  </div>
+  <script>
+    function addRebuttalRow() {
+      var tbody = document.querySelector('#rebuttal-table tbody');
+      if (!tbody) return;
+      var n = tbody.rows.length + 1;
+      var tr = document.createElement('tr');
+      tr.innerHTML =
+        '<td class="col-num">' + n + '</td>' +
+        '<td contenteditable="true" class="edit-cell">Exhibit ..., p. ...</td>' +
+        '<td contenteditable="true" class="edit-cell quote-cell">"Quote from reply..."</td>' +
+        '<td contenteditable="true" class="edit-cell">Why the reply fails to address the evidence...</td>' +
+        '<td contenteditable="true" class="edit-cell"><strong>Specific action requested...</strong></td>';
+      tbody.appendChild(tr);
+    }
+    function addQuestionRow() {
+      var tbody = document.querySelector('#question-table tbody');
+      if (!tbody) return;
+      var n = tbody.rows.length + 1;
+      var tr = document.createElement('tr');
+      tr.innerHTML =
+        '<td class="col-num">Q' + n + '</td>' +
+        '<td contenteditable="true" class="edit-cell">Closed question requiring factual answer...</td>' +
+        '<td contenteditable="true" class="edit-cell ref-cell">Appendix ..., p. ...</td>';
+      tbody.appendChild(tr);
+    }
+  </script>
+</body>
+</html>

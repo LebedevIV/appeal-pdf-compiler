@@ -1,0 +1,6 @@
+{
+  "name": "Appeal PDF Compiler",
+  "description": "Open-source bilingual (EN/RU) browser-local PDF compiler for civic petitions and official appeals under strict portal size limits (2 MB / 5 MB / 10 MB), with vector HTML tables, clickable cloud mirrors, SHA-256 inventories, and offline HTML export. MIT.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

@@ -1,0 +1,363 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+ */
+
+import type {
+  BannerMode,
+  CompilationResult,
+  CompileMode,
+  CompilerSettings,
+  PrivacyRisk,
+  ProjectConfigExport,
+  SectionItem,
+  WebExportFormat,
+} from '../types/compiler';
+import type { AppLocale } from '../i18n/locale';
+import {
+  countExcludedItems,
+  getPortalPresets,
+  isChapterDivider,
+  isSectionCompilable,
+  isSectionExcluded,
+  isSourceExcluded,
+  normalizePageRotation,
+} from './compilerLogic';
+
+export type StudioViewId = 'compiler' | 'templates' | 'methodology' | 'publish' | 'help';
+
+export interface AgentSourceSummary {
+  id: number;
+  kind: SectionItem['sources'][number]['kind'];
+  fileName: string;
+  fileSizeKB: number;
+  fileType: SectionItem['sources'][number]['fileType'];
+  mode: SectionItem['sources'][number]['mode'];
+  bwScan: boolean;
+  pageRange: string;
+  pageOrientation: SectionItem['sources'][number]['pageOrientation'];
+  rotation: number;
+  excluded: boolean;
+  sourceUrl?: string;
+  webExportFormat?: WebExportFormat;
+  webFetchStatus?: SectionItem['sources'][number]['webFetchStatus'];
+  inlineHeading?: string;
+}
+
+export interface AgentSectionSummary {
+  index: number;
+  id: number;
+  title: string;
+  sectionKind: 'document' | 'chapter_divider';
+  excluded: boolean;
+  compilable: boolean;
+  pageOrientation: SectionItem['pageOrientation'];
+  headerMode: BannerMode;
+  bannerNote: string;
+  showCloudPanel: boolean;
+  cloudLinksCount: number;
+  lastSectionKB: number | null;
+  sources: AgentSourceSummary[];
+}
+
+export interface AgentStateSnapshot {
+  apiVersion: string;
+  locale: AppLocale;
+  activeView: StudioViewId;
+  projectTitle: string;
+  isProjectTitleLocked: boolean;
+  settings: CompilerSettings;
+  isCompiling: boolean;
+  statusTone: 'neutral' | 'ok' | 'warn';
+  statusMessage: string;
+  hasActiveSources: boolean;
+  excludedCounts: {
+    excludedSections: number;
+    excludedSources: number;
+    includedSections: number;
+  };
+  sections: AgentSectionSummary[];
+  privacyRisks: Array<{
+    sectionId: number;
+    code: PrivacyRisk['code'];
+    severity: PrivacyRisk['severity'];
+    message: string;
+  }>;
+  compilation: {
+    totalKB: number;
+    totalPages: number;
+    vectorKB: number;
+    rasterKB: number;
+    isUncompressed: boolean;
+    sha256Hex: string;
+    summaryText: string;
+    isStale: boolean;
+  } | null;
+}
+
+export interface AgentCompileResult {
+  ok: boolean;
+  aborted?: boolean;
+  error?: string;
+  totalKB?: number;
+  totalPages?: number;
+  vectorKB?: number;
+  rasterKB?: number;
+  sha256Hex?: string;
+  summaryText?: string;
+  sectionSizes?: Record<number, number>;
+}
+
+export interface AgentCompressionGuideItem {
+  mode: string;
+  bestFor: string;
+  sizeImpact: string;
+  preservesVectorText: boolean;
+}
+
+export interface AgentCapabilityManifest {
+  name: string;
+  apiVersion: string;
+  license: 'MIT';
+  authors: string;
+  privacyModel: string;
+  globalApplicability: string;
+  compressionGuide: AgentCompressionGuideItem[];
+  portalPresets: Array<{ id: string; limitKB: number; label: string }>;
+  methods: string[];
+}
+
+export interface AppealCompilerAgentApi {
+  readonly version: string;
+  getManifest: () => AgentCapabilityManifest;
+  getState: () => AgentStateSnapshot;
+  setLocale: (locale: AppLocale) => void;
+  setView: (view: StudioViewId) => void;
+  setProjectTitle: (title: string, lock?: boolean) => void;
+  setSettings: (patch: Partial<CompilerSettings>) => void;
+  addTextSection: (input: {
+    title: string;
+    heading?: string;
+    text: string;
+    headerMode?: BannerMode;
+    bannerNote?: string;
+  }) => { sectionId: number; index: number };
+  addWebDocSection: (input: {
+    title?: string;
+    url: string;
+    exportFormat?: WebExportFormat;
+  }) => { sectionId: number; index: number };
+  addChapterDivider: (input: {
+    title: string;
+    subtitle?: string;
+    includeToc?: boolean;
+  }) => { sectionId: number; index: number };
+  updateSection: (sectionId: number, patch: Partial<SectionItem>) => boolean;
+  setSectionExcluded: (sectionId: number, excluded: boolean) => boolean;
+  setSourceExcluded: (sectionId: number, sourceId: number, excluded: boolean) => boolean;
+  enableAll: () => void;
+  reorderSection: (fromIndex: number, toIndex: number) => boolean;
+  removeSection: (sectionId: number) => boolean;
+  sortAppendices: () => void;
+  loadDemoPackage: () => void;
+  clearAll: () => void;
+  exportProjectJson: () => ProjectConfigExport;
+  importProjectJson: (payload: string | Record<string, unknown>) => {
+    ok: boolean;
+    sectionCount: number;
+    matchedCount: number;
+    missingCount: number;
+    error?: string;
+  };
+  compile: (options?: { mode?: CompileMode; autoFit?: boolean }) => Promise<AgentCompileResult>;
+  downloadPdf: () => boolean;
+}
+
+export const AGENT_API_VERSION = '1.0.0';
+
+export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
+  const presets = getPortalPresets(locale).map((p) => ({
+    id: p.id,
+    limitKB: p.limitKB,
+    label: p.label,
+  }));
+
+  return {
+    name: 'Appeal PDF Compiler',
+    apiVersion: AGENT_API_VERSION,
+    license: 'MIT',
+    authors: 'Lebedev Igor Viktorovich + Gemini',
+    privacyModel:
+      '100% browser-local PDF compilation, image compression, SHA-256 hashing, and PII scanning. Local files are never uploaded to any server.',
+    globalApplicability:
+      'Universal civic petition & official evidence compiler for any jurisdiction worldwide (parliaments, ministries, regulators, municipalities, ombudsmen, FOI portals) enforcing strict 2 MB / 5 MB / 10 MB PDF attachment limits.',
+    compressionGuide: [
+      {
+        mode: 'vector / vector_text',
+        bestFor:
+          'Main petition text, DOCX/HTML/TXT/MD appendices, tables, and pure text PDFs (court orders, statutes, official letters).',
+        sizeImpact: 'Minimal (~15-60 KB per multi-page text document).',
+        preservesVectorText: true,
+      },
+      {
+        mode: 'smart_images',
+        bestFor:
+          'PDFs combining selectable text/tables with heavy embedded photos (illustrations, street evidence, photo tables, Google Docs PDFs with images).',
+        sizeImpact:
+          '3x-10x smaller by downscaling/recompressing only embedded raster images in-place while keeping 100% of text, tables, and links crisp vector.',
+        preservesVectorText: true,
+      },
+      {
+        mode: 'bwScan (1-bit Flate)',
+        bestFor:
+          'Scanned signature sheets, stamped official letters, contracts, and black-and-white paperwork.',
+        sizeImpact:
+          '2x-5x smaller than JPEG with zero halo artifacts; adaptive local thresholding preserves blue stamps and wet-ink signatures.',
+        preservesVectorText: false,
+      },
+      {
+        mode: 'hybrid_p1_vector',
+        bestFor:
+          'Multi-page PDFs where page 1 is a crisp cover/summary table and pages 2..N are scanned exhibits or photographs.',
+        sizeImpact: 'Page 1 stays lossless vector; pages 2..N are compressed under the portal budget.',
+        preservesVectorText: true,
+      },
+      {
+        mode: 'compress_all + Adaptive Auto-Fit',
+        bestFor:
+          'Pure raster scans and photo batches when total package size must land strictly below a 2 MB / 5 MB / 10 MB portal cap.',
+        sizeImpact:
+          'Adaptive search progressively tunes pixel width (down to 600 px) and JPEG quality (down to 0.15) to maximize legibility right under the byte limit.',
+        preservesVectorText: false,
+      },
+    ],
+    portalPresets: presets,
+    methods: [
+      'getManifest()',
+      'getState()',
+      'setLocale(locale)',
+      'setView(view)',
+      'setProjectTitle(title, lock?)',
+      'setSettings(patch)',
+      'addTextSection({ title, heading?, text, headerMode?, bannerNote? })',
+      'addWebDocSection({ title?, url, exportFormat? })',
+      'addChapterDivider({ title, subtitle?, includeToc? })',
+      'updateSection(sectionId, patch)',
+      'setSectionExcluded(sectionId, excluded)',
+      'setSourceExcluded(sectionId, sourceId, excluded)',
+      'enableAll()',
+      'reorderSection(fromIndex, toIndex)',
+      'removeSection(sectionId)',
+      'sortAppendices()',
+      'loadDemoPackage()',
+      'clearAll()',
+      'exportProjectJson()',
+      'importProjectJson(jsonOrObject)',
+      'compile({ mode?, autoFit? })',
+      'downloadPdf()',
+    ],
+  };
+}
+
+export function buildAgentStateSnapshot(params: {
+  locale: AppLocale;
+  activeView: StudioViewId;
+  projectTitle: string;
+  isProjectTitleLocked: boolean;
+  settings: CompilerSettings;
+  isCompiling: boolean;
+  statusTone: 'neutral' | 'ok' | 'warn';
+  statusMessage: string;
+  sections: SectionItem[];
+  privacyRisks: PrivacyRisk[];
+  compilation: CompilationResult | null;
+  summaryText: string;
+  isCompilationStale: boolean;
+}): AgentStateSnapshot {
+  const {
+    locale,
+    activeView,
+    projectTitle,
+    isProjectTitleLocked,
+    settings,
+    isCompiling,
+    statusTone,
+    statusMessage,
+    sections,
+    privacyRisks,
+    compilation,
+    summaryText,
+    isCompilationStale,
+  } = params;
+
+  return {
+    apiVersion: AGENT_API_VERSION,
+    locale,
+    activeView,
+    projectTitle,
+    isProjectTitleLocked,
+    settings: { ...settings },
+    isCompiling,
+    statusTone,
+    statusMessage,
+    hasActiveSources: sections.some((s) => isSectionCompilable(s)),
+    excludedCounts: countExcludedItems(sections),
+    sections: sections.map((sec, index) => ({
+      index,
+      id: sec.id,
+      title: sec.title,
+      sectionKind: isChapterDivider(sec) ? 'chapter_divider' : 'document',
+      excluded: isSectionExcluded(sec),
+      compilable: isSectionCompilable(sec),
+      pageOrientation: sec.pageOrientation || 'auto',
+      headerMode: sec.headerMode,
+      bannerNote: sec.bannerNote || '',
+      showCloudPanel: sec.showCloudPanel,
+      cloudLinksCount: sec.cloudLinks.filter((l) => l.url.trim().length > 0).length,
+      lastSectionKB: sec.lastSectionKB,
+      sources: sec.sources.map((src) => ({
+        id: src.id,
+        kind: src.kind,
+        fileName: src.fileName,
+        fileSizeKB: src.fileSizeKB,
+        fileType: src.fileType,
+        mode: src.mode,
+        bwScan: src.bwScan,
+        pageRange: src.pageRange,
+        pageOrientation: src.pageOrientation || 'inherit',
+        rotation: normalizePageRotation(src.rotation),
+        excluded: isSourceExcluded(src),
+        ...(src.sourceUrl ? { sourceUrl: src.sourceUrl } : {}),
+        ...(src.webExportFormat ? { webExportFormat: src.webExportFormat } : {}),
+        ...(src.webFetchStatus ? { webFetchStatus: src.webFetchStatus } : {}),
+        ...(src.kind === 'inline_text' && src.inlineHeading
+          ? { inlineHeading: src.inlineHeading }
+          : {}),
+      })),
+    })),
+    privacyRisks: privacyRisks.map((r) => ({
+      sectionId: r.sectionId,
+      code: r.code,
+      severity: r.severity,
+      message: r.message,
+    })),
+    compilation: compilation
+      ? {
+          totalKB: compilation.totalKB,
+          totalPages: compilation.totalPages,
+          vectorKB: compilation.vectorKB,
+          rasterKB: compilation.rasterKB,
+          isUncompressed: Boolean(compilation.isUncompressed),
+          sha256Hex: compilation.sha256Hex,
+          summaryText,
+          isStale: isCompilationStale,
+        }
+      : null,
+  };
+}
+
+declare global {
+  interface Window {
+    __APPEAL_COMPILER_API__?: AppealCompilerAgentApi;
+  }
+}

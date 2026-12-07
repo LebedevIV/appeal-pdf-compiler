@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Universal Template: Signature Sheet &amp; Summary Registry for Collective Civic Petitions</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 10mm 12mm 10mm 12mm;
+    }
+    * {
+      box-sizing: border-box;
+      font-family: Arial, sans-serif !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    body {
+      color: #000000;
+      background-color: #ffffff;
+      margin: 0;
+      padding: 14px 20px;
+      font-size: 11px;
+      line-height: 1.28;
+    }
+    body.studio-embed .toolbar {
+      display: none !important;
+    }
+    @media print {
+      body { padding: 0; }
+      .no-print { display: none !important; }
+      .page-break {
+        page-break-before: always;
+        break-before: page;
+      }
+      .editable-field {
+        background-color: transparent !important;
+        border-bottom: none !important;
+        outline: none !important;
+      }
+      body.print-only-sheet #registrySection { display: none !important; }
+      body.print-only-registry #sheetSection { display: none !important; }
+      body.print-only-registry #registrySection {
+        page-break-before: avoid !important;
+        break-before: avoid !important;
+      }
+    }
+
+    .toolbar {
+      background: #eef3f9;
+      border: 2px solid #142d4c;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      border-radius: 6px;
+      font-size: 12.5px;
+    }
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .toolbar input,
+    .toolbar select {
+      font-size: 12px;
+      padding: 3px 6px;
+      border: 1px solid #94a3b8;
+      border-radius: 4px;
+      background: #ffffff;
+      color: #0f172a;
+    }
+    .btn {
+      background: #142d4c;
+      color: #ffffff;
+      border: none;
+      padding: 7px 13px;
+      border-radius: 4px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn:hover { background: #1f4470; }
+    .btn-outline {
+      background: #ffffff;
+      color: #142d4c;
+      border: 1px solid #142d4c;
+    }
+    .btn-outline:hover { background: #dce6f4; }
+    .btn-green { background: #1b6d2e; }
+    .btn-green:hover { background: #23893b; }
+
+    .editable-field {
+      background-color: #eef6ff;
+      border-bottom: 1px dashed #142d4c;
+      padding: 0 3px;
+      cursor: text;
+    }
+    .editable-field:focus {
+      background-color: #fffde7;
+      outline: 2px solid #142d4c;
+    }
+
+    /* Blank handwritten form ruled lines: full-width, crisp black, ~6.5mm tall for comfortable handwriting */
+    body.blank-mode .editable-field {
+      background-color: transparent;
+      border-bottom: none;
+      padding: 0;
+    }
+    body.blank-mode .sheet-header-box {
+      text-align: left;
+      line-height: 1.45;
+    }
+    body.blank-mode .blank-block-field {
+      display: block;
+      width: 100%;
+    }
+    .blank-full-line {
+      display: block;
+      width: 100%;
+      height: 6.5mm;
+      border-bottom: 1px solid #000000;
+    }
+    .blank-mid-line {
+      display: inline-block;
+      width: 58mm;
+      height: 5.2mm;
+      border-bottom: 1px solid #000000;
+      vertical-align: bottom;
+    }
+    .blank-cert-line {
+      display: inline-block;
+      width: 44mm;
+      height: 4.5mm;
+      border-bottom: 1px solid #000000;
+      vertical-align: bottom;
+    }
+    .title-addressee-line {
+      margin-top: 2px;
+    }
+    body.blank-mode .title-addressee-line {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+      text-align: left;
+      width: 100%;
+    }
+    body.blank-mode .title-addressee-line .editable-field {
+      flex: 1 1 auto;
+      display: block;
+    }
+
+    .sheet-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 6px;
+      line-height: 1.3;
+    }
+    .sheet-header-box {
+      font-size: 10.2px;
+      text-align: justify;
+      margin-bottom: 8px;
+      line-height: 1.28;
+      border: 1px solid #000000;
+      padding: 6px 8px;
+      background-color: #ffffff;
+    }
+    .table-wrap {
+      position: relative;
+    }
+    table.sig-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 8px;
+    }
+    table.sig-table th {
+      background-color: #ffffff;
+      color: #000000;
+      font-weight: 700;
+      font-size: 10.5px;
+      padding: 5px 6px;
+      border: 1px solid #000000;
+      text-align: center;
+      vertical-align: middle;
+    }
+    table.sig-table td {
+      border: 1px solid #000000;
+      height: var(--row-height, 13.5mm);
+      padding: 3px 6px;
+      vertical-align: middle;
+      font-size: 11px;
+    }
+    table.sig-table td.num-col {
+      text-align: center;
+      font-weight: 700;
+      width: 6%;
+    }
+    table.sig-table td.fio-col { width: 34%; }
+    table.sig-table td.contact-col { width: 32%; }
+    table.sig-table td.date-col {
+      width: 13%;
+      text-align: center;
+      color: #222222;
+      font-size: 10.5px;
+    }
+    table.sig-table td.sign-col { width: 15%; }
+    .z-overlay {
+      position: absolute;
+      left: 6%;
+      right: 0;
+      pointer-events: none;
+    }
+
+    .footer-box {
+      border: 1px solid #000000;
+      padding: 7px 10px;
+      font-size: 10.5px;
+      line-height: 1.45;
+      background-color: #ffffff;
+    }
+    .hint {
+      font-size: 9px;
+      color: #444444;
+      font-style: italic;
+    }
+    .page-divider {
+      margin: 20px 0;
+      border-top: 2px dashed #94a3b8;
+      padding-top: 6px;
+      text-align: center;
+      font-size: 10.5px;
+      color: #475569;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="toolbar no-print">
+    <div>
+      <strong>Universal Signature Sheet &amp; Summary Registry Builder (Two-Tier Petition System):</strong><br>Click any <strong>blue-highlighted field</strong> below to edit addressees, petition summary, and coordinator details directly on the sheet, or switch to Blank Form mode with full-width handwritten fill lines.
+    </div>
+    <div class="toolbar-row">
+      <button type="button" class="btn btn-outline" onclick="setBlankMode()">Blank Form Mode (handwritten lines)</button>
+      <button type="button" class="btn btn-outline" onclick="setSampleMode()">Restore Filled Text</button>
+      <label>
+        Rows per Signature Sheet:
+        <select id="sheetRowsSelect" onchange="renderSheetRows(this.value)">
+          <option value="10">10 rows</option>
+          <option value="12">12 rows</option>
+          <option value="14" selected>14 rows (A4 optimal)</option>
+          <option value="15">15 rows</option>
+        </select>
+      </label>
+      <label>
+        Rows in Summary Registry:
+        <select id="regRowsSelect" onchange="renderRegistryRows(this.value)">
+          <option value="10" selected>10 sheets</option>
+          <option value="15">15 sheets</option>
+          <option value="20">20 sheets</option>
+        </select>
+      </label>
+    </div>
+    <div class="toolbar-row">
+      <label>
+        Date — Day (opt.):
+        <input id="sigDayInput" type="text" maxlength="2" size="3" placeholder="__" value="" oninput="updateDatePlaceholders()" />
+      </label>
+      <label>
+        Month:
+        <select id="sigMonthSelect" onchange="updateDatePlaceholders()">
+          <option value="" selected>— (handwritten)</option><option value="01">01 — Jan</option><option value="02">02 — Feb</option><option value="03">03 — Mar</option><option value="04">04 — Apr</option><option value="05">05 — May</option><option value="06">06 — Jun</option><option value="07">07 — Jul</option><option value="08">08 — Aug</option><option value="09">09 — Sep</option><option value="10">10 — Oct</option><option value="11">11 — Nov</option><option value="12">12 — Dec</option>
+        </select>
+      </label>
+      <label>
+        Year:
+        <input id="sigYearInput" type="text" maxlength="4" size="5" placeholder="2026" value="2026" oninput="updateDatePlaceholders()" />
+      </label>
+      <span style="font-size: 11px; color: #334155;">Tip: set Month + Year and leave Day empty so signatories handwrite only the day.</span>
+    </div>
+    <div class="toolbar-row">
+      <button type="button" class="btn btn-green" onclick="printMode('only-sheet')">Print: Signature Sheet ONLY (Page 1)</button>
+      <button type="button" class="btn btn-green" onclick="printMode('only-registry')">Print: Summary Registry ONLY (Page 2)</button>
+      <button type="button" class="btn" onclick="printMode('both')">Print: Both Forms (Ctrl+P)</button>
+    </div>
+  </div>
+
+  <!-- FORM 1: SIGNATURE SHEET -->
+  <div id="sheetSection">
+    <div class="sheet-title">
+      <div>SIGNATURE SHEET No. _______ for Collective Civic Petition</div><div class="title-addressee-line"><span>Addressee(s):</span> <span class="editable-field" id="fieldAddressees" contenteditable="true">Parliamentary Committee, Ministry of Transport, Public Safety Authority</span></div>
+    </div>
+
+    <div class="sheet-header-text sheet-header-box">
+      We, the undersigned citizens/residents, endorse the Collective Civic Petition. Coordinator and authorized representative: <span class="editable-field blank-block-field" id="fieldInitiator1" contenteditable="true">Jane Doe, City, appeal-contact@example.org</span> <strong>Subject of petition:</strong> <span class="editable-field blank-block-field" id="fieldSubject" contenteditable="true">Enactment of national safety legislation (mandatory identification, verifiable telemetry, operator liability, and municipal enforcement authority)</span><div style="margin-top: 4px;">We authorize the petition coordinator <span class="editable-field" id="fieldInitiatorShort" contenteditable="true">Jane Doe</span> to represent our collective submission and receive the reasoned written reply on our behalf for distribution to signatories. We consent to the processing of the personal data below solely by the named addressees (and authorized public bodies) strictly for reviewing this petition, and not for public disclosure.</div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="sig-table" id="sheetTable" style="--row-height: 13.5mm;">
+        <thead>
+          <tr>
+            <th style="width: 6%;">No.</th><th style="width: 34%;">Full Name<br>(printed legibly)</th><th style="width: 32%;">City &amp; Contact<br>(email, phone, or postal street)</th><th style="width: 13%;">Date<br>Signed</th><th style="width: 15%;">Personal<br>Signature</th>
+          </tr>
+        </thead>
+        <tbody id="sheetTableBody">
+          <tr><td class="num-col">1</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">2</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">3</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">4</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">5</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">6</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">7</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">8</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">9</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">10</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">11</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">12</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">13</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">14</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+        </tbody>
+      </table>
+      
+    </div>
+
+    <div class="footer-box">
+      <div>
+        <strong>Total signatures collected on this Signature Sheet No. _____:</strong> ___________________________________________________ citizen signatures <span class="hint">(state count for this sheet only in digits and words; cross out all unused rows with a diagonal line or large &ldquo;Z&rdquo;; enter the grand total across all sheets in the Summary Registry)</span>.
+      </div>
+      <div style="margin-top: 6px; display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; flex-wrap: wrap;">
+        <span>Signature sheet certified by: _____________________ / <span class="editable-field" id="fieldCertifier1" contenteditable="true">Jane Doe</span> /</span>
+        <span id="sheetFooterDate">Date: 2026-_____-_____</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-divider no-print">── Print Page Break · Form 2: Title Summary Registry (Inventory of Signature Sheets) ──</div>
+
+  <!-- FORM 2: SUMMARY REGISTRY -->
+  <div id="registrySection" class="page-break">
+    <div class="sheet-title" style="font-size: 14px; margin-bottom: 8px;">
+      <div>SUMMARY REGISTRY (INVENTORY) OF CITIZEN SIGNATURE SHEETS</div><div class="title-addressee-line"><span>for Collective Civic Petition to:</span> <span class="editable-field" id="fieldRegAddressees" contenteditable="true">Parliamentary Committee, Ministry of Transport, Public Safety Authority</span></div>
+    </div>
+
+    <div class="sheet-header-box" style="font-size: 10.8px; margin-bottom: 10px;">
+      <div><strong>Subject of Collective Petition:</strong> <span class="editable-field blank-block-field" id="fieldRegSubject" contenteditable="true">Enactment of national safety legislation (mandatory identification, verifiable telemetry, operator liability, and municipal enforcement authority)</span></div><div style="margin-top: 3px;"><strong>Petition Coordinator &amp; Authorized Recipient of Reply:</strong> <span class="editable-field blank-block-field" id="fieldRegInitiator" contenteditable="true">Jane Doe, City, appeal-contact@example.org</span></div><div style="margin-top: 4px;">This Summary Registry certifies the inventory of attached independent signature sheets and the grand total of personal citizen signatures endorsing the above Collective Petition:</div>
+    </div>
+
+    <table class="sig-table" id="registryTable" style="--row-height: 15mm;">
+      <thead>
+        <tr>
+          <th style="width: 14%;">Signature<br>Sheet No.</th><th style="width: 24%;">Collection Date<br>(or Period)</th><th style="width: 34%;">Signatures on Sheet<br>(in digits and words)</th><th style="width: 28%;">City / Collector Name /<br>Notes</th>
+        </tr>
+      </thead>
+      <tbody id="registryTableBody">
+        <tr><td class="num-col">Sheet #1</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #2</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #3</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #4</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #5</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #6</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #7</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #8</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #9</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #10</td><td style="text-align: center;"></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+
+    <div class="footer-box" style="font-size: 11px; padding: 9px 12px;">
+      <div style="margin-bottom: 6px;">
+        <strong>1. TOTAL SIGNATURE SHEETS ATTACHED:</strong> ___________ (____________________________________________________) sheet(s) <span class="hint">(in digits and words)</span>
+      </div>
+      <div style="margin-bottom: 10px;">
+        <strong>2. GRAND TOTAL OF CITIZEN SIGNATURES ACROSS ALL SHEETS:</strong> ___________ (____________________________________________________) signatures. <span class="hint">(in digits and words)</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; flex-wrap: wrap;">
+        <span>Summary Registry certified by (coordinator): _____________________ / <span class="editable-field" id="fieldCertifier2" contenteditable="true">Jane Doe</span> /</span>
+        <span id="registryFooterDate">Date: 2026-_____-_____</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const IS_EN = true;
+    const RU_MONTHS_GENITIVE = {"10":"октября","11":"ноября","12":"декабря","01":"января","02":"февраля","03":"марта","04":"апреля","05":"мая","06":"июня","07":"июля","08":"августа","09":"сентября"};
+    const SAMPLE_FIELDS = {
+      fieldAddressees: "Parliamentary Committee, Ministry of Transport, Public Safety Authority",
+      fieldInitiator1: "Jane Doe, City, appeal-contact@example.org",
+      fieldSubject: "Enactment of national safety legislation (mandatory identification, verifiable telemetry, operator liability, and municipal enforcement authority)",
+      fieldInitiatorShort: "Jane Doe",
+      fieldCertifier1: "Jane Doe",
+      fieldRegAddressees: "Parliamentary Committee, Ministry of Transport, Public Safety Authority",
+      fieldRegSubject: "Enactment of national safety legislation (mandatory identification, verifiable telemetry, operator liability, and municipal enforcement authority)",
+      fieldRegInitiator: "Jane Doe, City, appeal-contact@example.org",
+      fieldCertifier2: "Jane Doe"
+    };
+    let currentDatePlaceholder = "2026-__-__";
+    const SHEET_PREFIX = "Sheet #";
+
+    function normalizeTwoDigit(raw, min, max) {
+      const cleaned = String(raw || "").replace(/\D+/g, "");
+      if (!cleaned) return "";
+      const num = parseInt(cleaned, 10);
+      if (!isFinite(num) || num < min || num > max) return "";
+      return String(num).padStart(2, "0");
+    }
+
+    function updateDatePlaceholders() {
+      const dayEl = document.getElementById("sigDayInput");
+      const monthEl = document.getElementById("sigMonthSelect");
+      const yearEl = document.getElementById("sigYearInput");
+      const dayCode = normalizeTwoDigit(dayEl ? dayEl.value : "", 1, 31);
+      const monthCode = normalizeTwoDigit(monthEl ? monthEl.value : "", 1, 12);
+      const yearText = (yearEl && yearEl.value.trim()) ? yearEl.value.trim() : (IS_EN ? "____" : "202_");
+      const dayPart = dayCode || "__";
+      const monthPart = monthCode || "__";
+      currentDatePlaceholder = IS_EN
+        ? yearText + "-" + monthPart + "-" + dayPart
+        : dayPart + "." + monthPart + "." + yearText;
+
+      const footerText = IS_EN
+        ? "Date: " + yearText + "-" + (monthCode || "_____") + "-" + (dayCode || "_____")
+        : "«" + (dayCode || "_____") + "» " + (monthCode ? RU_MONTHS_GENITIVE[monthCode] : "___________________") + " " + yearText + " г.";
+
+      document.querySelectorAll("#sheetTableBody td.date-col").forEach(function (td) {
+        td.textContent = currentDatePlaceholder;
+      });
+      const f1 = document.getElementById("sheetFooterDate");
+      const f2 = document.getElementById("registryFooterDate");
+      if (f1) f1.textContent = footerText;
+      if (f2) f2.textContent = footerText;
+    }
+
+    function getSheetRowHeight(count) {
+      const isBlank = document.body.classList.contains("blank-mode");
+      if (isBlank) {
+        if (count <= 10) return "16mm";
+        if (count <= 12) return "13.6mm";
+        if (count <= 14) return "11.8mm";
+        return "11mm";
+      }
+      if (count <= 10) return "17mm";
+      if (count <= 12) return "15mm";
+      if (count <= 14) return "13.5mm";
+      return "12.2mm";
+    }
+
+    function getRegistryRowHeight(count) {
+      const isBlank = document.body.classList.contains("blank-mode");
+      if (isBlank) {
+        if (count <= 10) return "13.5mm";
+        if (count <= 15) return "10.2mm";
+        return "7.8mm";
+      }
+      if (count <= 10) return "15mm";
+      if (count <= 15) return "11.4mm";
+      return "8.6mm";
+    }
+
+    function renderSheetRows(count) {
+      const n = Math.max(4, Math.min(25, parseInt(count, 10) || 14));
+      const table = document.getElementById("sheetTable");
+      if (table) table.style.setProperty("--row-height", getSheetRowHeight(n));
+      const tbody = document.getElementById("sheetTableBody");
+      tbody.textContent = "";
+      for (let i = 1; i <= n; i++) {
+        const tr = document.createElement("tr");
+        const tdNum = document.createElement("td");
+        tdNum.className = "num-col";
+        tdNum.textContent = String(i);
+        const tdFio = document.createElement("td");
+        tdFio.className = "fio-col";
+        const tdContact = document.createElement("td");
+        tdContact.className = "contact-col";
+        const tdDate = document.createElement("td");
+        tdDate.className = "date-col";
+        tdDate.textContent = currentDatePlaceholder;
+        const tdSign = document.createElement("td");
+        tdSign.className = "sign-col";
+        tr.append(tdNum, tdFio, tdContact, tdDate, tdSign);
+        tbody.appendChild(tr);
+      }
+    }
+
+    function renderRegistryRows(count) {
+      const n = Math.max(5, Math.min(30, parseInt(count, 10) || 10));
+      const table = document.getElementById("registryTable");
+      if (table) table.style.setProperty("--row-height", getRegistryRowHeight(n));
+      const tbody = document.getElementById("registryTableBody");
+      tbody.textContent = "";
+      for (let i = 1; i <= n; i++) {
+        const tr = document.createElement("tr");
+        const tdNum = document.createElement("td");
+        tdNum.className = "num-col";
+        tdNum.textContent = SHEET_PREFIX + i;
+        const tdDate = document.createElement("td");
+        tdDate.style.textAlign = "center";
+        const tdCount = document.createElement("td");
+        const tdNote = document.createElement("td");
+        tr.append(tdNum, tdDate, tdCount, tdNote);
+        tbody.appendChild(tr);
+      }
+    }
+
+    function setRuledLines(id, className, count) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = "";
+      for (let i = 0; i < count; i++) {
+        const span = document.createElement("span");
+        span.className = className;
+        span.setAttribute("aria-hidden", "true");
+        el.appendChild(span);
+      }
+    }
+
+    function setBlankMode() {
+      document.body.classList.add("blank-mode");
+      setRuledLines("fieldAddressees", "blank-full-line", 1);
+      setRuledLines("fieldInitiator1", "blank-full-line", 1);
+      setRuledLines("fieldSubject", "blank-full-line", 3);
+      setRuledLines("fieldInitiatorShort", "blank-mid-line", 1);
+      setRuledLines("fieldCertifier1", "blank-cert-line", 1);
+      setRuledLines("fieldRegAddressees", "blank-full-line", 1);
+      setRuledLines("fieldRegSubject", "blank-full-line", 2);
+      setRuledLines("fieldRegInitiator", "blank-full-line", 1);
+      setRuledLines("fieldCertifier2", "blank-cert-line", 1);
+      const sheetSel = document.getElementById("sheetRowsSelect");
+      const regSel = document.getElementById("regRowsSelect");
+      const sheetTable = document.getElementById("sheetTable");
+      const regTable = document.getElementById("registryTable");
+      if (sheetTable) sheetTable.style.setProperty("--row-height", getSheetRowHeight(parseInt(sheetSel ? sheetSel.value : "14", 10) || 14));
+      if (regTable) regTable.style.setProperty("--row-height", getRegistryRowHeight(parseInt(regSel ? regSel.value : "10", 10) || 10));
+    }
+
+    function setSampleMode() {
+      document.body.classList.remove("blank-mode");
+      Object.keys(SAMPLE_FIELDS).forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = SAMPLE_FIELDS[id];
+      });
+      const sheetSel = document.getElementById("sheetRowsSelect");
+      const regSel = document.getElementById("regRowsSelect");
+      const sheetTable = document.getElementById("sheetTable");
+      const regTable = document.getElementById("registryTable");
+      if (sheetTable) sheetTable.style.setProperty("--row-height", getSheetRowHeight(parseInt(sheetSel ? sheetSel.value : "14", 10) || 14));
+      if (regTable) regTable.style.setProperty("--row-height", getRegistryRowHeight(parseInt(regSel ? regSel.value : "10", 10) || 10));
+    }
+
+    function printMode(mode) {
+      document.body.classList.remove("print-only-sheet", "print-only-registry");
+      if (mode === "only-sheet") {
+        document.body.classList.add("print-only-sheet");
+      } else if (mode === "only-registry") {
+        document.body.classList.add("print-only-registry");
+      }
+      window.print();
+    }
+
+    window.addEventListener("afterprint", function () {
+      document.body.classList.remove("print-only-sheet", "print-only-registry");
+    });
+  </script>
+</body>
+</html>

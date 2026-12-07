@@ -1,0 +1,49 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Appeal PDF Compiler — Civic Petition &amp; Evidence Package Studio</title>
+    <meta
+      name="description"
+      content="Open-source bilingual (EN/RU) browser-local PDF compiler for civic petitions and official appeals under strict portal size limits (2 MB / 5 MB / 10 MB), with vector HTML tables, clickable cloud mirrors, SHA-256 inventories, and offline HTML export. MIT."
+    />
+    <meta
+      property="og:title"
+      content="Appeal PDF Compiler — Civic Petition &amp; Evidence Package Studio"
+    />
+    <meta
+      property="og:description"
+      content="100% local-first PDF petition &amp; exhibit compiler with vector text/tables, clickable cloud mirrors, SHA-256 digests, and iterative auto-fit for 2 MB / 5 MB / 10 MB government portals."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var p = new URLSearchParams(window.location.search).get('theme');
+          var s = window.localStorage.getItem('appeal-compiler-theme');
+          var d = p === 'dark' || (!p && (s === 'dark' || (!s && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)));
+          if (d) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-sky-100 selection:text-slate-900 dark:bg-slate-950 dark:text-slate-100 dark:selection:bg-sky-900 dark:selection:text-sky-50">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

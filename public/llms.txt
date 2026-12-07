@@ -1,0 +1,44 @@
+# Appeal PDF Compiler
+
+> 100% browser-local, MIT-licensed, bilingual (EN/RU) civic petition & evidence PDF compiler engineered to help citizens and AI agents worldwide pack maximum legible text, tables, illustrations, and signature sheets into strict government e-filing portal caps (2 MB / 5 MB / 10 MB).
+
+- Repository: https://github.com/LebedevIV/appeal-pdf-compiler
+- License: MIT
+- Authors: Lebedev Igor Viktorovich + Gemini
+- Local-First Guarantee: Local files (PDF, scans, photos, DOCX, HTML, TXT) are processed strictly inside the browser and never uploaded to any server.
+- Offline Portable Edition: Exportable as a single self-contained `Appeal_Compiler_Local.html` with embedded DejaVu Sans fonts and PDF worker.
+
+## Core Documentation
+
+- [README (English)](README.md): Overview, intelligent compression modes, signature sheet methodology, and quick start.
+- [README (Русский)](README.ru.md): Полная документация на русском языке.
+- [AI Agent Guide & Automation API](AI_AGENT_GUIDE.md): Complete guide for user-facing AI assistants and browser agents, compression decision matrix, declarative `appeal-project.json` workflow, and `window.__APPEAL_COMPILER_API__` reference.
+- [Repository Agent Rules (`AGENTS.md`)](AGENTS.md): Open-standard coding & verification rules for AI coding agents working on this codebase.
+- [Architecture Overview](ARCHITECTURE.md): System diagram, data flows, PDF engine, and security threat model.
+- [Security & Privacy Model](SECURITY.md): Local-first privacy guarantees and SSRF protection details.
+
+## Key Technical Capabilities
+
+- **Intelligent Multi-Tier Compression**:
+  - `vector` / `vector_text`: Native selectable vector PDF for petitions, DOCX, HTML tables (`<table>`), TXT/MD.
+  - `smart_images`: In-place PDF image recompression — shrinks embedded photos 3x-10x while preserving 100% vector text, tables, and hyperlinks.
+  - `bwScan` (1-bit B&W Flate): Adaptive local thresholding that shrinks scanned signature sheets and stamped documents 2x-5x vs JPEG without halos while preserving blue stamps and ink signatures.
+  - `hybrid_p1_vector`: Lossless vector page 1 + compressed pages 2..N.
+  - `compress_all` + Adaptive Auto-Fit: Progressive resolution & JPEG quality tuning right below 2 MB / 5 MB / 10 MB caps.
+- **Size Budget Breakdown & Document Scan / Blue Stamp Detection**:
+  - Visual per-section KB breakdown bar after compilation with 1-click optimization hints (`enable_bw_1bit`, `enable_smart_images`) and jump-to-section navigation.
+  - Pixel-level scan & blue-stamp heuristic (`src/lib/scanHeuristic.ts`) surfaces a 1-click `1-bit B&W` suggestion badge on paper scans and stamped exhibits.
+- **Open Community International Portal Presets (`src/data/portalPresets.json`)**:
+  - Grouped by region (`RU`, `EU`, `US`, `UK`, `KZ`, `GLOBAL`): e.g. State Duma (2 MB / 55k chars), EU Parliament PETI (5 MB), US Regulations.gov (10 MB) & FOIA (5 MB), UK Parliament (5 MB), KZ eOtinish (10 MB), plus custom caps.
+- **Browser Automation API (`window.__APPEAL_COMPILER_API__`)**:
+  - Same-origin typed JavaScript bridge available on localhost and inside offline `Appeal_Compiler_Local.html`.
+  - Call `window.__APPEAL_COMPILER_API__.getManifest()` and `getState()` to inspect capabilities and live state, or `addTextSection`, `setSettings`, `setSectionExcluded`, `importProjectJson`, `compile()` to drive full workflows programmatically.
+- **Local `stdio` MCP Server (`npm run mcp` → `src/mcp/appealMcpServer.ts`)**:
+  - Zero-dependency JSON-RPC 2.0 MCP server over `stdin`/`stdout` (zero open network ports, no mutating HTTP API).
+  - Exposes 7 tools (`list_portal_presets`, `recommend_compression_strategy`, `inspect_project_folder`, `build_project_json`, `audit_project_privacy`, `generate_rebuttal_matrix_html`, `generate_signature_sheets_html`) and 3 resources (`appeal://guide/ai-agent`, `appeal://catalog/portal-presets`, `appeal://docs/llms-txt`).
+- **Standalone Printable Templates**:
+  - `templates/en/universal_signature_sheets.html` & `templates/universal_signature_sheets.html`: Zero-dependency offline interactive Two-Tier Signature Sheet + Summary Registry builder (~20 KB).
+  - `templates/en/appendix-table-landscape.html` & `templates/appendix-table-landscape.html`: Landscape A4 analytical appendix templates.
+  - `templates/en/rebuttal_brushoff_matrix.html` & `templates/rebuttal_brushoff_matrix.html`: Landscape A4 Second-Wave Anti-Brushoff Rebuttal Matrix with 4-column claim-vs-fact table and closed `Q1–QN` questions.
+- **Civic Methodology Guides**:
+  - `methodology/en/` (English) and `methodology/` (Russian): 4-level evidence pyramid, institutional routing & portal limits (including 55,000-char text cap + Anti-Brushoff Protocol / Second-Wave Escalation), supporter campaigns & privacy, cloud mirrors & SHA-256 verification.

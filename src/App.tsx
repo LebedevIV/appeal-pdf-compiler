@@ -1,0 +1,3169 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+ */
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { OptimizationActionKind } from './lib/sizeBudget';
+import type {
+  CompilationResult,
+  CompilerSettings,
+  ProcessingMode,
+  ReorderAction,
+  SectionItem,
+  SourceItem,
+} from './types/compiler';
+import {
+  DEFAULT_FOLDER_PROJECT_FILENAME,
+  DEFAULT_SETTINGS,
+  MIN_AUTO_TUNE_QUALITY,
+  MIN_AUTO_TUNE_RES_PX,
+  buildProjectFileName,
+  buildSummaryText,
+  createDemoSections,
+  createEmptyCache,
+  defaultModeForFile,
+  deriveAutoProjectTitle,
+  detectFileType,
+  extractSourceToSection,
+  findExistingSignatureSheetSectionIndex,
+  findUnreferencedFolderFiles,
+  getChapterChildTitles,
+  groupIncomingFileEntries,
+  insertSectionsWithAppendixOrder,
+  isAppendixFolderName,
+  isChapterDivider,
+  isGenericSignatureSheetTitle,
+  isSectionCompilable,
+  isSignatureSheetName,
+  isSourceCompilable,
+  matchFilesToMissingSlots,
+  mergeImportedProjectConfig,
+  mergeSections,
+  moveArrayItem,
+  normalizeRelativePath,
+  parseAppendixOrderKey,
+  parseAppealProjectJsonCandidate,
+  reorderArray,
+  runAdaptiveAutoTune,
+  scanPrivacyRisks,
+  selectLatestProjectJsonCandidate,
+  serializeProjectConfig,
+  sortAppendixSectionsInPlace,
+} from './lib/compilerLogic';
+import {
+  collectFilesFromDirectoryHandle,
+  collectFilesFromInputList,
+  collectProjectJsonFilesFromDirectoryHandle,
+  collectProjectJsonFilesFromInputList,
+  generateHandleId,
+  getFileHandle,
+  getProjectDirHandle,
+  saveFileHandle,
+  saveProjectDirHandle,
+  verifyHandlePermission,
+  writeTextFileToDirectoryHandle,
+  type CollectedFolderFile,
+  type CollectedJsonFile,
+} from './lib/handleVault';
+import {
+  compilePackagePdf,
+  compileSingleSectionPdf,
+  fetchWebDocSource,
+  probeSourceMetadata,
+  refreshAllFilesFromDisk,
+  triggerBlobDownload,
+} from './lib/pdfEngine';
+import { recommendModeFromPdfDiagnostics } from './lib/pdfSmartImageRecompress';
+import {
+  extractLegacyStructureFromPdf,
+  extractProjectTemplateFromPdf,
+} from './lib/pdfTemplateCodec';
+import {
+  AGENT_API_VERSION,
+  buildAgentCapabilityManifest,
+  buildAgentStateSnapshot,
+  type AppealCompilerAgentApi,
+} from './lib/agentApi';
+import { TopNav, type AppView } from './components/TopNav';
+import { CompilerWorkspace } from './components/CompilerWorkspace';
+import { TemplatesStudio } from './components/TemplatesStudio';
+import { MethodologyReader } from './components/MethodologyReader';
+import { PrivacyReleaseChecklist } from './components/PrivacyReleaseChecklist';
+import { HelpGuideView } from './components/HelpGuideView';
+import { useLocale } from './i18n/LocaleContext';
+import {
+  type AppLocale,
+  getDefaultProjectTitle,
+  getIntlLocaleTag,
+  isDefaultProjectTitle,
+} from './i18n/locale';
+
+const LAST_DIR_HANDLE_KEY = 'last-project-dir';
+
+const INITIAL_STATUS_RU =
+  'Добавьте файлы, Google Документ / веб-ссылку или загрузите демо-пакет, затем нажмите «Скомпилировать PDF».';
+const INITIAL_STATUS_EN =
+  'Add files, a Google Doc / web URL, or load the demo package, then click "Compile PDF".';
+
+function getInitialStatusMessage(locale: AppLocale): string {
+  return locale === 'en' ? INITIAL_STATUS_EN : INITIAL_STATUS_RU;
+}
+
+function getDefaultCloudMirrors(locale: AppLocale): Array<{ label: string; url: string }> {
+  if (locale === 'en') {
+    return [
+      { label: 'Google Drive (primary)', url: '' },
+      { label: 'Internet Archive / Nextcloud (backup)', url: '' },
+    ];
+  }
+  return [
+    { label: 'Яндекс.Диск (основной для госорганов РФ)', url: '' },
+    { label: 'Google Диск (резерв)', url: '' },
+  ];
+}
+
+function makeSourceFromFile(
+  id: number,
+  file: File,
+  fileHandle: FileSystemFileHandle | null = null,
+  relativePath?: string,
+  existingHandleId?: string,
+): SourceItem {
+  const fileType = detectFileType(file.name, file.type);
+  const { mode, bwScan } = defaultModeForFile(fileType, file.name, file.size);
+  const handleId = fileHandle ? existingHandleId || generateHandleId(file.name) : existingHandleId;
+  if (fileHandle && handleId) {
+    void saveFileHandle(handleId, fileHandle);
+  }
+  const webRel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+  const normRel = normalizeRelativePath(relativePath || webRel || file.name);
+  return {
+    id,
+    kind: 'file',
+    file,
+    fileHandle,
+    fileName: file.name,
+    relativePath: normRel || file.name,
+    fileSizeBytes: file.size,
+    lastModified: file.lastModified,
+    handleId,
+    fileSizeKB: Math.max(1, Math.round(file.size / 1024)),
+    fileType,
+    mode,
+    bwScan,
+    pageRange: '',
+    inlineHeading: '',
+    inlineText: '',
+    cache: createEmptyCache(),
+  };
+}
+
+export default function App() {
+  const { locale, setLocale, t } = useLocale();
+  const [activeView, setActiveView] = useState<AppView>('compiler');
+  const [projectTitle, setProjectTitle] = useState(() => getDefaultProjectTitle(locale));
+  const [isProjectTitleLocked, setIsProjectTitleLocked] = useState(false);
+  const [projectFolderName, setProjectFolderName] = useState('');
+  const [folderProjectFileName, setFolderProjectFileName] = useState(
+    DEFAULT_FOLDER_PROJECT_FILENAME,
+  );
+  const [projectCreatedAtUnix, setProjectCreatedAtUnix] = useState<number>(() => Date.now());
+  const [folderAutoSaveState, setFolderAutoSaveState] = useState<
+    'off' | 'ready' | 'saving' | 'saved' | 'needs_permission' | 'error'
+  >('off');
+  const [folderAutoSaveNotice, setFolderAutoSaveNotice] = useState<string | null>(null);
+  const [lastAutoSavedAtUnix, setLastAutoSavedAtUnix] = useState<number | null>(null);
+  const [pendingFolderFiles, setPendingFolderFiles] = useState<CollectedFolderFile[]>([]);
+  const [sections, setSections] = useState<SectionItem[]>([]);
+  const [settings, setSettings] = useState<CompilerSettings>(DEFAULT_SETTINGS);
+  const [compilation, setCompilation] = useState<CompilationResult | null>(null);
+  const [compiledPdfUrl, setCompiledPdfUrl] = useState<string | null>(null);
+  const [isCompilationStale, setIsCompilationStale] = useState(false);
+  const [summaryText, setSummaryText] = useState('');
+  const [statusMessage, setStatusMessage] = useState(() => getInitialStatusMessage(locale));
+  const [statusTone, setStatusTone] = useState<'neutral' | 'ok' | 'warn'>('neutral');
+  const [actionToast, setActionToast] = useState<{
+    tone: 'neutral' | 'ok' | 'warn';
+    text: string;
+  } | null>(null);
+  const [isCompiling, setIsCompiling] = useState(false);
+  const [isExportingHtml, setIsExportingHtml] = useState(false);
+  const [hasRestorableHandles, setHasRestorableHandles] = useState(false);
+  const [selectedSectionId, setSelectedSectionId] = useState<number | null>(null);
+  const [highlightedSectionId, setHighlightedSectionId] = useState<number | null>(null);
+  const [scrollRequest, setScrollRequest] = useState<{ sectionId: number; seq: number } | null>(
+    null,
+  );
+  const [lastMergeUndo, setLastMergeUndo] = useState<{
+    previousSections: SectionItem[];
+    label: string;
+  } | null>(null);
+
+  const nextSecIdRef = useRef(1);
+  const nextSrcIdRef = useRef(1);
+  const scrollSeqRef = useRef(0);
+  const stateRevisionRef = useRef(0);
+  const isCompilingRef = useRef(isCompiling);
+  isCompilingRef.current = isCompiling;
+  const compileAbortControllerRef = useRef<AbortController | null>(null);
+  const actionToastTimerRef = useRef<number | null>(null);
+  const sectionsRef = useRef<SectionItem[]>(sections);
+  sectionsRef.current = sections;
+  const activeProjectDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
+  const folderFallbackReasonRef = useRef<
+    'iframe_sandbox' | 'file_protocol' | 'unsupported_browser' | null
+  >(null);
+  const skipNextAutoSaveRef = useRef(false);
+  const sectionFileInputRef = useRef<HTMLInputElement | null>(null);
+  const missingSlotInputRef = useRef<HTMLInputElement | null>(null);
+  const folderAddInputRef = useRef<HTMLInputElement | null>(null);
+  const folderRelinkInputRef = useRef<HTMLInputElement | null>(null);
+  const activeSectionTargetRef = useRef<number | null>(null);
+  const activeMissingSlotRef = useRef<{ sectionId: number; sourceId: number } | null>(null);
+
+  const allocateSecId = () => nextSecIdRef.current++;
+  const allocateSrcId = () => nextSrcIdRef.current++;
+
+  const privacyRisks = useMemo(() => scanPrivacyRisks(sections, locale), [sections, locale]);
+  const hasActiveSources = useMemo(
+    () => sections.some((s) => isSectionCompilable(s)),
+    [sections],
+  );
+  const isFolderAutoSaveActive =
+    folderAutoSaveState === 'ready' ||
+    folderAutoSaveState === 'saving' ||
+    folderAutoSaveState === 'saved';
+
+  // Keep initial default greeting synced when user switches UI language before taking actions
+  useEffect(() => {
+    setStatusMessage((cur) => {
+      if (cur === INITIAL_STATUS_RU || cur === INITIAL_STATUS_EN) {
+        return getInitialStatusMessage(locale);
+      }
+      return cur;
+    });
+  }, [locale]);
+
+  // Automatically sync project title from the first text/document section unless locked
+  useEffect(() => {
+    if (isProjectTitleLocked) return;
+    const derived = deriveAutoProjectTitle(sections);
+    setProjectTitle(derived || getDefaultProjectTitle(locale));
+  }, [sections, isProjectTitleLocked, locale]);
+
+  // Debounced auto-save into the linked project folder (Chromium File System Access API)
+  useEffect(() => {
+    const dirHandle = activeProjectDirHandleRef.current;
+    if (!dirHandle || !isFolderAutoSaveActive) return;
+    // Safety guard: never silently overwrite the project JSON with an empty sections list
+    if (sections.length === 0) return;
+
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      void (async () => {
+        setFolderAutoSaveState('saving');
+        const nowUnix = Date.now();
+        const payload = serializeProjectConfig(
+          settings,
+          sections,
+          projectTitle,
+          projectFolderName,
+          isProjectTitleLocked,
+          { createdAtUnix: projectCreatedAtUnix, savedAtUnix: nowUnix },
+          locale,
+        );
+        const ok = await writeTextFileToDirectoryHandle(
+          dirHandle,
+          folderProjectFileName || DEFAULT_FOLDER_PROJECT_FILENAME,
+          JSON.stringify(payload, null, 2),
+        );
+        if (ok) {
+          setLastAutoSavedAtUnix(nowUnix);
+          setFolderAutoSaveState('saved');
+        } else {
+          setFolderAutoSaveState('needs_permission');
+        }
+      })();
+    }, 850);
+
+    return () => window.clearTimeout(timerId);
+  }, [
+    sections,
+    settings,
+    projectTitle,
+    isProjectTitleLocked,
+    projectFolderName,
+    folderProjectFileName,
+    projectCreatedAtUnix,
+    isFolderAutoSaveActive,
+    locale,
+  ]);
+
+  // Manage Blob Object URL lifecycle for "Open PDF in new tab"
+  useEffect(() => {
+    if (!compilation?.pdfBytes) {
+      setCompiledPdfUrl(null);
+      return;
+    }
+    const blob = new Blob([new Uint8Array(compilation.pdfBytes)], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    setCompiledPdfUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [compilation]);
+
+  useEffect(() => {
+    return () => {
+      if (actionToastTimerRef.current !== null) {
+        window.clearTimeout(actionToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showActionToast = (tone: 'neutral' | 'ok' | 'warn', text: string) => {
+    setActionToast({ tone, text });
+    if (actionToastTimerRef.current !== null) {
+      window.clearTimeout(actionToastTimerRef.current);
+    }
+    actionToastTimerRef.current = window.setTimeout(() => {
+      setActionToast(null);
+      actionToastTimerRef.current = null;
+    }, 5200);
+  };
+
+  const dismissActionToast = () => {
+    if (actionToastTimerRef.current !== null) {
+      window.clearTimeout(actionToastTimerRef.current);
+      actionToastTimerRef.current = null;
+    }
+    setActionToast(null);
+  };
+
+  const handleCancelCompile = () => {
+    compileAbortControllerRef.current?.abort();
+  };
+
+  const markStaleIfCompiled = () => {
+    stateRevisionRef.current += 1;
+    setIsCompilationStale((prev) => (compilation !== null ? true : prev));
+  };
+
+  const flashSection = (secId: number) => {
+    setHighlightedSectionId(secId);
+    setTimeout(() => {
+      setHighlightedSectionId((cur) => (cur === secId ? null : cur));
+    }, 1150);
+  };
+
+  const focusAndScrollSection = (secId: number) => {
+    setSelectedSectionId(secId);
+    flashSection(secId);
+    scrollSeqRef.current += 1;
+    setScrollRequest({ sectionId: secId, seq: scrollSeqRef.current });
+  };
+
+  const probeAndStoreOrientations = (sourcesToProbe: SourceItem[]) => {
+    const targets = sourcesToProbe.filter(
+      (src): src is SourceItem & { file: File } => src.kind === 'file' && src.file !== null,
+    );
+    if (targets.length === 0) return;
+
+    void (async () => {
+      const results = await Promise.all(
+        targets.map(async (src) => {
+          try {
+            const meta = await probeSourceMetadata(src.file, src.fileType);
+            return [src.id, meta] as const;
+          } catch {
+            return [src.id, { detectedOrientation: 'portrait' as const }] as const;
+          }
+        }),
+      );
+      const map = new Map(results);
+      if (map.size === 0) return;
+      setSections((prev) => {
+        let changed = false;
+        const next = prev.map((sec) => {
+          let secChanged = false;
+          const nextSources = sec.sources.map((src) => {
+            const meta = map.get(src.id);
+            if (!meta) return src;
+            let nextSrc = src;
+            if (meta.detectedOrientation && nextSrc.detectedOrientation !== meta.detectedOrientation) {
+              nextSrc = { ...nextSrc, detectedOrientation: meta.detectedOrientation };
+            }
+            if (meta.pdfDiagnostics) {
+              const prevDiag = nextSrc.pdfDiagnostics;
+              const diagChanged =
+                !prevDiag ||
+                prevDiag.kind !== meta.pdfDiagnostics.kind ||
+                prevDiag.imageCount !== meta.pdfDiagnostics.imageCount ||
+                prevDiag.recompressibleImageCount !==
+                  meta.pdfDiagnostics.recompressibleImageCount ||
+                prevDiag.imageBytesKB !== meta.pdfDiagnostics.imageBytesKB;
+              if (diagChanged) {
+                nextSrc = { ...nextSrc, pdfDiagnostics: meta.pdfDiagnostics };
+              }
+              if (
+                nextSrc.fileType === 'pdf' &&
+                (!nextSrc.modeUserModified || !nextSrc.bwScanUserModified)
+              ) {
+                const fileSizeBytes = nextSrc.file?.size ?? nextSrc.fileSizeKB * 1024;
+                const rec = recommendModeFromPdfDiagnostics(
+                  meta.pdfDiagnostics,
+                  nextSrc.fileName,
+                  fileSizeBytes,
+                );
+                const nextMode = nextSrc.modeUserModified ? nextSrc.mode : rec.mode;
+                const nextBwScan = nextSrc.bwScanUserModified ? nextSrc.bwScan : rec.bwScan;
+                if (nextSrc.mode !== nextMode || nextSrc.bwScan !== nextBwScan) {
+                  nextSrc = { ...nextSrc, mode: nextMode, bwScan: nextBwScan };
+                }
+              }
+            }
+            if (meta.scanSuggestion) {
+              const prevScan = nextSrc.scanSuggestion;
+              if (
+                !prevScan ||
+                prevScan.isLikelyDocumentScan !== meta.scanSuggestion.isLikelyDocumentScan ||
+                prevScan.hasBlueStamp !== meta.scanSuggestion.hasBlueStamp
+              ) {
+                nextSrc = { ...nextSrc, scanSuggestion: meta.scanSuggestion };
+              }
+            }
+            if (nextSrc !== src) {
+              secChanged = true;
+            }
+            return nextSrc;
+          });
+          if (secChanged) {
+            changed = true;
+            return { ...sec, sources: nextSources };
+          }
+          return sec;
+        });
+        if (changed) {
+          sectionsRef.current = next;
+          return next;
+        }
+        return prev;
+      });
+    })();
+  };
+
+  const handleToggleProjectTitleLock = () => {
+    setIsProjectTitleLocked((prev) => {
+      const nextLocked = !prev;
+      if (!nextLocked) {
+        const derived = deriveAutoProjectTitle(sections);
+        setProjectTitle(derived || getDefaultProjectTitle(locale));
+      }
+      return nextLocked;
+    });
+  };
+
+  const handleQuickAddFiles = (
+    entries: Array<{ file: File; handle: FileSystemFileHandle | null; relativePath?: string }>,
+    folderName?: string,
+  ): {
+    sectionsAdded: number;
+    appendixGroupsCount: number;
+    signatureSheetsGroupedCount: number;
+    autoOrderedCount: number;
+    nextSections: SectionItem[];
+  } => {
+    if (folderName) {
+      setProjectFolderName(folderName);
+    }
+    const currentSections = sectionsRef.current;
+    const grouped = groupIncomingFileEntries(entries, folderName);
+    let focusSecId: number | null = null;
+    let appendixGroupsCount = 0;
+    let signatureSheetsGroupedCount = 0;
+    let mergedIntoExistingSig = false;
+
+    const existingSigIdx = findExistingSignatureSheetSectionIndex(currentSections);
+    const existingSigSec = existingSigIdx >= 0 ? currentSections[existingSigIdx] : null;
+    const sourcesToMergeIntoExistingSig: SourceItem[] = [];
+    const added: SectionItem[] = [];
+
+    for (const group of grouped) {
+      if (group.isAppendixGroup) {
+        appendixGroupsCount += 1;
+      }
+
+      const groupSources = group.entries.map(({ file, handle, relativePath }) =>
+        makeSourceFromFile(allocateSrcId(), file, handle, relativePath),
+      );
+
+      // If an existing non-appendix signature-sheet section is already present,
+      // append incoming non-appendix signature sheets into it so all sheets stay in one composite section.
+      if (group.isSignatureSheetGroup && !group.isAppendixGroup && existingSigSec) {
+        sourcesToMergeIntoExistingSig.push(...groupSources);
+        signatureSheetsGroupedCount += groupSources.length;
+        mergedIntoExistingSig = true;
+        if (focusSecId === null) focusSecId = existingSigSec.id;
+        continue;
+      }
+
+      if (group.isSignatureSheetGroup && group.entries.length > 1) {
+        signatureSheetsGroupedCount += group.entries.length;
+      }
+
+      const hasHeavyFile = group.entries.some(({ file }) => {
+        const fType = detectFileType(file.name, file.type);
+        return (
+          (file.size > 1100 * 1024 || fType === 'image') &&
+          fType !== 'text' &&
+          fType !== 'docx'
+        );
+      });
+      const isMultiFile = group.entries.length > 1;
+      const secId = allocateSecId();
+      if (focusSecId === null) focusSecId = secId;
+      added.push({
+        id: secId,
+        title: group.title,
+        printTitleInBanner:
+          group.isSignatureSheetGroup || (group.isAppendixGroup && isMultiFile),
+        headerMode: 'top_banner',
+        showCloudPanel:
+          group.isSignatureSheetGroup ||
+          hasHeavyFile ||
+          (group.isAppendixGroup && isMultiFile),
+        cloudIntro: t(
+          'Оригиналы материалов данного раздела в полном несжатом разрешении доступны в облачных хранилищах:',
+          'Full uncompressed originals for this section are available via the cloud mirrors below:',
+        ),
+        cloudLinks: getDefaultCloudMirrors(locale),
+        lastSectionKB: null,
+        sources: groupSources,
+      });
+    }
+
+    const updatedBase =
+      sourcesToMergeIntoExistingSig.length > 0 && existingSigSec
+        ? currentSections.map((sec) => {
+            if (sec.id !== existingSigSec.id) return sec;
+            const combinedSources = [...sec.sources, ...sourcesToMergeIntoExistingSig];
+            const nextTitle =
+              combinedSources.length > 1 && isGenericSignatureSheetTitle(sec.title)
+                ? t('Подписные листы', 'Signature Sheets')
+                : sec.title;
+            return {
+              ...sec,
+              title: nextTitle,
+              lastSectionKB: null,
+              sources: combinedSources,
+            };
+          })
+        : currentSections;
+
+    const { sections: nextSections, autoOrderedCount } = insertSectionsWithAppendixOrder(
+      updatedBase,
+      added,
+    );
+
+    sectionsRef.current = nextSections;
+    setSections(nextSections);
+    probeAndStoreOrientations([
+      ...sourcesToMergeIntoExistingSig,
+      ...added.flatMap((sec) => sec.sources),
+    ]);
+    markStaleIfCompiled();
+    if (focusSecId !== null) focusAndScrollSection(focusSecId);
+
+    const notes: string[] = [];
+    if (appendixGroupsCount > 0) {
+      notes.push(
+        t(
+          `из папок «Приложение» собрано составных разделов: ${appendixGroupsCount}`,
+          `grouped ${appendixGroupsCount} composite appendix folder(s)`,
+        ),
+      );
+    }
+    if (autoOrderedCount > 0) {
+      notes.push(
+        t(
+          `приложений расставлено по порядку номеров/букв: ${autoOrderedCount}`,
+          `auto-ordered ${autoOrderedCount} appendix/exhibit section(s)`,
+        ),
+      );
+    }
+    if (mergedIntoExistingSig) {
+      notes.push(
+        t(
+          `подписные листы (+${sourcesToMergeIntoExistingSig.length}) добавлены в единый составной раздел`,
+          `merged +${sourcesToMergeIntoExistingSig.length} signature sheet(s) into the existing section`,
+        ),
+      );
+    } else if (signatureSheetsGroupedCount > 1) {
+      notes.push(
+        t(
+          `подписные листы (${signatureSheetsGroupedCount} шт.) объединены в один составной раздел`,
+          `grouped ${signatureSheetsGroupedCount} signature sheets into one composite section`,
+        ),
+      );
+    }
+
+    if (notes.length > 0) {
+      setStatusTone('ok');
+      setStatusMessage(
+        t(
+          `Добавлено файлов: ${entries.length} → новых разделов: ${added.length} (${notes.join('; ')}).`,
+          `Added ${entries.length} file(s) → ${added.length} new section(s) (${notes.join('; ')}).`,
+        ),
+      );
+    }
+    return {
+      sectionsAdded: added.length,
+      appendixGroupsCount,
+      signatureSheetsGroupedCount,
+      autoOrderedCount,
+      nextSections,
+    };
+  };
+
+  const buildUnavailableFolderNotice = (
+    reason: 'iframe_sandbox' | 'file_protocol' | 'unsupported_browser' | null,
+    folderLabel: string,
+  ): string => {
+    const folderPartRu = folderLabel ? ` «${folderLabel}»` : '';
+    const folderPartEn = folderLabel ? ` "${folderLabel}"` : '';
+    if (reason === 'iframe_sandbox') {
+      return t(
+        `Папка${folderPartRu} открыта в режиме чтения: приложение запущено во встроенном окне (iframe), где браузер запрещает прямую запись «${DEFAULT_FOLDER_PROJECT_FILENAME}» на диск. Чтобы JSON создавался и автосохранялся прямо в папке, откройте мастер в отдельной вкладке браузера (прямой URL) или сохраните файл кнопкой «Сохранить проект».`,
+        `Folder${folderPartEn} opened in read-only mode: this app is running inside an embedded iframe where the browser blocks direct disk writes to "${DEFAULT_FOLDER_PROJECT_FILENAME}". Open the studio in a top-level browser tab for direct folder auto-save, or use "Save project".`,
+      );
+    }
+    if (reason === 'file_protocol') {
+      return t(
+        `Папка${folderPartRu} открыта в режиме чтения: для локальных файлов file:// браузер запрещает прямую запись в папку. Для автосохранения в папку откройте веб-версию (https://) или используйте «Сохранить проект».`,
+        `Folder${folderPartEn} opened in read-only mode: browsers block direct folder writes from local file:// pages. Use the web version (https://) for auto-save, or save via "Save project".`,
+      );
+    }
+    return t(
+      `Папка${folderPartRu} открыта в режиме чтения: этот браузер не поддерживает прямую запись файлов в папку (File System Access API работает в Chrome, Edge и Яндекс.Браузере). Сохраняйте проект кнопкой «Сохранить проект».`,
+      `Folder${folderPartEn} opened in read-only mode: this browser does not support direct folder writes (File System Access API is supported in Chromium-based browsers). Save manually via "Save project".`,
+    );
+  };
+
+  const openProjectFolder = async (
+    collectedDocs: CollectedFolderFile[],
+    collectedJsons: CollectedJsonFile[],
+    folderName: string,
+    dirHandle: FileSystemDirectoryHandle | null,
+    options?: {
+      requestWritePermission?: boolean;
+      unavailableReason?: 'iframe_sandbox' | 'file_protocol' | 'unsupported_browser' | null;
+    },
+  ) => {
+    if (folderName) {
+      setProjectFolderName(folderName);
+    }
+
+    // Bind directory handle for folder auto-save when available
+    activeProjectDirHandleRef.current = dirHandle;
+    let canWrite = false;
+    if (dirHandle) {
+      canWrite = await verifyHandlePermission(
+        dirHandle,
+        Boolean(options?.requestWritePermission),
+        'readwrite',
+      );
+      setFolderAutoSaveState(canWrite ? 'ready' : 'needs_permission');
+      setFolderAutoSaveNotice(null);
+    } else {
+      setFolderAutoSaveState('off');
+      let reason = options?.unavailableReason ?? null;
+      if (!reason && typeof window !== 'undefined') {
+        if (window.location.protocol === 'file:') {
+          reason = 'file_protocol';
+        } else if (window.self !== window.top) {
+          reason = 'iframe_sandbox';
+        } else if (typeof window.showDirectoryPicker !== 'function') {
+          reason = 'unsupported_browser';
+        }
+      }
+      setFolderAutoSaveNotice(buildUnavailableFolderNotice(reason, folderName));
+    }
+
+    // Detect valid Appeal PDF Compiler project JSON files and pick the newest by savedAtUnix
+    const validCandidates = collectedJsons
+      .map((j) =>
+        parseAppealProjectJsonCandidate(j.rawText, j.fileName, j.relativePath, j.lastModified),
+      )
+      .filter((c): c is NonNullable<typeof c> => c !== null);
+    const latestJson = selectLatestProjectJsonCandidate(validCandidates);
+
+    if (latestJson) {
+      try {
+        const merged = mergeImportedProjectConfig(
+          latestJson.rawText,
+          [],
+          allocateSecId,
+          allocateSrcId,
+          locale,
+        );
+        const matched = matchFilesToMissingSlots(merged.sections, collectedDocs);
+        const sectionsWithHandles = matched.sections.map((sec) => ({
+          ...sec,
+          sources: sec.sources.map((src) => {
+            if (src.kind === 'file' && src.fileHandle) {
+              const hId = src.handleId || generateHandleId(src.fileName);
+              void saveFileHandle(hId, src.fileHandle);
+              return { ...src, handleId: hId };
+            }
+            return src;
+          }),
+        }));
+
+        const isRootJson = !latestJson.relativePath.includes('/');
+        const targetJsonName = isRootJson
+          ? latestJson.fileName
+          : DEFAULT_FOLDER_PROJECT_FILENAME;
+        setFolderProjectFileName(targetJsonName);
+        setProjectCreatedAtUnix(
+          merged.createdAtUnix || latestJson.createdAtUnix || latestJson.savedAtUnix || Date.now(),
+        );
+        if (latestJson.savedAtUnix > 0) {
+          setLastAutoSavedAtUnix(latestJson.savedAtUnix);
+        }
+
+        const importedLocked =
+          typeof merged.projectTitleLocked === 'boolean'
+            ? merged.projectTitleLocked
+            : Boolean(merged.projectTitle && !isDefaultProjectTitle(merged.projectTitle));
+        setIsProjectTitleLocked(importedLocked);
+        if (merged.projectTitle) {
+          setProjectTitle(merged.projectTitle);
+        }
+        setSettings(merged.settings);
+
+        // Prevent immediate redundant rewrite before the user makes a change
+        skipNextAutoSaveRef.current = true;
+        sectionsRef.current = sectionsWithHandles;
+        setSections(sectionsWithHandles);
+        probeAndStoreOrientations(sectionsWithHandles.flatMap((sec) => sec.sources));
+        setCompilation(null);
+        setIsCompilationStale(false);
+        setSummaryText('');
+        setHasRestorableHandles(false);
+
+        const unreferenced = findUnreferencedFolderFiles(sectionsWithHandles, collectedDocs);
+        setPendingFolderFiles(unreferenced);
+
+        if (sectionsWithHandles[0]) {
+          focusAndScrollSection(sectionsWithHandles[0].id);
+        }
+
+        const intlTag = getIntlLocaleTag(locale);
+        const timeLabel =
+          latestJson.savedAtUnix > 0
+            ? `${t(' от ', ' from ')}${new Date(latestJson.savedAtUnix).toLocaleString(intlTag, {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}`
+            : '';
+        const extraVersionsNote =
+          validCandidates.length > 1
+            ? t(
+                ` (выбрана самая свежая из ${validCandidates.length} версий JSON)`,
+                ` (picked newest of ${validCandidates.length} JSON snapshots)`,
+              )
+            : '';
+        const legacyNote = merged.upgradedFromLegacy
+          ? t(
+              ` (прежний формат${merged.sourceVersion ? ` v${merged.sourceVersion}` : ''} адаптирован, отсутствующие параметры заполнены по умолчанию)`,
+              ` (legacy format${merged.sourceVersion ? ` v${merged.sourceVersion}` : ''} upgraded with defaults)`,
+            )
+          : '';
+        const autoSaveNote = canWrite
+          ? t(
+              ` Автосохранение в «${targetJsonName}» активно.`,
+              ` Auto-save to "${targetJsonName}" is active.`,
+            )
+          : dirHandle
+            ? t(
+                ' Нажмите «Включить автосохранение», чтобы сохранять правки прямо в папку.',
+                ' Click "Enable auto-save" to write edits directly back to this folder.',
+              )
+            : '';
+
+        setStatusTone('ok');
+        setStatusMessage(
+          t(
+            `Подхвачен проект «${latestJson.fileName}»${timeLabel}${extraVersionsNote}${legacyNote}: разделов ${sectionsWithHandles.length}, автопривязано файлов ${matched.matchedCount}.${autoSaveNote}`,
+            `Loaded project "${latestJson.fileName}"${timeLabel}${extraVersionsNote}${legacyNote}: ${sectionsWithHandles.length} section(s), ${matched.matchedCount} file(s) auto-linked.${autoSaveNote}`,
+          ),
+        );
+        return;
+      } catch {
+        // Fall through to standard folder import if JSON could not be parsed cleanly
+      }
+    }
+
+    setPendingFolderFiles([]);
+    setFolderProjectFileName(DEFAULT_FOLDER_PROJECT_FILENAME);
+    const createdNowUnix = Date.now();
+    setProjectCreatedAtUnix(createdNowUnix);
+    skipNextAutoSaveRef.current = false;
+
+    if (collectedDocs.length === 0) {
+      setStatusTone('warn');
+      setStatusMessage(
+        t(
+          `В папке${folderName ? ` «${folderName}»` : ''} не найдено поддерживаемых документов или JSON-проекта.`,
+          `No supported documents or project JSON found in folder${folderName ? ` "${folderName}"` : ''}.`,
+        ),
+      );
+      return;
+    }
+
+    const {
+      sectionsAdded,
+      appendixGroupsCount,
+      signatureSheetsGroupedCount,
+      autoOrderedCount,
+      nextSections,
+    } = handleQuickAddFiles(collectedDocs, folderName);
+
+    let createdJsonImmediately = false;
+    if (dirHandle && canWrite && nextSections.length > 0) {
+      const effectiveTitle = isProjectTitleLocked
+        ? projectTitle
+        : deriveAutoProjectTitle(nextSections) || getDefaultProjectTitle(locale);
+      const initialPayload = serializeProjectConfig(
+        settings,
+        nextSections,
+        effectiveTitle,
+        folderName || projectFolderName,
+        isProjectTitleLocked,
+        { createdAtUnix: createdNowUnix, savedAtUnix: createdNowUnix },
+        locale,
+      );
+      createdJsonImmediately = await writeTextFileToDirectoryHandle(
+        dirHandle,
+        DEFAULT_FOLDER_PROJECT_FILENAME,
+        JSON.stringify(initialPayload, null, 2),
+      );
+      if (createdJsonImmediately) {
+        skipNextAutoSaveRef.current = true;
+        setLastAutoSavedAtUnix(createdNowUnix);
+        setFolderAutoSaveState('saved');
+      } else {
+        setFolderAutoSaveState('needs_permission');
+      }
+    }
+
+    const detailParts: string[] = [];
+    if (appendixGroupsCount > 0) {
+      detailParts.push(
+        t(
+          `папок «Приложение»: ${appendixGroupsCount}`,
+          `appendix folders: ${appendixGroupsCount}`,
+        ),
+      );
+    }
+    if (autoOrderedCount > 0) {
+      detailParts.push(
+        t(`приложений по порядку: ${autoOrderedCount}`, `auto-ordered: ${autoOrderedCount}`),
+      );
+    }
+    if (signatureSheetsGroupedCount > 0) {
+      detailParts.push(
+        t(
+          `подписных листов в составном разделе: ${signatureSheetsGroupedCount}`,
+          `grouped signature sheets: ${signatureSheetsGroupedCount}`,
+        ),
+      );
+    }
+    const autoSaveNote = createdJsonImmediately
+      ? t(
+          ` В папке создан «${DEFAULT_FOLDER_PROJECT_FILENAME}» — изменения сохраняются автоматически.`,
+          ` Created "${DEFAULT_FOLDER_PROJECT_FILENAME}" in the folder — edits auto-save automatically.`,
+        )
+      : dirHandle
+        ? t(
+            ' Нажмите «Включить автосохранение», чтобы создать JSON прямо в папке.',
+            ' Click "Enable auto-save" to create the project JSON directly inside the folder.',
+          )
+        : t(
+            ' Прямая запись JSON в папку ограничена песочницей браузера (см. подсказку выше).',
+            ' Direct folder writes are restricted by the browser sandbox (see notice above).',
+          );
+    setStatusTone('ok');
+    setStatusMessage(
+      detailParts.length > 0
+        ? t(
+            `Из папки${folderName ? ` «${folderName}»` : ''} добавлено файлов: ${collectedDocs.length} → разделов: ${sectionsAdded} (${detailParts.join('; ')}).${autoSaveNote}`,
+            `Imported ${collectedDocs.length} file(s) from folder${folderName ? ` "${folderName}"` : ''} → ${sectionsAdded} section(s) (${detailParts.join('; ')}).${autoSaveNote}`,
+          )
+        : t(
+            `Из папки${folderName ? ` «${folderName}»` : ''} добавлено файлов: ${collectedDocs.length} (относительные пути сохранены).${autoSaveNote}`,
+            `Imported ${collectedDocs.length} file(s) from folder${folderName ? ` "${folderName}"` : ''} (relative paths preserved).${autoSaveNote}`,
+          ),
+    );
+  };
+
+  const handleOpenDroppedFolder = async (dirHandle: FileSystemDirectoryHandle) => {
+    const [collectedDocs, collectedJsons] = await Promise.all([
+      collectFilesFromDirectoryHandle(dirHandle),
+      collectProjectJsonFilesFromDirectoryHandle(dirHandle),
+    ]);
+
+    // If a single appendix or signature-sheet subfolder (without a project JSON) is dropped
+    // into an already-populated project, add it as a composite section in ordinal position
+    // without overwriting the active project folder handle or project folder name.
+    if (
+      sectionsRef.current.length > 0 &&
+      collectedJsons.length === 0 &&
+      collectedDocs.length > 0 &&
+      (isAppendixFolderName(dirHandle.name) || isSignatureSheetName(dirHandle.name))
+    ) {
+      const prefix = `${dirHandle.name}/`;
+      const prefixedDocs = collectedDocs.map((doc) => {
+        const rel = normalizeRelativePath(doc.relativePath || doc.file.name);
+        return {
+          ...doc,
+          relativePath: rel.startsWith(prefix) ? rel : `${prefix}${rel}`,
+        };
+      });
+      handleQuickAddFiles(prefixedDocs);
+      return;
+    }
+
+    void saveProjectDirHandle(LAST_DIR_HANDLE_KEY, dirHandle);
+    await openProjectFolder(collectedDocs, collectedJsons, dirHandle.name, dirHandle, {
+      requestWritePermission: true,
+    });
+  };
+
+  const handleEnableFolderAutoSave = async () => {
+    const dirHandle = activeProjectDirHandleRef.current;
+    if (!dirHandle) return;
+    const granted = await verifyHandlePermission(dirHandle, true, 'readwrite');
+    if (granted) {
+      const targetName = folderProjectFileName || DEFAULT_FOLDER_PROJECT_FILENAME;
+      const curSections = sectionsRef.current;
+      if (curSections.length > 0) {
+        setFolderAutoSaveState('saving');
+        const nowUnix = Date.now();
+        const effectiveTitle = isProjectTitleLocked
+          ? projectTitle
+          : deriveAutoProjectTitle(curSections) || getDefaultProjectTitle(locale);
+        const payload = serializeProjectConfig(
+          settings,
+          curSections,
+          effectiveTitle,
+          projectFolderName || dirHandle.name,
+          isProjectTitleLocked,
+          { createdAtUnix: projectCreatedAtUnix, savedAtUnix: nowUnix },
+          locale,
+        );
+        const written = await writeTextFileToDirectoryHandle(
+          dirHandle,
+          targetName,
+          JSON.stringify(payload, null, 2),
+        );
+        if (written) {
+          skipNextAutoSaveRef.current = true;
+          setLastAutoSavedAtUnix(nowUnix);
+          setFolderAutoSaveState('saved');
+          setFolderAutoSaveNotice(null);
+          setStatusTone('ok');
+          setStatusMessage(
+            t(
+              `Файл «${targetName}» создан и сохранён в папке «${projectFolderName || dirHandle.name}». Автосохранение активно.`,
+              `Saved "${targetName}" inside folder "${projectFolderName || dirHandle.name}". Auto-save is active.`,
+            ),
+          );
+          return;
+        }
+      }
+      skipNextAutoSaveRef.current = false;
+      setFolderAutoSaveState('ready');
+      setFolderAutoSaveNotice(null);
+      setStatusTone('ok');
+      setStatusMessage(
+        t(
+          `Автосохранение в папку «${projectFolderName || dirHandle.name}» (${targetName}) включено.`,
+          `Auto-save to folder "${projectFolderName || dirHandle.name}" (${targetName}) enabled.`,
+        ),
+      );
+    } else {
+      setStatusTone('warn');
+      setStatusMessage(
+        t(
+          'Доступ на запись в папку не выдан — вы по-прежнему можете сохранять проект вручную кнопкой «Сохранить проект».',
+          'Folder write permission was not granted — you can still save manually via "Save project".',
+        ),
+      );
+    }
+  };
+
+  const handleAddPendingFolderFiles = () => {
+    if (pendingFolderFiles.length === 0) return;
+    const batch = pendingFolderFiles;
+    setPendingFolderFiles([]);
+    handleQuickAddFiles(batch, projectFolderName);
+  };
+
+  const handleQuickAddFolder = async () => {
+    folderFallbackReasonRef.current = null;
+    if (typeof window.location !== 'undefined' && window.location.protocol === 'file:') {
+      folderFallbackReasonRef.current = 'file_protocol';
+    } else if (typeof window.showDirectoryPicker !== 'function') {
+      folderFallbackReasonRef.current = 'unsupported_browser';
+    } else {
+      try {
+        let dirHandle: FileSystemDirectoryHandle;
+        try {
+          dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        } catch (rwErr) {
+          const errName = (rwErr as Error)?.name;
+          if (errName === 'AbortError') return;
+          if (errName === 'SecurityError') {
+            folderFallbackReasonRef.current = 'iframe_sandbox';
+            folderAddInputRef.current?.click();
+            return;
+          }
+          dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+        }
+        void saveProjectDirHandle(LAST_DIR_HANDLE_KEY, dirHandle);
+        const [collectedDocs, collectedJsons] = await Promise.all([
+          collectFilesFromDirectoryHandle(dirHandle),
+          collectProjectJsonFilesFromDirectoryHandle(dirHandle),
+        ]);
+        await openProjectFolder(collectedDocs, collectedJsons, dirHandle.name, dirHandle, {
+          requestWritePermission: true,
+        });
+        return;
+      } catch (err) {
+        const errName = (err as Error)?.name;
+        if (errName === 'AbortError') return;
+        if (errName === 'SecurityError') {
+          folderFallbackReasonRef.current = 'iframe_sandbox';
+        }
+      }
+    }
+    folderAddInputRef.current?.click();
+  };
+
+  const applyCandidatesToMissingSlots = (
+    candidates: CollectedFolderFile[],
+    folderLabel?: string,
+  ) => {
+    if (folderLabel) {
+      setProjectFolderName(folderLabel);
+    }
+    const res = matchFilesToMissingSlots(sections, candidates);
+    if (res.matchedCount > 0) {
+      // Save newly attached FileSystemFileHandles to IndexedDB
+      const nextWithHandleIds = res.sections.map((sec) => ({
+        ...sec,
+        sources: sec.sources.map((src) => {
+          if (src.kind === 'file' && src.fileHandle) {
+            const hId = src.handleId || generateHandleId(src.fileName);
+            void saveFileHandle(hId, src.fileHandle);
+            return { ...src, handleId: hId };
+          }
+          return src;
+        }),
+      }));
+      setSections(nextWithHandleIds);
+      probeAndStoreOrientations(nextWithHandleIds.flatMap((sec) => sec.sources));
+      markStaleIfCompiled();
+      if (res.remainingMissingCount === 0) {
+        setHasRestorableHandles(false);
+        setStatusTone('ok');
+        setStatusMessage(
+          t(
+            `Автоматически привязано файлов: ${res.matchedCount}${folderLabel ? ` (из папки «${folderLabel}»)` : ''}. Все источники проекта готовы к компиляции!`,
+            `Auto-linked ${res.matchedCount} file(s)${folderLabel ? ` (from folder "${folderLabel}")` : ''}. All project sources are ready to compile!`,
+          ),
+        );
+      } else {
+        setStatusTone('neutral');
+        setStatusMessage(
+          t(
+            `Привязано файлов: ${res.matchedCount}. Осталось не прикреплено: ${res.remainingMissingCount} — прикрепите их вручную или выберите другую папку.`,
+            `Linked ${res.matchedCount} file(s). Remaining unattached: ${res.remainingMissingCount} — attach manually or select another folder.`,
+          ),
+        );
+      }
+    } else {
+      setStatusTone('warn');
+      setStatusMessage(
+        t(
+          `В выбранной папке${folderLabel ? ` «${folderLabel}»` : ''} не найдено файлов с совпадающими путями или именами.`,
+          `No files matching stored paths or names were found in folder${folderLabel ? ` "${folderLabel}"` : ''}.`,
+        ),
+      );
+    }
+  };
+
+  const handleRelinkFromFolder = async () => {
+    if (typeof window.showDirectoryPicker === 'function') {
+      try {
+        const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+        void saveProjectDirHandle(LAST_DIR_HANDLE_KEY, dirHandle);
+        const collected = await collectFilesFromDirectoryHandle(dirHandle);
+        applyCandidatesToMissingSlots(collected, dirHandle.name);
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+    folderRelinkInputRef.current?.click();
+  };
+
+  const restoreHandlesForSections = async (
+    targetSections: SectionItem[],
+    requestPermission: boolean,
+  ): Promise<{
+    nextSections: SectionItem[];
+    restoredCount: number;
+    remainingMissing: number;
+    hasStoredButNeedsGesture: boolean;
+  }> => {
+    let restoredCount = 0;
+    let hasStoredButNeedsGesture = false;
+
+    // 1. Try per-file saved handles from IndexedDB
+    const afterFileHandles = await Promise.all(
+      targetSections.map(async (sec) => ({
+        ...sec,
+        sources: await Promise.all(
+          sec.sources.map(async (src) => {
+            if (src.kind !== 'missing_file' || !src.handleId) return src;
+            const handle = await getFileHandle(src.handleId);
+            if (!handle) return src;
+            const allowed = await verifyHandlePermission(handle, requestPermission);
+            if (!allowed) {
+              hasStoredButNeedsGesture = true;
+              return src;
+            }
+            try {
+              const file = await handle.getFile();
+              restoredCount += 1;
+              const fType = detectFileType(file.name, file.type);
+              return {
+                ...src,
+                kind: 'file' as const,
+                file,
+                fileHandle: handle,
+                fileName: file.name,
+                fileSizeBytes: file.size,
+                lastModified: file.lastModified,
+                fileSizeKB: Math.max(1, Math.round(file.size / 1024)),
+                fileType: fType,
+                cache: createEmptyCache(),
+              };
+            } catch {
+              return src;
+            }
+          }),
+        ),
+      })),
+    );
+
+    let remainingMissing = afterFileHandles.reduce(
+      (acc, s) => acc + s.sources.filter((src) => src.kind === 'missing_file').length,
+      0,
+    );
+
+    // 2. If missing slots still remain, try saved project directory handle
+    let finalSections = afterFileHandles;
+    if (remainingMissing > 0) {
+      const savedDir = await getProjectDirHandle(LAST_DIR_HANDLE_KEY);
+      if (savedDir) {
+        const dirAllowed = await verifyHandlePermission(savedDir, requestPermission);
+        if (dirAllowed) {
+          const collected = await collectFilesFromDirectoryHandle(savedDir);
+          const matched = matchFilesToMissingSlots(finalSections, collected);
+          if (matched.matchedCount > 0) {
+            restoredCount += matched.matchedCount;
+            remainingMissing = matched.remainingMissingCount;
+            finalSections = matched.sections;
+          }
+        } else {
+          hasStoredButNeedsGesture = true;
+        }
+      }
+    }
+
+    return {
+      nextSections: finalSections,
+      restoredCount,
+      remainingMissing,
+      hasStoredButNeedsGesture,
+    };
+  };
+
+  const handleRestoreSavedHandles = async () => {
+    const res = await restoreHandlesForSections(sections, true);
+    setSections(res.nextSections);
+    probeAndStoreOrientations(res.nextSections.flatMap((sec) => sec.sources));
+    setHasRestorableHandles(res.remainingMissing > 0 && res.hasStoredButNeedsGesture);
+    if (res.restoredCount > 0) {
+      markStaleIfCompiled();
+      setStatusTone(res.remainingMissing === 0 ? 'ok' : 'neutral');
+      setStatusMessage(
+        res.remainingMissing === 0
+          ? t(
+              `Доступ подтверждён — автоматически восстановлено файлов: ${res.restoredCount}.`,
+              `Access restored — automatically reconnected ${res.restoredCount} file(s).`,
+            )
+          : t(
+              `Восстановлено файлов: ${res.restoredCount}. Осталось не прикреплено: ${res.remainingMissing}.`,
+              `Restored ${res.restoredCount} file(s). Remaining unattached: ${res.remainingMissing}.`,
+            ),
+      );
+    } else {
+      setStatusTone('warn');
+      setStatusMessage(
+        t(
+          'Не удалось восстановить сохранённый доступ к файлам. Нажмите «Автопривязать из папки».',
+          'Could not restore saved file handles. Click "Auto-relink from folder".',
+        ),
+      );
+    }
+  };
+
+  const handleCreateCompositeSection = (defaultTitle: string) => {
+    const secId = allocateSecId();
+    const newSec: SectionItem = {
+      id: secId,
+      title: defaultTitle,
+      printTitleInBanner: true,
+      headerMode: 'top_banner',
+      showCloudPanel: true,
+      cloudIntro: t(
+        'Полный архив документов и оригиналы материалов данного раздела в несжатом качестве доступны по ссылкам:',
+        'Full uncompressed originals and supporting archive for this section are available via:',
+      ),
+      cloudLinks: getDefaultCloudMirrors(locale),
+      lastSectionKB: null,
+      sources: [],
+    };
+    setSections((prev) => insertSectionsWithAppendixOrder(prev, [newSec]).sections);
+    markStaleIfCompiled();
+    focusAndScrollSection(secId);
+  };
+
+  const handleCreateChapterDivider = (defaultTitle: string) => {
+    const existingDividers = sections.filter((s) => isChapterDivider(s)).length;
+    const secId = allocateSecId();
+    const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][
+      existingDividers
+    ];
+    const title =
+      existingDividers === 0
+        ? defaultTitle
+        : t(
+            `Раздел ${roman || existingDividers + 1}. Материалы и приложения`,
+            `Part ${roman || existingDividers + 1}. Exhibits & Appendices`,
+          );
+    const newDivider: SectionItem = {
+      id: secId,
+      sectionKind: 'chapter_divider',
+      title,
+      chapterSubtitle: '',
+      includeChapterToc: true,
+      printTitleInBanner: false,
+      headerMode: 'none',
+      showCloudPanel: false,
+      cloudIntro: '',
+      cloudLinks: [],
+      lastSectionKB: null,
+      sources: [],
+    };
+    setSections((prev) => [...prev, newDivider]);
+    markStaleIfCompiled();
+    focusAndScrollSection(secId);
+    setStatusTone('ok');
+    setStatusMessage(
+      t(
+        `Добавлен титульный разделитель-глава «${title}». Перетащите его в левом меню перед нужными приложениями.`,
+        `Added chapter title divider "${title}". Drag it in the left sidebar above its exhibits.`,
+      ),
+    );
+  };
+
+  const handleCreateWebDocSection = (defaultTitle: string) => {
+    const secId = allocateSecId();
+    const newSec: SectionItem = {
+      id: secId,
+      title: defaultTitle,
+      printTitleInBanner: false,
+      headerMode: 'top_banner',
+      showCloudPanel: false,
+      cloudIntro: t('Оригиналы материалов доступны по ссылкам:', 'Original files are available at:'),
+      cloudLinks: getDefaultCloudMirrors(locale),
+      lastSectionKB: null,
+      sources: [
+        {
+          id: allocateSrcId(),
+          kind: 'web_doc',
+          file: null,
+          fileHandle: null,
+          fileName: t('Веб-документ', 'Web document'),
+          fileSizeKB: 0,
+          fileType: 'pdf',
+          mode: 'vector',
+          bwScan: false,
+          pageRange: '',
+          inlineHeading: '',
+          inlineText: '',
+          sourceUrl: '',
+          webExportFormat: 'pdf',
+          webFetchStatus: 'idle',
+          webError: '',
+          cache: createEmptyCache(),
+        },
+      ],
+    };
+    setSections((prev) => [...prev, newSec]);
+    markStaleIfCompiled();
+    focusAndScrollSection(secId);
+  };
+
+  const handleCreateTextSection = (defaultTitle: string) => {
+    const secId = allocateSecId();
+    const newSec: SectionItem = {
+      id: secId,
+      title: defaultTitle,
+      printTitleInBanner: false,
+      headerMode: 'top_banner',
+      showCloudPanel: false,
+      cloudIntro: t('Оригиналы материалов доступны по ссылкам:', 'Original files are available at:'),
+      cloudLinks: getDefaultCloudMirrors(locale),
+      lastSectionKB: null,
+      sources: [
+        {
+          id: allocateSrcId(),
+          kind: 'inline_text',
+          file: null,
+          fileHandle: null,
+          fileName: t('Встроенный текст', 'Inline text'),
+          fileSizeKB: 1,
+          fileType: 'inline_text',
+          mode: 'vector_text',
+          bwScan: false,
+          pageRange: '',
+          inlineHeading: defaultTitle,
+          inlineText: '',
+          cache: createEmptyCache(),
+        },
+      ],
+    };
+    setSections((prev) => [...prev, newSec]);
+    markStaleIfCompiled();
+    focusAndScrollSection(secId);
+  };
+
+  const handleLoadDemoPackage = () => {
+    const demo = createDemoSections(allocateSecId, allocateSrcId, locale);
+    sectionsRef.current = demo;
+    setSections(demo);
+    setCompilation(null);
+    setIsCompilationStale(false);
+    setSummaryText('');
+    setStatusTone('neutral');
+    setStatusMessage(
+      t(
+        'Демо-пакет загружен (2 обезличенных раздела + облачные зеркала). Нажмите «Скомпилировать PDF».',
+        'Demo package loaded (2 anonymized sections + cloud mirrors). Click "Compile PDF".',
+      ),
+    );
+    if (demo[0]) focusAndScrollSection(demo[0].id);
+  };
+
+  const handleClearAll = () => {
+    sectionsRef.current = [];
+    setSections([]);
+    setSelectedSectionId(null);
+    setPendingFolderFiles([]);
+    setCompilation(null);
+    setIsCompilationStale(false);
+    setSummaryText('');
+    setStatusTone('neutral');
+    setStatusMessage(t('Список разделов очищен.', 'All sections cleared.'));
+  };
+
+  const handleAddFilesToSection = async (sectionId: number) => {
+    activeSectionTargetRef.current = sectionId;
+    if (typeof window.showOpenFilePicker === 'function') {
+      try {
+        const handles = await window.showOpenFilePicker({
+          multiple: true,
+          types: [
+            {
+              description: t(
+                'Документы и изображения (PDF, JPG, PNG, DOCX, TXT, HTML)',
+                'Documents & Images (PDF, JPG, PNG, DOCX, TXT, HTML)',
+              ),
+              accept: {
+                'application/pdf': ['.pdf'],
+                'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.bmp'],
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document': [
+                  '.docx',
+                ],
+                'text/plain': ['.txt', '.md'],
+                'text/html': ['.html', '.htm'],
+              },
+            },
+          ],
+        });
+        const newSources: SourceItem[] = [];
+        for (const h of handles) {
+          const f = await h.getFile();
+          newSources.push(makeSourceFromFile(allocateSrcId(), f, h));
+        }
+        setSections((prev) =>
+          prev.map((s) =>
+            s.id === sectionId ? { ...s, sources: [...s.sources, ...newSources] } : s,
+          ),
+        );
+        probeAndStoreOrientations(newSources);
+        markStaleIfCompiled();
+        flashSection(sectionId);
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+    sectionFileInputRef.current?.click();
+  };
+
+  const handleDropFilesToSection = (
+    sectionId: number,
+    entries: Array<{ file: File; handle: FileSystemFileHandle | null; relativePath?: string }>,
+    skippedUnsupportedCount = 0,
+  ) => {
+    const targetSec = sectionsRef.current.find((s) => s.id === sectionId);
+    if (!targetSec || isChapterDivider(targetSec)) return;
+
+    if (entries.length === 0) {
+      if (skippedUnsupportedCount > 0) {
+        setStatusTone('warn');
+        setStatusMessage(
+          t(
+            'Перетащенные файлы имеют неподдерживаемый формат. Поддерживаются PDF, JPG, PNG, WebP, DOCX, TXT, MD и HTML.',
+            'Dropped files are in an unsupported format. Supported formats: PDF, JPG, PNG, WebP, DOCX, TXT, MD, and HTML.',
+          ),
+        );
+      }
+      return;
+    }
+
+    const newSources = entries.map(({ file, handle, relativePath }) =>
+      makeSourceFromFile(allocateSrcId(), file, handle, relativePath),
+    );
+    setSections((prev) =>
+      prev.map((s) =>
+        s.id === sectionId ? { ...s, sources: [...s.sources, ...newSources] } : s,
+      ),
+    );
+    probeAndStoreOrientations(newSources);
+    markStaleIfCompiled();
+    setSelectedSectionId(sectionId);
+    flashSection(sectionId);
+
+    const secLabel = targetSec.title.trim() || t('выбранный раздел', 'selected section');
+    setStatusTone(skippedUnsupportedCount > 0 ? 'warn' : 'ok');
+    setStatusMessage(
+      skippedUnsupportedCount > 0
+        ? t(
+            `В раздел «${secLabel}» добавлено файлов: ${newSources.length} (пропущено неподдерживаемых: ${skippedUnsupportedCount}).`,
+            `Added ${newSources.length} file(s) to "${secLabel}" (skipped unsupported: ${skippedUnsupportedCount}).`,
+          )
+        : t(
+            `В раздел «${secLabel}» добавлено файлов: ${newSources.length}.`,
+            `Added ${newSources.length} file(s) to "${secLabel}".`,
+          ),
+    );
+  };
+
+  const handleAttachMissingFile = async (sectionId: number, sourceId: number) => {
+    activeMissingSlotRef.current = { sectionId, sourceId };
+    if (typeof window.showOpenFilePicker === 'function') {
+      try {
+        const handles = await window.showOpenFilePicker({
+          multiple: false,
+          types: [
+            {
+              description: t(
+                'Документы и изображения (PDF, JPG, PNG, DOCX, TXT, HTML)',
+                'Documents & Images (PDF, JPG, PNG, DOCX, TXT, HTML)',
+              ),
+              accept: {
+                'application/pdf': ['.pdf'],
+                'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.bmp'],
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document': [
+                  '.docx',
+                ],
+                'text/plain': ['.txt', '.md'],
+                'text/html': ['.html', '.htm'],
+              },
+            },
+          ],
+        });
+        const handle = handles[0];
+        if (handle) {
+          const file = await handle.getFile();
+          const hId = generateHandleId(file.name);
+          void saveFileHandle(hId, handle);
+          const fType = detectFileType(file.name, file.type);
+          setSections((prev) =>
+            prev.map((s) =>
+              s.id === sectionId
+                ? {
+                    ...s,
+                    sources: s.sources.map((src) =>
+                      src.id === sourceId
+                        ? {
+                            ...src,
+                            kind: 'file',
+                            file,
+                            fileHandle: handle,
+                            handleId: hId,
+                            fileName: file.name,
+                            relativePath: src.relativePath || file.name,
+                            fileSizeBytes: file.size,
+                            lastModified: file.lastModified,
+                            fileSizeKB: Math.max(1, Math.round(file.size / 1024)),
+                            fileType: fType,
+                            cache: createEmptyCache(),
+                          }
+                        : src,
+                    ),
+                  }
+                : s,
+            ),
+          );
+          markStaleIfCompiled();
+          probeAndStoreOrientations([
+            {
+              id: sourceId,
+              kind: 'file',
+              file,
+              fileHandle: handle,
+              fileName: file.name,
+              fileSizeKB: Math.max(1, Math.round(file.size / 1024)),
+              fileType: fType,
+              mode: 'vector',
+              bwScan: false,
+              pageRange: '',
+              inlineHeading: '',
+              inlineText: '',
+              cache: createEmptyCache(),
+            },
+          ]);
+          return;
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+    missingSlotInputRef.current?.click();
+  };
+
+  const handleAddWebDocToSection = (sectionId: number) => {
+    const src: SourceItem = {
+      id: allocateSrcId(),
+      kind: 'web_doc',
+      file: null,
+      fileHandle: null,
+      fileName: t('Веб-документ', 'Web document'),
+      fileSizeKB: 0,
+      fileType: 'pdf',
+      mode: 'vector',
+      bwScan: false,
+      pageRange: '',
+      inlineHeading: '',
+      inlineText: '',
+      sourceUrl: '',
+      webExportFormat: 'pdf',
+      webFetchStatus: 'idle',
+      webError: '',
+      cache: createEmptyCache(),
+    };
+    setSections((prev) =>
+      prev.map((s) => (s.id === sectionId ? { ...s, sources: [...s.sources, src] } : s)),
+    );
+    markStaleIfCompiled();
+  };
+
+  const handleFetchWebDocNow = async (sectionId: number, sourceId: number) => {
+    const sec = sections.find((s) => s.id === sectionId);
+    const src = sec?.sources.find((item) => item.id === sourceId);
+    if (!sec || !src) return;
+
+    handleUpdateSource(sectionId, sourceId, {
+      webFetchStatus: 'loading',
+      webError: '',
+    });
+
+    try {
+      const meta = await fetchWebDocSource(src, locale);
+      let autoOrderedNotice = false;
+      setSections((prev) => {
+        let updatedTarget: SectionItem | null = null;
+        let replacedPlaceholderWithAppendix = false;
+        const mapped = prev.map((s) => {
+          if (s.id !== sectionId) return s;
+          const isPlaceholderTitle =
+            s.title === 'Документ из Google Docs / Веб-источник' ||
+            s.title === 'Google Doc / Web Document';
+          const resolvedTitle =
+            isPlaceholderTitle && meta.fileName
+              ? meta.fileName.replace(/\.(pdf|txt|html?|docx)$/i, '')
+              : s.title;
+          if (
+            isPlaceholderTitle &&
+            resolvedTitle !== s.title &&
+            parseAppendixOrderKey(resolvedTitle) !== null
+          ) {
+            replacedPlaceholderWithAppendix = true;
+          }
+          updatedTarget = {
+            ...s,
+            title: resolvedTitle,
+            sources: s.sources.map((item) => {
+              if (item.id !== sourceId) return item;
+              const keepUserMode =
+                Boolean(item.modeUserModified) &&
+                (meta.fileType === 'pdf'
+                  ? item.mode === 'vector' ||
+                    item.mode === 'smart_images' ||
+                    item.mode === 'hybrid_p1_vector' ||
+                    item.mode === 'compress_all'
+                  : meta.fileType === item.fileType);
+              return {
+                ...item,
+                fileName: meta.fileName,
+                fileSizeKB: meta.fileSizeKB,
+                fileType: meta.fileType,
+                mode: keepUserMode ? item.mode : meta.mode,
+                detectedOrientation: meta.detectedOrientation,
+                pdfDiagnostics: meta.pdfDiagnostics,
+                webResolvedKind: meta.resolvedKind,
+                webFetchStatus: 'loaded',
+                webError: '',
+              };
+            }),
+          };
+          return updatedTarget;
+        });
+
+        if (replacedPlaceholderWithAppendix && updatedTarget) {
+          const withoutTarget = mapped.filter((s) => s.id !== sectionId);
+          const inserted = insertSectionsWithAppendixOrder(withoutTarget, [updatedTarget]);
+          if (inserted.autoOrderedCount > 0) autoOrderedNotice = true;
+          sectionsRef.current = inserted.sections;
+          return inserted.sections;
+        }
+        sectionsRef.current = mapped;
+        return mapped;
+      });
+      markStaleIfCompiled();
+      if (!isCompilingRef.current) {
+        setStatusTone('ok');
+        setStatusMessage(
+          t(
+            `Веб-документ «${meta.fileName}» (${meta.fileSizeKB} КБ) загружен${autoOrderedNotice ? ' и автоматически вставлен по порядку приложений' : ''} — готов к компиляции в векторный PDF.`,
+            `Web document "${meta.fileName}" (${meta.fileSizeKB} KB) loaded${autoOrderedNotice ? ' and auto-placed in appendix order' : ''} — ready to compile as vector PDF.`,
+          ),
+        );
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : t('Не удалось загрузить документ.', 'Failed to fetch document.');
+      handleUpdateSource(sectionId, sourceId, {
+        webFetchStatus: 'error',
+        webError: msg,
+      });
+      setStatusTone('warn');
+      setStatusMessage(
+        t(`Ошибка загрузки веб-источника: ${msg}`, `Web document fetch failed: ${msg}`),
+      );
+    }
+  };
+
+  const handleAddInlineTextToSection = (sectionId: number) => {
+    const src: SourceItem = {
+      id: allocateSrcId(),
+      kind: 'inline_text',
+      file: null,
+      fileHandle: null,
+      fileName: t('Встроенный текст', 'Inline text'),
+      fileSizeKB: 1,
+      fileType: 'inline_text',
+      mode: 'vector_text',
+      bwScan: false,
+      pageRange: '',
+      inlineHeading: '',
+      inlineText: '',
+      cache: createEmptyCache(),
+    };
+    setSections((prev) =>
+      prev.map((s) => (s.id === sectionId ? { ...s, sources: [...s.sources, src] } : s)),
+    );
+    markStaleIfCompiled();
+  };
+
+  const handleUpdateSection = (sectionId: number, patch: Partial<SectionItem>) => {
+    const next = sectionsRef.current.map((s) => (s.id === sectionId ? { ...s, ...patch } : s));
+    sectionsRef.current = next;
+    setSections(next);
+    markStaleIfCompiled();
+  };
+
+  const handleMoveSection = (index: number, action: ReorderAction) => {
+    const movedId = sectionsRef.current[index]?.id;
+    const { next } = reorderArray(sectionsRef.current, index, action);
+    sectionsRef.current = next;
+    if (movedId !== undefined) flashSection(movedId);
+    setSections(next);
+    markStaleIfCompiled();
+  };
+
+  const handleReorderSection = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex) return;
+    setLastMergeUndo(null);
+    const movedId = sectionsRef.current[fromIndex]?.id;
+    const next = moveArrayItem(sectionsRef.current, fromIndex, toIndex);
+    sectionsRef.current = next;
+    if (movedId !== undefined) flashSection(movedId);
+    setSections(next);
+    markStaleIfCompiled();
+  };
+
+  const handleMergeSectionInto = (sourceIndex: number, targetIndex: number) => {
+    if (sourceIndex === targetIndex) return;
+    const res = mergeSections(sections, sourceIndex, targetIndex);
+    if (res.mergedTargetId === null) return;
+    const label = t(
+      `Раздел «${res.mergedSourceTitle || `#${sourceIndex + 1}`}» вложен в составной раздел «${res.mergedTargetTitle || `#${targetIndex + 1}`}» (+${res.movedSourcesCount} эл.).`,
+      `Merged "${res.mergedSourceTitle || `#${sourceIndex + 1}`}" into composite section "${res.mergedTargetTitle || `#${targetIndex + 1}`}" (+${res.movedSourcesCount} item(s)).`,
+    );
+    setLastMergeUndo({ previousSections: sections, label });
+    setSections(res.next);
+    flashSection(res.mergedTargetId);
+    markStaleIfCompiled();
+    setStatusTone('ok');
+    setStatusMessage(label);
+  };
+
+  const handleUndoLastMerge = () => {
+    if (!lastMergeUndo) return;
+    setSections(lastMergeUndo.previousSections);
+    setLastMergeUndo(null);
+    markStaleIfCompiled();
+    setStatusTone('neutral');
+    setStatusMessage(
+      t(
+        'Объединение разделов отменено — прежняя структура восстановлена.',
+        'Section merge undone — previous structure restored.',
+      ),
+    );
+  };
+
+  const handleExtractSourceToSection = (secIndex: number, srcIndex: number) => {
+    setLastMergeUndo(null);
+    const res = extractSourceToSection(sections, secIndex, srcIndex, allocateSecId, locale);
+    if (res.createdSectionId === null) return;
+    setSections(res.next);
+    focusAndScrollSection(res.createdSectionId);
+    markStaleIfCompiled();
+    setStatusTone('ok');
+    setStatusMessage(
+      t(
+        'Элемент вынесен из составного раздела в отдельный раздел.',
+        'Extracted item from composite section into its own section.',
+      ),
+    );
+  };
+
+  const handleRemoveSection = (index: number) => {
+    const removedId = sectionsRef.current[index]?.id;
+    const next = sectionsRef.current.filter((_, idx) => idx !== index);
+    sectionsRef.current = next;
+    setSections(next);
+    if (removedId !== undefined) {
+      setSelectedSectionId((cur) => (cur === removedId ? null : cur));
+    }
+    markStaleIfCompiled();
+  };
+
+  const handleUpdateSource = (
+    sectionId: number,
+    sourceId: number,
+    patch: Partial<SourceItem>,
+  ) => {
+    const next = sectionsRef.current.map((s) =>
+      s.id === sectionId
+        ? {
+            ...s,
+            sources: s.sources.map((src) =>
+              src.id === sourceId ? { ...src, ...patch } : src,
+            ),
+          }
+        : s,
+    );
+    sectionsRef.current = next;
+    setSections(next);
+    markStaleIfCompiled();
+  };
+
+  const handleMoveSource = (secIndex: number, srcIndex: number, action: ReorderAction) => {
+    const next = sectionsRef.current.map((s, idx) =>
+      idx === secIndex ? { ...s, sources: reorderArray(s.sources, srcIndex, action).next } : s,
+    );
+    sectionsRef.current = next;
+    setSections(next);
+    markStaleIfCompiled();
+  };
+
+  const handleRemoveSource = (secIndex: number, srcIndex: number) => {
+    const next = sectionsRef.current.map((s, idx) =>
+      idx === secIndex
+        ? { ...s, sources: s.sources.filter((_, j) => j !== srcIndex) }
+        : s,
+    );
+    sectionsRef.current = next;
+    setSections(next);
+    markStaleIfCompiled();
+  };
+
+  const handleEnableAllItems = () => {
+    const next = sectionsRef.current.map((s) => ({
+      ...s,
+      excluded: undefined,
+      sources: s.sources.map((src) =>
+        src.excluded ? { ...src, excluded: undefined } : src,
+      ),
+    }));
+    sectionsRef.current = next;
+    setSections(next);
+    markStaleIfCompiled();
+    const msg = t(
+      'Все разделы и элементы снова включены в компиляцию PDF.',
+      'All sections and items re-enabled for PDF compilation.',
+    );
+    showActionToast('ok', msg);
+    if (!isCompilingRef.current) {
+      setStatusTone('ok');
+      setStatusMessage(msg);
+    }
+  };
+
+  const handleApplySectionOptimization = (
+    sectionId: number,
+    action: OptimizationActionKind,
+  ) => {
+    const targetSec = sectionsRef.current.find((s) => s.id === sectionId);
+    if (!targetSec) return;
+    const next: SectionItem[] = sectionsRef.current.map((s) => {
+      if (s.id !== sectionId) return s;
+      return {
+        ...s,
+        sources: s.sources.map((src): SourceItem => {
+          if (src.kind === 'missing_file' || src.kind === 'inline_text' || src.excluded) return src;
+          if (action === 'enable_bw_1bit' && (src.fileType === 'pdf' || src.fileType === 'image')) {
+            const nextMode: ProcessingMode =
+              src.fileType === 'pdf' && src.mode === 'vector' ? 'compress_all' : src.mode;
+            return {
+              ...src,
+              mode: nextMode,
+              modeUserModified: true,
+              bwScan: true,
+              bwScanUserModified: true,
+            };
+          }
+          if (action === 'enable_smart_images' && src.fileType === 'pdf') {
+            return {
+              ...src,
+              mode: 'smart_images' as ProcessingMode,
+              modeUserModified: true,
+            };
+          }
+          return src;
+        }),
+      };
+    });
+    sectionsRef.current = next;
+    setSections(next);
+    markStaleIfCompiled();
+    focusAndScrollSection(sectionId);
+    const msg =
+      action === 'enable_bw_1bit'
+        ? t(
+            `Для раздела «${targetSec.title}» включён режим «Ч/Б скан 1-бит Flate» — нажмите «Скомпилировать PDF» для оценки экономии.`,
+            `Enabled "1-bit B&W Flate" for "${targetSec.title}" — click "Compile PDF" to apply size savings.`,
+          )
+        : t(
+            `Для раздела «${targetSec.title}» включено «Умное сжатие фото» (текст остаётся векторным) — перекомпилируйте PDF.`,
+            `Enabled "Smart Compress" (vector text preserved) for "${targetSec.title}" — recompile PDF to apply.`,
+          );
+    showActionToast('ok', msg);
+    if (!isCompilingRef.current) {
+      setStatusTone('ok');
+      setStatusMessage(msg);
+    }
+  };
+
+  const handleSortAppendices = () => {
+    const res = sortAppendixSectionsInPlace(sectionsRef.current);
+    if (res.movedCount === 0) {
+      const alreadyMsg = t(
+        'Приложения уже расположены в правильном порядке.',
+        'Appendices are already in order.',
+      );
+      showActionToast('neutral', alreadyMsg);
+      if (!isCompilingRef.current) {
+        setStatusTone('neutral');
+        setStatusMessage(alreadyMsg);
+      }
+      return;
+    }
+    sectionsRef.current = res.sections;
+    setSections(res.sections);
+    markStaleIfCompiled();
+    const msg = t(
+      `Приложения упорядочены по алфавиту и номерам (перемещено разделов: ${res.movedCount}).`,
+      `Appendices sorted in ordinal order (${res.movedCount} section(s) repositioned).`,
+    );
+    showActionToast('ok', msg);
+    if (!isCompilingRef.current) {
+      setStatusTone('ok');
+      setStatusMessage(msg);
+    }
+  };
+
+  const handleExportProject = () => {
+    const nowUnix = Date.now();
+    const payload = serializeProjectConfig(
+      settings,
+      sectionsRef.current,
+      projectTitle,
+      projectFolderName,
+      isProjectTitleLocked,
+      { createdAtUnix: projectCreatedAtUnix, savedAtUnix: nowUnix },
+      locale,
+    );
+    const jsonString = JSON.stringify(payload, null, 2);
+    const fileName = buildProjectFileName(projectTitle, 'project_json', undefined, nowUnix, locale);
+    triggerBlobDownload(jsonString, fileName, 'application/json;charset=utf-8');
+
+    // Also flush immediately to linked project folder when write access is active
+    const dirHandle = activeProjectDirHandleRef.current;
+    if (dirHandle && isFolderAutoSaveActive && sectionsRef.current.length > 0) {
+      void writeTextFileToDirectoryHandle(
+        dirHandle,
+        folderProjectFileName || DEFAULT_FOLDER_PROJECT_FILENAME,
+        jsonString,
+      ).then((ok) => {
+        if (ok) {
+          setLastAutoSavedAtUnix(nowUnix);
+          setFolderAutoSaveState('saved');
+        }
+      });
+    }
+
+    const msg = t(
+      `Проект обращения (включая относительные пути, настройки и точную метку времени) сохранён в файл «${fileName}».`,
+      `Project saved (with relative paths, settings, and timestamp) to "${fileName}".`,
+    );
+    showActionToast('ok', msg);
+    if (!isCompilingRef.current) {
+      setStatusTone('ok');
+      setStatusMessage(msg);
+    }
+  };
+
+  const handleExportStandaloneHtml = async () => {
+    setIsExportingHtml(true);
+    const startMsg = t(
+      'Сборка автономной локальной HTML-версии компилятора (со встроенными шрифтами и PDF-движком)...',
+      'Building self-contained offline HTML compiler (with embedded fonts and PDF engine)...',
+    );
+    showActionToast('neutral', startMsg);
+    if (!isCompilingRef.current) {
+      setStatusTone('neutral');
+      setStatusMessage(startMsg);
+    }
+    try {
+      const isAlreadyOffline =
+        typeof window !== 'undefined' &&
+        (window.location.protocol === 'file:' ||
+          Boolean(window.__APPEAL_EMBEDDED_ASSETS__?.isStandaloneHtml));
+
+      if (isAlreadyOffline) {
+        const clone = document.documentElement.cloneNode(true) as HTMLElement;
+        clone.classList.remove('compiler-viewport-locked');
+        const rootEl = clone.querySelector('#root');
+        if (rootEl) rootEl.innerHTML = '';
+        const htmlContent = `<!doctype html>\n${clone.outerHTML}`;
+        triggerBlobDownload(htmlContent, 'Appeal_Compiler_Local.html', 'text/html;charset=utf-8');
+        const doneMsg = t(
+          'Локальная копия «Appeal_Compiler_Local.html» сохранена.',
+          'Saved local copy "Appeal_Compiler_Local.html".',
+        );
+        showActionToast('ok', doneMsg);
+        if (!isCompilingRef.current) {
+          setStatusTone('ok');
+          setStatusMessage(doneMsg);
+        }
+        return;
+      }
+
+      const resp = await fetch(`/api/export-standalone-html?lang=${locale}`, { method: 'GET' });
+      if (!resp.ok) {
+        let errMsg = t(
+          `Ошибка сборки локального HTML (HTTP ${resp.status}).`,
+          `Failed to build offline HTML (HTTP ${resp.status}).`,
+        );
+        try {
+          const data = (await resp.json()) as { error?: string };
+          if (data?.error) errMsg = data.error;
+        } catch {
+          // Keep default error message
+        }
+        throw new Error(errMsg);
+      }
+
+      const htmlBytes = await resp.arrayBuffer();
+      const sizeMB = (htmlBytes.byteLength / (1024 * 1024)).toFixed(2);
+      triggerBlobDownload(
+        new Uint8Array(htmlBytes),
+        'Appeal_Compiler_Local.html',
+        'text/html;charset=utf-8',
+      );
+      const doneMsg = t(
+        `Автономная HTML-версия «Appeal_Compiler_Local.html» (${sizeMB} МБ) скачана — открывайте локально двойным кликом в любом браузере без интернета и сервера.`,
+        `Offline HTML bundle "Appeal_Compiler_Local.html" (${sizeMB} MB) downloaded — double-click to run locally in any browser without internet or a server.`,
+      );
+      showActionToast('ok', doneMsg);
+      if (!isCompilingRef.current) {
+        setStatusTone('ok');
+        setStatusMessage(doneMsg);
+      }
+    } catch (err) {
+      const failMsg = t(
+        `Не удалось экспортировать локальный HTML: ${(err as Error).message}`,
+        `Failed to export offline HTML: ${(err as Error).message}`,
+      );
+      showActionToast('warn', failMsg);
+      if (!isCompilingRef.current) {
+        setStatusTone('warn');
+        setStatusMessage(failMsg);
+      }
+    } finally {
+      setIsExportingHtml(false);
+    }
+  };
+
+  const handleImportProjectFile = async (file: File) => {
+    try {
+      const isPdf =
+        file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      let rawJson: string | null = null;
+      let originLabel = t('файла проекта JSON', 'project JSON file');
+      let recoveredLegacyPdfMeta: {
+        sectionsRecovered: number;
+        cloudLinksRecovered: number;
+        usedOutlines: boolean;
+      } | null = null;
+
+      if (isPdf) {
+        originLabel = t(`PDF-шаблона «${file.name}»`, `PDF template "${file.name}"`);
+        const buf = await file.arrayBuffer();
+        rawJson = await extractProjectTemplateFromPdf(buf);
+        if (!rawJson) {
+          const legacyRecovery = await extractLegacyStructureFromPdf(buf, file.name, locale);
+          if (legacyRecovery) {
+            rawJson = legacyRecovery.rawJson;
+            recoveredLegacyPdfMeta = {
+              sectionsRecovered: legacyRecovery.sectionsRecovered,
+              cloudLinksRecovered: legacyRecovery.cloudLinksRecovered,
+              usedOutlines: legacyRecovery.usedOutlines,
+            };
+            originLabel = t(`старого PDF «${file.name}»`, `legacy PDF "${file.name}"`);
+          } else {
+            setStatusTone('warn');
+            setStatusMessage(
+              t(
+                `В файле «${file.name}» не найдена структура проекта Appeal Compiler, закладки или облачные ссылки. Чтобы добавить этот PDF как документ в обращение, перетащите его в область добавления файлов.`,
+                `No Appeal Compiler project metadata, PDF bookmarks, or cloud links were found in "${file.name}". To include this PDF as a regular exhibit, drag it into the file dropzone instead.`,
+              ),
+            );
+            return;
+          }
+        }
+      } else {
+        rawJson = await file.text();
+      }
+
+      const merged = mergeImportedProjectConfig(
+        rawJson,
+        sections,
+        allocateSecId,
+        allocateSrcId,
+        locale,
+      );
+      const importedLocked =
+        typeof merged.projectTitleLocked === 'boolean'
+          ? merged.projectTitleLocked
+          : Boolean(merged.projectTitle && !isDefaultProjectTitle(merged.projectTitle));
+      setIsProjectTitleLocked(importedLocked);
+      if (merged.createdAtUnix) {
+        setProjectCreatedAtUnix(merged.createdAtUnix);
+      }
+      if (merged.projectTitle) {
+        setProjectTitle(merged.projectTitle);
+      }
+      if (merged.projectFolderName) {
+        setProjectFolderName(merged.projectFolderName);
+      }
+      setSettings((prev) => ({ ...prev, ...merged.settingsPatch }));
+
+      const legacyNote = recoveredLegacyPdfMeta
+        ? t(
+            ` (извлечена структура старого PDF: разделов ${recoveredLegacyPdfMeta.sectionsRecovered}${
+              recoveredLegacyPdfMeta.cloudLinksRecovered > 0
+                ? `, облачных зеркал ${recoveredLegacyPdfMeta.cloudLinksRecovered}`
+                : ''
+            }${recoveredLegacyPdfMeta.usedOutlines ? ', по закладкам' : ''}; недостающие настройки заполнены по умолчанию)`,
+            ` (recovered legacy PDF structure: ${recoveredLegacyPdfMeta.sectionsRecovered} section(s)${
+              recoveredLegacyPdfMeta.cloudLinksRecovered > 0
+                ? `, ${recoveredLegacyPdfMeta.cloudLinksRecovered} cloud mirror(s)`
+                : ''
+            }${recoveredLegacyPdfMeta.usedOutlines ? ', from bookmarks' : ''}; missing fields defaulted)`,
+          )
+        : merged.upgradedFromLegacy
+          ? t(
+              ` (прежний формат${merged.sourceVersion ? ` v${merged.sourceVersion}` : ''} адаптирован, отсутствующие поля заполнены по умолчанию)`,
+              ` (legacy format${merged.sourceVersion ? ` v${merged.sourceVersion}` : ''} upgraded with defaults)`,
+            )
+          : '';
+
+      // If structure was recovered directly from a legacy compiled PDF without embedded JSON,
+      // bind the opened PDF file itself into the recovered page-range slots immediately.
+      if (recoveredLegacyPdfMeta && isPdf) {
+        const bound = matchFilesToMissingSlots(merged.sections, [
+          { file, handle: null, relativePath: file.name },
+        ]);
+        setSections(bound.sections);
+        probeAndStoreOrientations(bound.sections.flatMap((sec) => sec.sources));
+        setHasRestorableHandles(false);
+        markStaleIfCompiled();
+        setStatusTone('ok');
+        setStatusMessage(
+          t(
+            `Проект восстановлен из ${originLabel}${legacyNote}. Файл PDF привязан к восстановленным разделам.`,
+            `Project recovered from ${originLabel}${legacyNote}. The PDF file has been bound to the recovered sections.`,
+          ),
+        );
+        return;
+      }
+
+      // Attempt automatic silent restoration of saved FileSystemHandles from IndexedDB
+      if (merged.missingSlotsCount > 0) {
+        const autoRestore = await restoreHandlesForSections(merged.sections, false);
+        setSections(autoRestore.nextSections);
+        probeAndStoreOrientations(autoRestore.nextSections.flatMap((sec) => sec.sources));
+        setHasRestorableHandles(
+          autoRestore.remainingMissing > 0 && autoRestore.hasStoredButNeedsGesture,
+        );
+        markStaleIfCompiled();
+
+        if (autoRestore.remainingMissing === 0) {
+          setStatusTone('ok');
+          setStatusMessage(
+            t(
+              `Проект полностью восстановлен из ${originLabel}${legacyNote}: автоматически подключено ${autoRestore.restoredCount} локальных файлов по сохранённым путям!`,
+              `Project fully restored from ${originLabel}${legacyNote}: automatically reconnected ${autoRestore.restoredCount} local file(s)!`,
+            ),
+          );
+        } else {
+          setStatusTone('neutral');
+          setStatusMessage(
+            autoRestore.restoredCount > 0
+              ? t(
+                  `Проект восстановлен из ${originLabel}${legacyNote}: автоподключено ${autoRestore.restoredCount} файлов, осталось привязать ${autoRestore.remainingMissing} (нажмите «Автопривязать из папки»).`,
+                  `Project restored from ${originLabel}${legacyNote}: reconnected ${autoRestore.restoredCount} file(s), ${autoRestore.remainingMissing} awaiting relink (click "Auto-relink from folder").`,
+                )
+              : t(
+                  `Проект восстановлен из ${originLabel}${legacyNote}. Структура извлечена; ожидают привязки ${autoRestore.remainingMissing} локальных файлов — нажмите «Автопривязать из папки» или «Восстановить доступ».`,
+                  `Project restored from ${originLabel}${legacyNote}. Structure extracted; ${autoRestore.remainingMissing} local file(s) awaiting relink — click "Auto-relink from folder" or "Restore access".`,
+                ),
+          );
+        }
+      } else {
+        setSections(merged.sections);
+        setHasRestorableHandles(false);
+        markStaleIfCompiled();
+        setStatusTone('ok');
+        setStatusMessage(
+          t(
+            `Проект обращения успешно восстановлен из ${originLabel}${legacyNote}.`,
+            `Appeal project restored from ${originLabel}${legacyNote}.`,
+          ),
+        );
+      }
+    } catch (err) {
+      setStatusTone('warn');
+      setStatusMessage(
+        t(
+          `Ошибка открытия проекта: ${(err as Error).message}`,
+          `Failed to open project: ${(err as Error).message}`,
+        ),
+      );
+    }
+  };
+
+  const runCompile = async (
+    overrideSettings?: CompilerSettings,
+    skipDiskRefresh = false,
+    uncompressedOverride?: boolean,
+  ): Promise<{ result: CompilationResult | null; aborted: boolean }> => {
+    const activeSettings = overrideSettings || settings;
+    const uncompressedMode =
+      uncompressedOverride !== undefined
+        ? uncompressedOverride
+        : (activeSettings.compileMode ?? 'compressed') === 'uncompressed';
+    const sectionsSnapshot = sectionsRef.current;
+    const startRev = stateRevisionRef.current;
+    const controller = new AbortController();
+    compileAbortControllerRef.current = controller;
+    setIsCompiling(true);
+    setStatusTone('neutral');
+    try {
+      const templatePayload = activeSettings.embedTemplateInPdf
+        ? serializeProjectConfig(
+            activeSettings,
+            sectionsSnapshot,
+            projectTitle,
+            projectFolderName,
+            isProjectTitleLocked,
+            { createdAtUnix: projectCreatedAtUnix },
+            locale,
+          )
+        : null;
+
+      const result = await compilePackagePdf({
+        sections: sectionsSnapshot,
+        targetWidth: uncompressedMode ? 2200 : activeSettings.resPx,
+        jpegQuality: uncompressedMode ? 0.98 : activeSettings.jpegQual,
+        pageNumberPos: activeSettings.pageNumberPos,
+        uncompressedMode,
+        skipDiskRefresh,
+        projectTemplate: templatePayload,
+        projectTitle,
+        locale,
+        signal: controller.signal,
+        onStatus: (msg) => setStatusMessage(msg),
+      });
+
+      setCompilation(result);
+      setIsCompilationStale(stateRevisionRef.current !== startRev);
+      setSections((prev) =>
+        prev.map((s) =>
+          result.sectionSizes[s.id] !== undefined
+            ? { ...s, lastSectionKB: result.sectionSizes[s.id] }
+            : !isSectionCompilable(s)
+              ? { ...s, lastSectionKB: null }
+              : s,
+        ),
+      );
+
+      const summary = buildSummaryText({
+        sections: sectionsSnapshot,
+        totalPages: result.totalPages,
+        totalKB: result.totalKB,
+        sha256Hex: result.sha256Hex,
+        locale,
+      });
+      setSummaryText(summary);
+
+      const totalMB = (result.pdfBytes.byteLength / (1024 * 1024)).toFixed(2);
+      if (uncompressedMode) {
+        setStatusTone('ok');
+        setStatusMessage(
+          t(
+            `Эталонный PDF БЕЗ СЖАТИЯ собран: ${result.totalKB} КБ (${totalMB} МБ, ${result.totalPages} стр.). Вы можете открыть его в браузере или скачать.`,
+            `Uncompressed Master PDF compiled: ${result.totalKB} KB (${totalMB} MB, ${result.totalPages} pp.). You can now open or download it.`,
+          ),
+        );
+      } else {
+        const limitKB = activeSettings.targetLimitKB;
+        const totalMB3 = (result.pdfBytes.byteLength / (1024 * 1024)).toFixed(3);
+        if (result.totalKB <= limitKB) {
+          setStatusTone('ok');
+          setStatusMessage(
+            t(
+              `Успешно скомпилировано: ${result.totalKB} КБ (${totalMB3} МБ, ${result.totalPages} стр.). Запас до лимита (${limitKB} КБ): ${limitKB - result.totalKB} КБ.`,
+              `Compiled successfully: ${result.totalKB} KB (${totalMB3} MB, ${result.totalPages} pp.). Margin below ${limitKB} KB limit: ${limitKB - result.totalKB} KB.`,
+            ),
+          );
+        } else {
+          setStatusTone('warn');
+          setStatusMessage(
+            t(
+              `Превышение лимита (${limitKB} КБ) на ${result.totalKB - limitKB} КБ (итого ${result.totalKB} КБ). Включите «Автоподгон» или уменьшите ширину/качество JPEG.`,
+              `Exceeds ${limitKB} KB limit by ${result.totalKB - limitKB} KB (total ${result.totalKB} KB). Enable "Auto-fit" or lower width/JPEG quality.`,
+            ),
+          );
+        }
+      }
+      return { result, aborted: false };
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        setStatusTone('neutral');
+        setStatusMessage(t('Компиляция отменена.', 'Compilation cancelled.'));
+        return { result: null, aborted: true };
+      }
+      setStatusTone('warn');
+      setStatusMessage(
+        t(
+          `Ошибка компиляции: ${(err as Error).message}`,
+          `Compilation error: ${(err as Error).message}`,
+        ),
+      );
+      return { result: null, aborted: false };
+    } finally {
+      if (compileAbortControllerRef.current === controller) {
+        compileAbortControllerRef.current = null;
+      }
+      setIsCompiling(false);
+    }
+  };
+
+  const runAdaptiveAutoFit = async (skipInitialDiskRefresh: boolean) => {
+    if (!hasActiveSources) return;
+    const controller = new AbortController();
+    compileAbortControllerRef.current = controller;
+    setIsCompiling(true);
+    setStatusTone('neutral');
+    const limitKB = settings.targetLimitKB;
+    const sectionsSnapshot = sectionsRef.current;
+
+    try {
+      if (!skipInitialDiskRefresh) {
+        setStatusMessage(
+          t(
+            'Обновление источников перед автоподгоном...',
+            'Refreshing sources before auto-fit...',
+          ),
+        );
+        await refreshAllFilesFromDisk(sectionsSnapshot, (msg) => setStatusMessage(msg), locale);
+        if (controller.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+      }
+
+      const tuneResult = await runAdaptiveAutoTune({
+        initialResPx: settings.resPx,
+        limitKB,
+        minResPx: MIN_AUTO_TUNE_RES_PX,
+        minQuality: MIN_AUTO_TUNE_QUALITY,
+        evaluate: async (resPx, jpegQual, stepIndex, maxIterations, phase) => {
+          const phaseLabelRu =
+            phase === 'resolution'
+              ? 'подбор ширины'
+              : phase === 'floor'
+                ? 'дожатие к минимуму'
+                : 'точная доводка JPEG';
+          const phaseLabelEn =
+            phase === 'resolution'
+              ? 'width fit'
+              : phase === 'floor'
+                ? 'minimum-floor squeeze'
+                : 'fine JPEG tuning';
+          setStatusMessage(
+            t(
+              `Автоподгон (${phaseLabelRu}, шаг ${stepIndex}/${maxIterations}): ${resPx} px, JPEG = ${jpegQual.toFixed(2)}...`,
+              `Auto-fit (${phaseLabelEn}, step ${stepIndex}/${maxIterations}): ${resPx} px, JPEG = ${jpegQual.toFixed(2)}...`,
+            ),
+          );
+          const res = await compilePackagePdf({
+            sections: sectionsSnapshot,
+            targetWidth: resPx,
+            jpegQuality: jpegQual,
+            pageNumberPos: settings.pageNumberPos,
+            uncompressedMode: false,
+            skipDiskRefresh: true,
+            projectTitle,
+            locale,
+            signal: controller.signal,
+          });
+          return {
+            totalKB: res.totalKB,
+            vectorKB: res.vectorKB,
+            rasterKB: res.rasterKB,
+          };
+        },
+      });
+
+      const tunedSettings: CompilerSettings = {
+        ...settings,
+        resPx: tuneResult.resPx,
+        jpegQual: tuneResult.jpegQual,
+      };
+      setSettings(tunedSettings);
+      await runCompile(tunedSettings, true, false);
+
+      if (!tuneResult.reachedLimit && !controller.signal.aborted) {
+        const vectorExceeds = tuneResult.vectorKB >= limitKB;
+        setStatusTone('warn');
+        setStatusMessage(
+          vectorExceeds
+            ? t(
+                `Достигнут минимум (${tuneResult.resPx} px, JPEG ${tuneResult.jpegQual.toFixed(2)}), итого ${tuneResult.totalKB} КБ > ${limitKB} КБ: векторный слой сам занимает ${tuneResult.vectorKB} КБ (растр ${tuneResult.rasterKB} КБ). Переведите тяжёлые PDF с фото в режим «Умное сжатие».`,
+                `Reached floor (${tuneResult.resPx} px, JPEG ${tuneResult.jpegQual.toFixed(2)}), total ${tuneResult.totalKB} KB > ${limitKB} KB: vector layer alone is ${tuneResult.vectorKB} KB (raster ${tuneResult.rasterKB} KB). Switch heavy photo PDFs to "Smart compress".`,
+              )
+            : t(
+                `Достигнут минимум (${tuneResult.resPx} px, JPEG ${tuneResult.jpegQual.toFixed(2)}), итого ${tuneResult.totalKB} КБ > ${limitKB} КБ (вектор ${tuneResult.vectorKB} КБ, растр ${tuneResult.rasterKB} КБ). Включите «Ч/Б скан» (1-бит) для сканов документов или «Умное сжатие» для PDF с фото.`,
+                `Reached floor (${tuneResult.resPx} px, JPEG ${tuneResult.jpegQual.toFixed(2)}), total ${tuneResult.totalKB} KB > ${limitKB} KB (vector ${tuneResult.vectorKB} KB, raster ${tuneResult.rasterKB} KB). Enable "B&W scan" (1-bit) for document scans or "Smart compress" for photo PDFs.`,
+              ),
+        );
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        setStatusTone('neutral');
+        setStatusMessage(t('Автоподгон отменён.', 'Auto-fit cancelled.'));
+      } else {
+        setStatusTone('warn');
+        setStatusMessage(
+          t(
+            `Ошибка автоподгона: ${(err as Error).message}`,
+            `Auto-fit error: ${(err as Error).message}`,
+          ),
+        );
+      }
+      if (compileAbortControllerRef.current === controller) {
+        compileAbortControllerRef.current = null;
+      }
+      setIsCompiling(false);
+    }
+  };
+
+  const handlePrimaryCompile = async () => {
+    if (!hasActiveSources || isCompiling) return;
+    const mode = settings.compileMode ?? 'compressed';
+    if (mode === 'uncompressed') {
+      await runCompile(settings, false, true);
+      return;
+    }
+    const { result, aborted } = await runCompile(settings, false, false);
+    if (
+      !aborted &&
+      result &&
+      (settings.autoFit ?? true) &&
+      result.totalKB > settings.targetLimitKB
+    ) {
+      await runAdaptiveAutoFit(true);
+    }
+  };
+
+  // Keyboard shortcut: Ctrl+Enter / Cmd+Enter triggers compilation from compiler view
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (activeView === 'compiler' && hasActiveSources && !isCompiling) {
+          e.preventDefault();
+          void handlePrimaryCompile();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const handleDownloadPdf = () => {
+    if (!compilation) return;
+    if (compilation.isUncompressed) {
+      const sizeMB = (compilation.pdfBytes.byteLength / (1024 * 1024)).toFixed(2);
+      const fileName = buildProjectFileName(
+        projectTitle,
+        'uncompressed_pdf',
+        `${sizeMB}MB`,
+        undefined,
+        locale,
+      );
+      triggerBlobDownload(new Uint8Array(compilation.pdfBytes), fileName, 'application/pdf');
+      return;
+    }
+    const fileName = buildProjectFileName(
+      projectTitle,
+      'compressed_pdf',
+      `${compilation.totalKB}KB`,
+      undefined,
+      locale,
+    );
+    triggerBlobDownload(new Uint8Array(compilation.pdfBytes), fileName, 'application/pdf');
+  };
+
+  const handleDownloadSingleSection = async (secIndex: number) => {
+    const sec = sectionsRef.current[secIndex];
+    if (
+      !sec ||
+      (!isChapterDivider(sec) && !sec.sources.some((s) => isSourceCompilable(s)))
+    ) {
+      setStatusTone('warn');
+      setStatusMessage(
+        t(
+          'В выбранном разделе нет включённых файлов или текста.',
+          'This section has no enabled files or text.',
+        ),
+      );
+      return;
+    }
+    const controller = new AbortController();
+    compileAbortControllerRef.current = controller;
+    setIsCompiling(true);
+    setStatusTone('neutral');
+    try {
+      const chapterChildTitles = isChapterDivider(sec)
+        ? getChapterChildTitles(sectionsRef.current, secIndex, locale)
+        : [];
+      const { bytes, sizeKB } = await compileSingleSectionPdf({
+        section: sec,
+        targetWidth: settings.resPx,
+        jpegQuality: settings.jpegQual,
+        chapterChildTitles,
+        locale,
+        signal: controller.signal,
+        onStatus: (msg) => setStatusMessage(msg),
+      });
+      const safeName = (sec.title || t('Razdel', 'Section'))
+        .replace(/[^\wа-яА-ЯёЁ0-9_-]+/g, '_')
+        .slice(0, 60);
+      triggerBlobDownload(new Uint8Array(bytes), `${safeName}_${sizeKB}KB.pdf`, 'application/pdf');
+      setSections((prev) =>
+        prev.map((s) => (s.id === sec.id ? { ...s, lastSectionKB: sizeKB } : s)),
+      );
+      setStatusTone('ok');
+      setStatusMessage(
+        t(
+          `Раздел «${sec.title}» (${sizeKB} КБ) скачан отдельным PDF.`,
+          `Section "${sec.title}" (${sizeKB} KB) downloaded as a standalone PDF.`,
+        ),
+      );
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        setStatusTone('neutral');
+        setStatusMessage(t('Сборка раздела отменена.', 'Section compilation cancelled.'));
+      } else {
+        setStatusTone('warn');
+        setStatusMessage(
+          t(
+            `Ошибка сборки раздела: ${(err as Error).message}`,
+            `Section compilation failed: ${(err as Error).message}`,
+          ),
+        );
+      }
+    } finally {
+      if (compileAbortControllerRef.current === controller) {
+        compileAbortControllerRef.current = null;
+      }
+      setIsCompiling(false);
+    }
+  };
+
+  const isCompilerView = activeView === 'compiler';
+
+  // Expose local-first programmatic AI-Agent Bridge API on window.__APPEAL_COMPILER_API__
+  // (works both on localhost and inside the standalone offline Appeal_Compiler_Local.html).
+  const agentBridgeRef = useRef<AppealCompilerAgentApi | null>(null);
+  agentBridgeRef.current = {
+    version: AGENT_API_VERSION,
+    getManifest: () => buildAgentCapabilityManifest(locale),
+    getState: () =>
+      buildAgentStateSnapshot({
+        locale,
+        activeView,
+        projectTitle,
+        isProjectTitleLocked,
+        settings,
+        isCompiling,
+        statusTone,
+        statusMessage,
+        sections: sectionsRef.current,
+        privacyRisks,
+        compilation,
+        summaryText,
+        isCompilationStale,
+      }),
+    setLocale: (next) => {
+      if (next === 'en' || next === 'ru') setLocale(next);
+    },
+    setView: (view) => {
+      if (
+        view === 'compiler' ||
+        view === 'templates' ||
+        view === 'methodology' ||
+        view === 'publish' ||
+        view === 'help'
+      ) {
+        setActiveView(view);
+      }
+    },
+    setProjectTitle: (title, lock) => {
+      setProjectTitle(String(title ?? ''));
+      if (lock !== undefined) {
+        setIsProjectTitleLocked(Boolean(lock));
+      } else if (String(title ?? '').trim()) {
+        setIsProjectTitleLocked(true);
+      }
+      markStaleIfCompiled();
+    },
+    setSettings: (patch) => {
+      if (!patch || typeof patch !== 'object') return;
+      setSettings((prev) => ({ ...prev, ...patch }));
+      markStaleIfCompiled();
+    },
+    addTextSection: ({ title, heading, text, headerMode, bannerNote }) => {
+      const secId = allocateSecId();
+      const srcId = allocateSrcId();
+      const newSec: SectionItem = {
+        id: secId,
+        title: title || t('Текстовый раздел', 'Text section'),
+        printTitleInBanner: false,
+        headerMode: headerMode ?? (bannerNote ? 'top_banner' : 'none'),
+        ...(bannerNote ? { bannerNote } : {}),
+        showCloudPanel: false,
+        cloudIntro: '',
+        cloudLinks: [],
+        lastSectionKB: null,
+        sources: [
+          {
+            id: srcId,
+            kind: 'inline_text',
+            file: null,
+            fileHandle: null,
+            fileName: t('Встроенный текст', 'Inline text'),
+            fileSizeKB: Math.max(1, Math.round((text || '').length / 1024)),
+            fileType: 'inline_text',
+            mode: 'vector_text',
+            bwScan: false,
+            pageRange: '',
+            inlineHeading: heading || '',
+            inlineText: text || '',
+            cache: createEmptyCache(),
+          },
+        ],
+      };
+      const nextList = [...sectionsRef.current, newSec];
+      sectionsRef.current = nextList;
+      setSections(nextList);
+      markStaleIfCompiled();
+      return { sectionId: secId, index: nextList.length - 1 };
+    },
+    addWebDocSection: ({ title, url, exportFormat }) => {
+      const secId = allocateSecId();
+      const srcId = allocateSrcId();
+      const newSec: SectionItem = {
+        id: secId,
+        title: title || t('Веб-документ', 'Web document'),
+        printTitleInBanner: false,
+        headerMode: 'top_banner',
+        showCloudPanel: false,
+        cloudIntro: '',
+        cloudLinks: [],
+        lastSectionKB: null,
+        sources: [
+          {
+            id: srcId,
+            kind: 'web_doc',
+            file: null,
+            fileHandle: null,
+            fileName: title || t('Веб-документ', 'Web document'),
+            fileSizeKB: 0,
+            fileType: 'pdf',
+            mode: 'smart_images',
+            bwScan: false,
+            pageRange: '',
+            inlineHeading: '',
+            inlineText: '',
+            sourceUrl: url || '',
+            webExportFormat: exportFormat || 'pdf',
+            webFetchStatus: 'idle',
+            cache: createEmptyCache(),
+          },
+        ],
+      };
+      const nextList = [...sectionsRef.current, newSec];
+      sectionsRef.current = nextList;
+      setSections(nextList);
+      markStaleIfCompiled();
+      return { sectionId: secId, index: nextList.length - 1 };
+    },
+    addChapterDivider: ({ title, subtitle, includeToc }) => {
+      const secId = allocateSecId();
+      const newSec: SectionItem = {
+        id: secId,
+        sectionKind: 'chapter_divider',
+        title: title || t('Раздел', 'Part'),
+        chapterSubtitle: subtitle || '',
+        includeChapterToc: includeToc !== false,
+        printTitleInBanner: false,
+        headerMode: 'none',
+        showCloudPanel: false,
+        cloudIntro: '',
+        cloudLinks: [],
+        lastSectionKB: null,
+        sources: [],
+      };
+      const nextList = [...sectionsRef.current, newSec];
+      sectionsRef.current = nextList;
+      setSections(nextList);
+      markStaleIfCompiled();
+      return { sectionId: secId, index: nextList.length - 1 };
+    },
+    updateSection: (sectionId, patch) => {
+      const exists = sectionsRef.current.some((s) => s.id === sectionId);
+      if (!exists) return false;
+      handleUpdateSection(sectionId, patch);
+      return true;
+    },
+    setSectionExcluded: (sectionId, excluded) => {
+      const exists = sectionsRef.current.some((s) => s.id === sectionId);
+      if (!exists) return false;
+      handleUpdateSection(sectionId, { excluded: excluded ? true : undefined });
+      return true;
+    },
+    setSourceExcluded: (sectionId, sourceId, excluded) => {
+      const sec = sectionsRef.current.find((s) => s.id === sectionId);
+      if (!sec || !sec.sources.some((src) => src.id === sourceId)) return false;
+      handleUpdateSource(sectionId, sourceId, { excluded: excluded ? true : undefined });
+      return true;
+    },
+    enableAll: () => handleEnableAllItems(),
+    reorderSection: (fromIndex, toIndex) => {
+      const len = sectionsRef.current.length;
+      if (fromIndex < 0 || fromIndex >= len || toIndex < 0 || toIndex >= len) return false;
+      handleReorderSection(fromIndex, toIndex);
+      return true;
+    },
+    removeSection: (sectionId) => {
+      const idx = sectionsRef.current.findIndex((s) => s.id === sectionId);
+      if (idx === -1) return false;
+      handleRemoveSection(idx);
+      return true;
+    },
+    sortAppendices: () => handleSortAppendices(),
+    loadDemoPackage: () => handleLoadDemoPackage(),
+    clearAll: () => handleClearAll(),
+    exportProjectJson: () =>
+      serializeProjectConfig(
+        settings,
+        sectionsRef.current,
+        projectTitle,
+        projectFolderName,
+        isProjectTitleLocked,
+        { createdAtUnix: projectCreatedAtUnix },
+        locale,
+      ),
+    importProjectJson: (payload) => {
+      try {
+        const jsonStr = typeof payload === 'string' ? payload : JSON.stringify(payload);
+        const imported = mergeImportedProjectConfig(
+          jsonStr,
+          sectionsRef.current,
+          allocateSecId,
+          allocateSrcId,
+          locale,
+        );
+        sectionsRef.current = imported.sections;
+        setSections(imported.sections);
+        setSettings(imported.settings);
+        if (imported.projectTitle) {
+          setProjectTitle(imported.projectTitle);
+          setIsProjectTitleLocked(Boolean(imported.projectTitleLocked));
+        }
+        markStaleIfCompiled();
+        const matchedCount = imported.sections.reduce(
+          (acc, sec) => acc + sec.sources.filter((src) => src.kind === 'file').length,
+          0,
+        );
+        return {
+          ok: true,
+          sectionCount: imported.sections.length,
+          matchedCount,
+          missingCount: imported.missingSlotsCount,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          sectionCount: sectionsRef.current.length,
+          matchedCount: 0,
+          missingCount: 0,
+          error: (err as Error).message,
+        };
+      }
+    },
+    compile: async (options) => {
+      if (isCompilingRef.current) {
+        return { ok: false, error: 'Compilation already in progress.' };
+      }
+      const effectiveSettings: CompilerSettings = {
+        ...settings,
+        ...(options?.mode ? { compileMode: options.mode } : {}),
+        ...(options?.autoFit !== undefined ? { autoFit: options.autoFit } : {}),
+      };
+      const uncompressed = (effectiveSettings.compileMode ?? 'compressed') === 'uncompressed';
+      const { result, aborted } = await runCompile(effectiveSettings, false, uncompressed);
+      if (aborted) return { ok: false, aborted: true };
+      if (!result) return { ok: false, error: 'Compilation failed.' };
+      const summary = buildSummaryText({
+        sections: sectionsRef.current,
+        totalPages: result.totalPages,
+        totalKB: result.totalKB,
+        sha256Hex: result.sha256Hex,
+        locale,
+      });
+      return {
+        ok: true,
+        totalKB: result.totalKB,
+        totalPages: result.totalPages,
+        vectorKB: result.vectorKB,
+        rasterKB: result.rasterKB,
+        sha256Hex: result.sha256Hex,
+        summaryText: summary,
+        sectionSizes: result.sectionSizes,
+      };
+    },
+    downloadPdf: () => {
+      if (!compilation) return false;
+      handleDownloadPdf();
+      return true;
+    },
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const proxy: AppealCompilerAgentApi = {
+      version: AGENT_API_VERSION,
+      getManifest: () => agentBridgeRef.current!.getManifest(),
+      getState: () => agentBridgeRef.current!.getState(),
+      setLocale: (next) => agentBridgeRef.current!.setLocale(next),
+      setView: (view) => agentBridgeRef.current!.setView(view),
+      setProjectTitle: (title, lock) => agentBridgeRef.current!.setProjectTitle(title, lock),
+      setSettings: (patch) => agentBridgeRef.current!.setSettings(patch),
+      addTextSection: (input) => agentBridgeRef.current!.addTextSection(input),
+      addWebDocSection: (input) => agentBridgeRef.current!.addWebDocSection(input),
+      addChapterDivider: (input) => agentBridgeRef.current!.addChapterDivider(input),
+      updateSection: (id, patch) => agentBridgeRef.current!.updateSection(id, patch),
+      setSectionExcluded: (id, excl) => agentBridgeRef.current!.setSectionExcluded(id, excl),
+      setSourceExcluded: (secId, srcId, excl) =>
+        agentBridgeRef.current!.setSourceExcluded(secId, srcId, excl),
+      enableAll: () => agentBridgeRef.current!.enableAll(),
+      reorderSection: (from, to) => agentBridgeRef.current!.reorderSection(from, to),
+      removeSection: (id) => agentBridgeRef.current!.removeSection(id),
+      sortAppendices: () => agentBridgeRef.current!.sortAppendices(),
+      loadDemoPackage: () => agentBridgeRef.current!.loadDemoPackage(),
+      clearAll: () => agentBridgeRef.current!.clearAll(),
+      exportProjectJson: () => agentBridgeRef.current!.exportProjectJson(),
+      importProjectJson: (payload) => agentBridgeRef.current!.importProjectJson(payload),
+      compile: (opts) => agentBridgeRef.current!.compile(opts),
+      downloadPdf: () => agentBridgeRef.current!.downloadPdf(),
+    };
+    window.__APPEAL_COMPILER_API__ = proxy;
+    return () => {
+      if (window.__APPEAL_COMPILER_API__ === proxy) {
+        delete window.__APPEAL_COMPILER_API__;
+      }
+    };
+  }, []);
+
+  // Lock root viewport height on desktop compiler view so only the 3 panes scroll
+  // and no outer page scrollbar or empty bottom void can ever appear.
+  useEffect(() => {
+    const htmlEl = document.documentElement;
+    if (isCompilerView) {
+      htmlEl.classList.add('compiler-viewport-locked');
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    } else {
+      htmlEl.classList.remove('compiler-viewport-locked');
+    }
+    return () => {
+      htmlEl.classList.remove('compiler-viewport-locked');
+    };
+  }, [isCompilerView]);
+
+  return (
+    <div
+      onScroll={(e) => {
+        if (isCompilerView && window.innerWidth >= 1024 && e.currentTarget.scrollTop !== 0) {
+          e.currentTarget.scrollTop = 0;
+        }
+      }}
+      className={`flex min-h-screen flex-col bg-slate-50 text-slate-900 ${
+        isCompilerView ? 'lg:fixed lg:inset-0 lg:h-full lg:min-h-0 lg:overflow-hidden' : ''
+      }`}
+    >
+      <TopNav activeView={activeView} onSelectView={setActiveView} />
+
+      {/* Hidden inputs for section-specific file selection and missing-slot attachment */}
+      <input
+        ref={sectionFileInputRef}
+        type="file"
+        multiple
+        accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.txt,.md,.html"
+        className="hidden"
+        onChange={(e) => {
+          const targetId = activeSectionTargetRef.current;
+          if (targetId !== null && e.target.files && e.target.files.length > 0) {
+            const added = Array.from(e.target.files).map((f) =>
+              makeSourceFromFile(allocateSrcId(), f, null),
+            );
+            setSections((prev) =>
+              prev.map((s) =>
+                s.id === targetId ? { ...s, sources: [...s.sources, ...added] } : s,
+              ),
+            );
+            probeAndStoreOrientations(added);
+            markStaleIfCompiled();
+            flashSection(targetId);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      <input
+        ref={missingSlotInputRef}
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.txt,.md,.html"
+        className="hidden"
+        onChange={(e) => {
+          const slot = activeMissingSlotRef.current;
+          const file = e.target.files?.[0];
+          if (slot && file) {
+            const fType = detectFileType(file.name, file.type);
+            setSections((prev) =>
+              prev.map((s) =>
+                s.id === slot.sectionId
+                  ? {
+                      ...s,
+                      sources: s.sources.map((src) =>
+                        src.id === slot.sourceId
+                          ? {
+                              ...src,
+                              kind: 'file',
+                              file,
+                              fileHandle: null,
+                              fileName: file.name,
+                              relativePath: src.relativePath || file.name,
+                              fileSizeBytes: file.size,
+                              lastModified: file.lastModified,
+                              fileSizeKB: Math.max(1, Math.round(file.size / 1024)),
+                              fileType: fType,
+                              cache: createEmptyCache(),
+                            }
+                          : src,
+                      ),
+                    }
+                  : s,
+              ),
+            );
+            markStaleIfCompiled();
+            probeAndStoreOrientations([
+              {
+                id: slot.sourceId,
+                kind: 'file',
+                file,
+                fileHandle: null,
+                fileName: file.name,
+                fileSizeKB: Math.max(1, Math.round(file.size / 1024)),
+                fileType: fType,
+                mode: 'vector',
+                bwScan: false,
+                pageRange: '',
+                inlineHeading: '',
+                inlineText: '',
+                cache: createEmptyCache(),
+              },
+            ]);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Fallback directory inputs for Firefox/Safari/iframes without showDirectoryPicker */}
+      <input
+        ref={folderAddInputRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+        className="hidden"
+        onChange={(e) => {
+          const fileList = e.target.files;
+          if (fileList && fileList.length > 0) {
+            const filesArr = Array.from(fileList);
+            void (async () => {
+              const collectedDocs = collectFilesFromInputList(filesArr);
+              const collectedJsons = await collectProjectJsonFilesFromInputList(filesArr);
+              const firstRel =
+                collectedDocs[0]?.relativePath || collectedJsons[0]?.relativePath || '';
+              const inferredFolder = firstRel.includes('/') ? firstRel.split('/')[0] : '';
+              await openProjectFolder(collectedDocs, collectedJsons, inferredFolder, null, {
+                unavailableReason: folderFallbackReasonRef.current,
+              });
+            })();
+          }
+          e.target.value = '';
+        }}
+      />
+
+      <input
+        ref={folderRelinkInputRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            const collected = collectFilesFromInputList(e.target.files);
+            const firstRel = collected[0]?.relativePath || '';
+            const inferredFolder = firstRel.includes('/') ? firstRel.split('/')[0] : '';
+            applyCandidatesToMissingSlots(collected, inferredFolder);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      <main className={`flex-1 ${isCompilerView ? 'lg:min-h-0 lg:overflow-hidden' : ''}`}>
+        {isCompilerView && (
+          <CompilerWorkspace
+            projectTitle={projectTitle}
+            isProjectTitleLocked={isProjectTitleLocked}
+            projectFolderName={projectFolderName}
+            sections={sections}
+            settings={settings}
+            compilation={compilation}
+            compiledPdfUrl={compiledPdfUrl}
+            isCompilationStale={isCompilationStale}
+            summaryText={summaryText}
+            statusMessage={statusMessage}
+            statusTone={statusTone}
+            actionToast={actionToast}
+            onDismissActionToast={dismissActionToast}
+            isCompiling={isCompiling}
+            isExportingHtml={isExportingHtml}
+            hasRestorableHandles={hasRestorableHandles}
+            privacyRisks={privacyRisks}
+            selectedSectionId={selectedSectionId}
+            highlightedSectionId={highlightedSectionId}
+            scrollRequest={scrollRequest}
+            onChangeProjectTitle={(nextTitle) => {
+              setProjectTitle(nextTitle);
+              setIsProjectTitleLocked(true);
+              markStaleIfCompiled();
+            }}
+            onToggleProjectTitleLock={handleToggleProjectTitleLock}
+            onSelectSection={setSelectedSectionId}
+            onChangeSettings={(patch) => {
+              setSettings((prev) => ({ ...prev, ...patch }));
+              markStaleIfCompiled();
+            }}
+            onQuickAddFiles={handleQuickAddFiles}
+            onQuickAddFolder={() => void handleQuickAddFolder()}
+            onOpenDroppedFolder={(dirHandle) => void handleOpenDroppedFolder(dirHandle)}
+            onRelinkFromFolder={() => void handleRelinkFromFolder()}
+            onRestoreSavedHandles={() => void handleRestoreSavedHandles()}
+            folderAutoSaveState={folderAutoSaveState}
+            folderAutoSaveNotice={folderAutoSaveNotice}
+            onDismissFolderAutoSaveNotice={() => setFolderAutoSaveNotice(null)}
+            folderProjectFileName={folderProjectFileName}
+            lastAutoSavedAtUnix={lastAutoSavedAtUnix}
+            onEnableFolderAutoSave={() => void handleEnableFolderAutoSave()}
+            pendingFolderFilesCount={pendingFolderFiles.length}
+            onAddPendingFolderFiles={handleAddPendingFolderFiles}
+            onDismissPendingFolderFiles={() => setPendingFolderFiles([])}
+            onCreateCompositeSection={handleCreateCompositeSection}
+            onCreateChapterDivider={handleCreateChapterDivider}
+            onCreateWebDocSection={handleCreateWebDocSection}
+            onCreateTextSection={handleCreateTextSection}
+            onLoadDemoPackage={handleLoadDemoPackage}
+            onClearAllSections={handleClearAll}
+            onExportProject={handleExportProject}
+            onExportStandaloneHtml={() => void handleExportStandaloneHtml()}
+            onImportProjectFile={(f) => void handleImportProjectFile(f)}
+            onUpdateSection={handleUpdateSection}
+            onMoveSection={handleMoveSection}
+            onReorderSection={handleReorderSection}
+            onMergeSectionInto={handleMergeSectionInto}
+            onExtractSourceToSection={handleExtractSourceToSection}
+            lastMergeUndoLabel={lastMergeUndo?.label ?? null}
+            onUndoLastMerge={handleUndoLastMerge}
+            onRemoveSection={handleRemoveSection}
+            onAddFilesToSection={handleAddFilesToSection}
+            onDropFilesToSection={handleDropFilesToSection}
+            onAddWebDocToSection={handleAddWebDocToSection}
+            onAddInlineTextToSection={handleAddInlineTextToSection}
+            onDownloadSingleSection={handleDownloadSingleSection}
+            onAttachMissingFile={(secId, srcId) => void handleAttachMissingFile(secId, srcId)}
+            onFetchWebDocNow={(secId, srcId) => void handleFetchWebDocNow(secId, srcId)}
+            onUpdateSource={handleUpdateSource}
+            onMoveSource={handleMoveSource}
+            onRemoveSource={handleRemoveSource}
+            onEnableAllItems={handleEnableAllItems}
+            onApplySectionOptimization={handleApplySectionOptimization}
+            onFlashSection={flashSection}
+            onSortAppendices={handleSortAppendices}
+            onCompile={() => void handlePrimaryCompile()}
+            onCancelCompile={handleCancelCompile}
+            onDownloadPdf={handleDownloadPdf}
+            onOpenPrivacyView={() => setActiveView('publish')}
+          />
+        )}
+
+        {activeView === 'templates' && <TemplatesStudio />}
+
+        {activeView === 'methodology' && <MethodologyReader />}
+
+        {activeView === 'publish' && (
+          <PrivacyReleaseChecklist
+            privacyRisks={privacyRisks}
+            compilation={compilation}
+          />
+        )}
+
+        {activeView === 'help' && (
+          <HelpGuideView onOpenCompiler={() => setActiveView('compiler')} />
+        )}
+      </main>
+
+      {!isCompilerView && (
+        <footer className="mt-10 border-t border-slate-200 bg-white">
+          <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 py-4 text-xs text-slate-500 sm:px-6">
+            <span>
+              {t(
+                'Appeal PDF Compiler · Открытое ядро для подготовки обращений граждан',
+                'Appeal PDF Compiler · Open-Source Studio for Civic Petitions & Evidence Packages',
+              )}
+            </span>
+            <span>
+              {t('Лицензия:', 'License:')} MIT · Lebedev Igor Viktorovich + Gemini
+            </span>
+          </div>
+        </footer>
+      )}
+    </div>
+  );
+}

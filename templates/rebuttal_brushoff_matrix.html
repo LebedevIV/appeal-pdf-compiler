@@ -1,0 +1,260 @@
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+-->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Таблица разбора формальной отписки и матрица закрытых вопросов («Вторая волна»)</title>
+  <style>
+    @page { size: A4 landscape; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 9.5pt;
+      line-height: 1.38;
+      color: #0f172a;
+      background: #f1f5f9;
+      margin: 0;
+      padding: 14px;
+    }
+    .toolbar {
+      max-width: 273mm;
+      margin: 0 auto 12px auto;
+      padding: 10px 14px;
+      background: #0f2942;
+      color: #ffffff;
+      border-radius: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .toolbar .hint {
+      display: block;
+      font-size: 11px;
+      color: #cbd5e1;
+      margin-top: 2px;
+    }
+    .toolbar-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .toolbar button {
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .toolbar button.primary {
+      background: #059669;
+      border-color: #059669;
+    }
+    .sheet {
+      max-width: 273mm;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 12mm;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+    }
+    h1 {
+      margin: 0 0 6px 0;
+      font-size: 14pt;
+      color: #0f2942;
+      border-bottom: 2px solid #0f2942;
+      padding-bottom: 5px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 14px;
+      margin: 8px 0 12px 0;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid #0f2942;
+      font-size: 8.8pt;
+    }
+    .meta-label {
+      font-weight: 700;
+      color: #334155;
+    }
+    h2 {
+      margin: 12px 0 6px 0;
+      font-size: 11pt;
+      color: #0f2942;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 10px;
+      font-size: 8.6pt;
+    }
+    th, td {
+      border: 1px solid #94a3b8;
+      padding: 5px 7px;
+      vertical-align: top;
+      text-align: left;
+    }
+    thead th {
+      background: #0f2942;
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .col-num {
+      width: 34px;
+      text-align: center;
+      font-weight: 700;
+      background: #f1f5f9;
+      color: #0f2942;
+    }
+    .edit-cell {
+      background: #f8fbff;
+    }
+    .quote-cell {
+      font-style: italic;
+      color: #334155;
+    }
+    .ref-cell {
+      width: 24%;
+      font-weight: 600;
+      color: #0f2942;
+    }
+    .summary-box {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border: 1px solid #94a3b8;
+      border-left: 4px solid #b45309;
+      background: #fffbeb;
+      font-size: 8.8pt;
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .no-print { display: none !important; }
+      .sheet { max-width: none; padding: 0; box-shadow: none; }
+      .edit-cell { background: #ffffff; }
+      thead { display: table-header-group; }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <div>
+      <strong>Анти-отписочная матрица («Вторая волна»)</strong>
+      <span class="hint">Кликните по любой подсвеченной ячейке для правки, затем нажмите «Печать / Сохранить как векторный PDF» (A4 альбомная).</span>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" onclick="addRebuttalRow()">+ Строка разбора</button>
+      <button type="button" onclick="addQuestionRow()">+ Вопрос</button>
+      <button type="button" class="primary" onclick="window.print()">Печать / PDF</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <h1 contenteditable="true">Таблица разбора формальной отписки и матрица закрытых вопросов («Вторая волна»)</h1>
+    <div class="meta-grid">
+      <div><span class="meta-label">Надзорный / вышестоящий орган:</span> <span contenteditable="true">Прокуратура / Вышестоящий орган / Уполномоченный по правам человека / Профильный комитет</span></div>
+      <div><span class="meta-label">Дата составления:</span> <span contenteditable="true">20.10.2026</span></div>
+      <div><span class="meta-label">Первичное обращение:</span> <span contenteditable="true">Первичное обращение вх. № 2026-0412 от 14.09.2026</span></div>
+      <div><span class="meta-label">Обжалуемый ответ:</span> <span contenteditable="true">Ответ ведомства исх. № 18-4/902 от 12.10.2026 (приложен в скане 1-бит Ч/Б)</span></div>
+    </div>
+
+    <h2>1. Постатейный разбор формальной отписки (факт → цитата → противоречие → требование)</h2>
+    <table id="rebuttal-table">
+      <thead>
+        <tr>
+          <th style="width:34px;">№</th>
+          <th style="width:23%;">Довод заявителей и страница досье</th>
+          <th style="width:23%;">Цитата из ответа ведомства</th>
+          <th style="width:27%;">Противоречие фактам / закону или уход от ответа</th>
+          <th style="width:23%;">Конкретное требование</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="col-num">1</td>
+          <td contenteditable="true" class="edit-cell">Приложение Б (стр. 8–11): Официальный акт проверки фиксирует 14 неустранённых нарушений безопасности.</td>
+          <td contenteditable="true" class="edit-cell quote-cell">«Мероприятия проводятся в плановом порядке в рамках действующего законодательства, системных нарушений не выявлено».</td>
+          <td contenteditable="true" class="edit-cell">Прямо противоречит собственному подписанному акту проверки (Приложение Б, стр. 9); ни один из 14 фактов в ответе не оценён (нарушение п. 1 и 4 ч. 1 ст. 10 ФЗ № 59-ФЗ).</td>
+          <td contenteditable="true" class="edit-cell"><strong>Признать ответ неполным, провести проверку по существу и обязать ведомство дать мотивированную оценку по каждому из 14 эпизодов.</strong></td>
+        </tr>
+        <tr>
+          <td class="col-num">2</td>
+          <td contenteditable="true" class="edit-cell">Основное обращение §3 (стр. 3) и Приложение В (стр. 14): Требование указать нормативный срок и ответственное должностное лицо.</td>
+          <td contenteditable="true" class="edit-cell quote-cell">«Ваше обращение принято к сведению и будет учтено в дальнейшей работе».</td>
+          <td contenteditable="true" class="edit-cell">Формальная отписка без правового обоснования, без сроков исполнения и без ответа на прямо поставленный вопрос заявителей.</td>
+          <td contenteditable="true" class="edit-cell"><strong>Обязать ведомство направить повторный мотивированный ответ по пунктам с конкретными сроками и ответственными.</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>2. Матрица закрытых пронумерованных вопросов (анти-отписочный блок)</h2>
+    <table id="question-table">
+      <thead>
+        <tr>
+          <th style="width:34px;">№</th>
+          <th>Конкретный закрытый вопрос, требующий мотивированного ответа по существу</th>
+          <th style="width:24%;">Привязка к доказательству в PDF</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="col-num">Q1</td>
+          <td contenteditable="true" class="edit-cell">Подтверждает ли ведомство достоверность 14 эпизодов, зафиксированных в Приложении Б? В случае несогласия — просим указать конкретные опровергающие документы.</td>
+          <td contenteditable="true" class="edit-cell ref-cell">Приложение Б, стр. 8–11 (закладка «Приложение Б»)</td>
+        </tr>
+        <tr>
+          <td class="col-num">Q2</td>
+          <td contenteditable="true" class="edit-cell">Какой конкретной нормой права обосновано непринятие мер реагирования в установленный законом срок?</td>
+          <td contenteditable="true" class="edit-cell ref-cell">Основное обращение §2, стр. 2</td>
+        </tr>
+        <tr>
+          <td class="col-num">Q3</td>
+          <td contenteditable="true" class="edit-cell">Какие конкретные меры, в какие сроки и каким ответственным должностным лицом будут приняты по существу обращения?</td>
+          <td contenteditable="true" class="edit-cell ref-cell">Основное обращение §4, стр. 4</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="summary-box">
+      <strong>Процессуальная оговорка о полноте рассмотрения:</strong>
+      Просим дать мотивированный письменный ответ по каждому пронумерованному вопросу (Q1–Q3) со ссылкой на нормы права и проверенные материалы досье. Отсутствие ответа по существу хотя бы на один из указанных пунктов является документально подтверждённым нарушением требования о всестороннем и полном рассмотрении обращения.
+    </div>
+  </div>
+  <script>
+    function addRebuttalRow() {
+      var tbody = document.querySelector('#rebuttal-table tbody');
+      if (!tbody) return;
+      var n = tbody.rows.length + 1;
+      var tr = document.createElement('tr');
+      tr.innerHTML =
+        '<td class="col-num">' + n + '</td>' +
+        '<td contenteditable="true" class="edit-cell">Приложение ..., стр. ...</td>' +
+        '<td contenteditable="true" class="edit-cell quote-cell">«Цитата из ответа...»</td>' +
+        '<td contenteditable="true" class="edit-cell">В чём противоречие фактам или закону...</td>' +
+        '<td contenteditable="true" class="edit-cell"><strong>Конкретное требование...</strong></td>';
+      tbody.appendChild(tr);
+    }
+    function addQuestionRow() {
+      var tbody = document.querySelector('#question-table tbody');
+      if (!tbody) return;
+      var n = tbody.rows.length + 1;
+      var tr = document.createElement('tr');
+      tr.innerHTML =
+        '<td class="col-num">Q' + n + '</td>' +
+        '<td contenteditable="true" class="edit-cell">Закрытый вопрос, требующий ответа по существу...</td>' +
+        '<td contenteditable="true" class="edit-cell ref-cell">Приложение ..., стр. ...</td>';
+      tbody.appendChild(tr);
+    }
+  </script>
+</body>
+</html>

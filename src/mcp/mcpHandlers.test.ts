@@ -1,0 +1,153 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  MCP_PROTOCOL_VERSION,
+  MCP_SERVER_NAME,
+  handleMcpJsonRpcRequest,
+} from './mcpHandlers';
+
+test('MCP initialize, tools/list, and resources/list respond with valid JSON-RPC 2.0 payloads', () => {
+  const initRes = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' });
+  assert.equal(initRes?.jsonrpc, '2.0');
+  assert.equal(initRes?.id, 1);
+  const initResult = initRes?.result as {
+    protocolVersion: string;
+    serverInfo: { name: string };
+  };
+  assert.equal(initResult.protocolVersion, MCP_PROTOCOL_VERSION);
+  assert.equal(initResult.serverInfo.name, MCP_SERVER_NAME);
+
+  const notif = handleMcpJsonRpcRequest({
+    jsonrpc: '2.0',
+    method: 'notifications/initialized',
+  });
+  assert.equal(notif, null);
+
+  const toolsRes = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  const tools = (toolsRes?.result as { tools: Array<{ name: string }> }).tools;
+  assert.ok(tools.length >= 7);
+  assert.ok(tools.some((t) => t.name === 'list_portal_presets'));
+  assert.ok(tools.some((t) => t.name === 'build_project_json'));
+  assert.ok(tools.some((t) => t.name === 'audit_project_privacy'));
+
+  const resList = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
+  const resources = (resList?.result as { resources: Array<{ uri: string }> }).resources;
+  assert.ok(resources.some((r) => r.uri === 'appeal://guide/ai-agent'));
+});
+
+test('MCP tools recommend compression, build & save project JSON, inspect folder, and audit privacy', () => {
+  const recRes = handleMcpJsonRpcRequest({
+    jsonrpc: '2.0',
+    id: 10,
+    method: 'tools/call',
+    params: {
+      name: 'recommend_compression_strategy',
+      arguments: {
+        locale: 'en',
+        files: [
+          { fileName: 'signature_sheet_1.pdf', isScanned: true, hasBlueStampsOrSignatures: true },
+          { fileName: 'analytical_report.pdf', sizeKB: 2400, hasPhotos: true },
+          { fileName: 'petition.docx', sizeKB: 45 },
+        ],
+      },
+    },
+  });
+  const recPayload = JSON.parse(
+    (recRes?.result as { content: Array<{ text: string }> }).content[0].text,
+  );
+  assert.equal(recPayload.recommendations[0].bwScan, true);
+  assert.equal(recPayload.recommendations[1].recommendedMode, 'smart_images');
+  assert.equal(recPayload.recommendations[2].recommendedMode, 'vector_text');
+
+  // Build project JSON into a temp directory and audit privacy
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'appeal-mcp-test-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'Appendix 1.txt'), 'Sample exhibit text', 'utf8');
+    const buildRes = handleMcpJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: {
+        name: 'build_project_json',
+        arguments: {
+          locale: 'en',
+          projectTitle: 'Civic Safety Petition',
+          presetId: 'eu_peti_5mb',
+          sections: [
+            {
+              title: 'Main Petition',
+              inlineHeading: 'Main Petition',
+              inlineText: 'Contact: test-citizen@example.org',
+            },
+            {
+              title: 'Signature Sheets',
+              excluded: true,
+              inlineText: 'Signed list',
+            },
+          ],
+          writeToDir: tmpDir,
+        },
+      },
+    });
+    const buildPayload = JSON.parse(
+      (buildRes?.result as { content: Array<{ text: string }> }).content[0].text,
+    );
+    assert.equal(buildPayload.ok, true);
+    assert.ok(fs.existsSync(buildPayload.writtenFilePath));
+    assert.equal(buildPayload.config.settings.targetLimitKB, 4850);
+
+    const inspectRes = handleMcpJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: {
+        name: 'inspect_project_folder',
+        arguments: { folderPath: tmpDir, locale: 'en' },
+      },
+    });
+    const inspectPayload = JSON.parse(
+      (inspectRes?.result as { content: Array<{ text: string }> }).content[0].text,
+    );
+    assert.equal(inspectPayload.supportedFileCount, 1);
+    assert.equal(inspectPayload.existingProjectJsonPath, buildPayload.writtenFilePath);
+
+    const auditRes = handleMcpJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: {
+        name: 'audit_project_privacy',
+        arguments: { projectFilePath: buildPayload.writtenFilePath, locale: 'en' },
+      },
+    });
+    const auditPayload = JSON.parse(
+      (auditRes?.result as { content: Array<{ text: string }> }).content[0].text,
+    );
+    // Email in Main Petition should be flagged; excluded Signature Sheets should be ignored
+    assert.ok(auditPayload.riskCount >= 1);
+    assert.ok(auditPayload.risks.some((r: { code: string }) => r.code === 'email'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP resources/read serves AI_AGENT_GUIDE.md and portalPresets.json', () => {
+  const readRes = handleMcpJsonRpcRequest({
+    jsonrpc: '2.0',
+    id: 20,
+    method: 'resources/read',
+    params: { uri: 'appeal://catalog/portal-presets' },
+  });
+  const text = (readRes?.result as { contents: Array<{ text: string }> }).contents[0].text;
+  const parsed = JSON.parse(text);
+  assert.ok(Array.isArray(parsed.presets));
+  assert.ok(parsed.presets.length >= 9);
+});

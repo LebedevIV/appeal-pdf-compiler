@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Community-extensible international government portal attachment & text limits catalog for Appeal PDF Compiler (MIT License, Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini).",
+  "presets": [
+    {
+      "id": "1945",
+      "region": "RU",
+      "limitKB": 1945,
+      "maxTextChars": 55000,
+      "ru": {
+        "regionLabel": "Россия (РФ)",
+        "label": "Госдума РФ (priemnaya.duma.gov.ru) — лимит 2 МБ (безопасная цель: 1945 КБ)",
+        "shortLabel": "Госдума РФ · 2 МБ (1945 КБ)",
+        "note": "Гарантированно ниже фильтра 2 000 000 байт. Лимит текстового поля анкеты ГД РФ — до 55 000 символов."
+      },
+      "en": {
+        "regionLabel": "Global / Strict Portals",
+        "label": "Strict 2 MB Portal Limit (safe decimal target: 1945 KB)",
+        "shortLabel": "Strict Portal · 2 MB (1945 KB)",
+        "note": "Safely under decimal 2,000,000-byte upload filters (State Duma web-form text field cap: 55,000 chars)."
+      }
+    },
+    {
+      "id": "2035",
+      "region": "RU",
+      "limitKB": 2035,
+      "maxTextChars": 55000,
+      "ru": {
+        "regionLabel": "Россия (РФ)",
+        "label": "Госдума РФ — максимум двоичных 2 МиБ (цель: 2035 КБ из 2048 КБ)",
+        "shortLabel": "Госдума РФ · 2 МиБ (2035 КБ)",
+        "note": "Если приёмная принимает до 2048 КБ. Лимит текстового поля анкеты ГД РФ — до 55 000 символов."
+      },
+      "en": {
+        "regionLabel": "Global / Strict Portals",
+        "label": "Binary 2 MiB Portal Limit (target: 2035 KB of 2048 KB)",
+        "shortLabel": "Binary 2 MiB · (2035 KB)",
+        "note": "Use when the e-filing portal accepts up to 2048 KB (State Duma web-form text field cap: 55,000 chars)."
+      }
+    },
+    {
+      "id": "4850",
+      "region": "RU",
+      "limitKB": 4850,
+      "ru": {
+        "regionLabel": "Россия (РФ)",
+        "label": "Президент РФ / Правительство / Министерства / Прокуратура — лимит 5 МБ (4850 КБ)",
+        "shortLabel": "ФОИВ / Правительство · 5 МБ",
+        "note": "Стандартный лимит федеральных министерств и ведомств."
+      },
+      "en": {
+        "regionLabel": "Global / Strict Portals",
+        "label": "Standard 5 MB Ministry / Agency Portal (target: 4850 KB)",
+        "shortLabel": "Ministry / Agency · 5 MB",
+        "note": "Common attachment limit for executive ministries, ombudsmen, and prosecutors."
+      }
+    },
+    {
+      "id": "9700",
+      "region": "RU",
+      "limitKB": 9700,
+      "ru": {
+        "regionLabel": "Россия (РФ)",
+        "label": "Портал regulation.gov.ru / МВД РФ — лимит 10 МБ (9700 КБ)",
+        "shortLabel": "regulation.gov.ru / МВД · 10 МБ",
+        "note": "Общественные обсуждения проектов НПА и приёмная МВД."
+      },
+      "en": {
+        "regionLabel": "Global / Strict Portals",
+        "label": "Public Consultation / Regulatory Portal — 10 MB (9700 KB)",
+        "shortLabel": "Regulatory / Rulemaking · 10 MB",
+        "note": "Suitable for rulemaking dockets and multi-exhibit civic filings."
+      }
+    },
+    {
+      "id": "eu_peti_5mb",
+      "region": "EU",
+      "limitKB": 4850,
+      "ru": {
+        "regionLabel": "Европейский союз (ЕС)",
+        "label": "Европарламент (PETI) / Омбудсмен ЕС — лимит 5 МБ (4850 КБ)",
+        "shortLabel": "ЕС · PETI / Омбудсмен (5 МБ)",
+        "note": "Портал петиций Европейского парламента и Европейского омбудсмена."
+      },
+      "en": {
+        "regionLabel": "European Union (EU)",
+        "label": "European Parliament (PETI) / EU Ombudsman — 5 MB (4850 KB)",
+        "shortLabel": "EU · PETI / Ombudsman (5 MB)",
+        "note": "Safe target for EU Petitions Portal, Have Your Say consultations, and EU Ombudsman filings."
+      }
+    },
+    {
+      "id": "us_regulations_10mb",
+      "region": "US",
+      "limitKB": 9700,
+      "maxTextChars": 5000,
+      "ru": {
+        "regionLabel": "США (US)",
+        "label": "Regulations.gov / Федеральные агентства США — лимит 10 МБ (9700 КБ)",
+        "shortLabel": "США · Regulations.gov (10 МБ)",
+        "note": "Текстовое поле комментария часто ограничено 5 000 символами — подробное досье прикладывается как PDF."
+      },
+      "en": {
+        "regionLabel": "United States (US)",
+        "label": "Regulations.gov / Federal Rulemaking Docket — 10 MB (9700 KB)",
+        "shortLabel": "US · Regulations.gov (10 MB)",
+        "note": "Web comment box is capped at 5,000 characters; attach full formatted evidence as a searchable vector PDF."
+      }
+    },
+    {
+      "id": "us_foia_5mb",
+      "region": "US",
+      "limitKB": 4850,
+      "ru": {
+        "regionLabel": "США (US)",
+        "label": "FOIA.gov / Порталы штатов и муниципалитетов США — лимит 5 МБ (4850 КБ)",
+        "shortLabel": "США · FOIA / Штаты (5 МБ)",
+        "note": "Универсальный безопасный лимит для запросов FOIA и муниципальных порталов."
+      },
+      "en": {
+        "regionLabel": "United States (US)",
+        "label": "FOIA.gov / State & Municipal Portals — 5 MB (4850 KB)",
+        "shortLabel": "US · FOIA / State Portals (5 MB)",
+        "note": "Safe universal target for FOIA requests, state agencies, and municipal council portals."
+      }
+    },
+    {
+      "id": "uk_parliament_5mb",
+      "region": "UK",
+      "limitKB": 4850,
+      "ru": {
+        "regionLabel": "Великобритания (UK)",
+        "label": "Парламент Великобритании / ICO / Советы — лимит 5 МБ (4850 КБ)",
+        "shortLabel": "UK · Комитеты / ICO (5 МБ)",
+        "note": "Письменные доказательства в комитеты парламента, жалобы ICO и запросы FOI."
+      },
+      "en": {
+        "regionLabel": "United Kingdom (UK)",
+        "label": "UK Parliament Committees / ICO / Local Councils — 5 MB (4850 KB)",
+        "shortLabel": "UK · Committees / ICO (5 MB)",
+        "note": "Written evidence submissions, Information Commissioner (ICO) complaints, and local council appeals."
+      }
+    },
+    {
+      "id": "kz_eotinish_10mb",
+      "region": "KZ",
+      "limitKB": 9700,
+      "ru": {
+        "regionLabel": "Казахстан (KZ)",
+        "label": "eOtinish.kz (Единая платформа обращений РК) — лимит 10 МБ (9700 КБ)",
+        "shortLabel": "РК · eOtinish.kz (10 МБ)",
+        "note": "Официальная платформа обращений граждан Республики Казахстан."
+      },
+      "en": {
+        "regionLabel": "Kazakhstan (KZ)",
+        "label": "eOtinish.kz (National Citizen Appeals Portal) — 10 MB (9700 KB)",
+        "shortLabel": "KZ · eOtinish.kz (10 MB)",
+        "note": "Unified citizen appeals and petitions platform of the Republic of Kazakhstan."
+      }
+    },
+    {
+      "id": "custom",
+      "region": "GLOBAL",
+      "limitKB": 1945,
+      "ru": {
+        "regionLabel": "Пользовательский",
+        "label": "Пользовательский лимит (указать вручную)",
+        "shortLabel": "Свой лимит КБ",
+        "note": "Произвольный лимит целевой площадки в килобайтах."
+      },
+      "en": {
+        "regionLabel": "Custom",
+        "label": "Custom size limit (enter manually in KB)",
+        "shortLabel": "Custom limit (KB)",
+        "note": "Specify any exact portal upload budget in kilobytes."
+      }
+    }
+  ]
+}
