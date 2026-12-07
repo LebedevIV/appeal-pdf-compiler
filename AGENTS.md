@@ -130,8 +130,9 @@ Agents **MUST NOT** violate any of the following invariants:
    - Avoid introducing runtime fetches to external CDNs or server-only APIs required for core compilation.
    - Fonts (`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`) and `pdf.worker.min.mjs` must remain loadable both via `/fonts/...` and from `window.__APPEAL_EMBEDDED_ASSETS__`.
 
-8. **Privacy / PII Hygiene in Repository Artifacts**
+8. **Privacy / PII Hygiene & IDE/Sandbox Service-Folder Audit**
    - Never commit real personal data (names, residential addresses, phone numbers, email addresses, IDs, or scanned signatures) into fixtures, tests, templates, or documentation.
+   - **Beware of AI IDE / cloud-sandbox service folders:** Platforms such as Google AI Studio (`public/assets/aistudio/`, `.aistudio/`), browser-test runners (`.playwright-cli/`), and other AI coding sandboxes/IDEs often auto-save user-attached chat files, PDFs, HTML drafts, or screenshots directly into the workspace. Before committing, opening a PR, or syncing to Git, agents **must** inspect the workspace for any unreferenced environment/attachment folders, ensure they are listed in `.gitignore`, and delete stray chat attachments so user documents never leak into public Git history or `dist/`.
 
 ## Code Style & Testing Conventions
 
@@ -146,5 +147,6 @@ Before concluding any task or opening a pull request:
 - [ ] All new/modified files include the `MIT` SPDX header with `Lebedev Igor Viktorovich + Gemini`.
 - [ ] Both `EN` and `RU` UI copy are updated and checked for visual overflow.
 - [ ] Unit tests cover new or modified pure logic.
+- [ ] Workspace audited for stray AI IDE / sandbox attachment folders (e.g., `public/assets/aistudio/`, `.aistudio/`, `.playwright-cli/`) — unreferenced attachments deleted and paths ignored in `.gitignore`.
 - [ ] `npm run check` (`lint` + `test` + `verify:headers` + `build`) passes with exit code `0`.
 - [ ] `ARCHITECTURE.md` and `AGENTS.md` are updated if module boundaries or invariants changed.

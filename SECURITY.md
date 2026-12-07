@@ -26,6 +26,8 @@ The optional Express server (`server.ts`) exposes `/api/fetch-web-doc` solely to
 
 The compiler includes an automated pre-publication privacy scanner (`scanPrivacyRisks`) to flag signature sheets, email addresses, phone numbers, and apartment/suite identifiers before you publish an appeal package or template to a public repository. Always visually inspect rasterized scans and photos before publishing.
 
+When developing or forking this repository inside cloud AI studios or agentic IDEs (e.g., Google AI Studio, Cursor, Codespaces, Replit), always verify that environment-generated attachment/scratch folders (such as `public/assets/aistudio/`, `.aistudio/`, and `.playwright-cli/`) are ignored in `.gitignore` and purged of user attachments before syncing to Git.
+
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability (such as an SSRF bypass, XSS in the standalone HTML exporter, or unintended network egress of local documents):

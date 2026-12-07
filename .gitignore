@@ -6,5 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# AI IDE / cloud-sandbox auto-saved chat attachments & browser test artifacts
 public/assets/aistudio/
+.aistudio/
+.playwright-cli/
+
 
