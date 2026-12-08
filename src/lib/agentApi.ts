@@ -148,6 +148,26 @@ export interface AgentDualBundleCompileResult {
   };
 }
 
+export interface AgentMultiVolumeCompileResult {
+  ok: boolean;
+  aborted?: boolean;
+  error?: string;
+  targetLimitKB?: number;
+  totalPages?: number;
+  totalKB?: number;
+  combinedSummaryText?: string;
+  volumes?: Array<{
+    volumeIndex: number;
+    totalVolumes: number;
+    fileName: string;
+    totalKB: number;
+    totalPages: number;
+    sha256Hex: string;
+    sectionTitles: string[];
+    exceedsLimit: boolean;
+  }>;
+}
+
 export interface AgentCompressionGuideItem {
   mode: string;
   bestFor: string;
@@ -213,6 +233,7 @@ export interface AppealCompilerAgentApi {
   };
   compile: (options?: { mode?: CompileMode; autoFit?: boolean }) => Promise<AgentCompileResult>;
   compileDualBundle: () => Promise<AgentDualBundleCompileResult>;
+  compileMultiVolume: (targetLimitKB?: number) => Promise<AgentMultiVolumeCompileResult>;
   downloadPdf: () => boolean;
   undo: () => boolean;
   redo: () => boolean;
@@ -302,6 +323,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'importProjectJson(jsonOrObject)',
       'compile({ mode?, autoFit? })',
       'compileDualBundle()',
+      'compileMultiVolume(targetLimitKB?)',
       'downloadPdf()',
       'undo()',
       'redo()',

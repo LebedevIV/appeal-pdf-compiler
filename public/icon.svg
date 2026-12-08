@@ -1,0 +1,27 @@
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Appeal PDF Compiler">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f2942"/>
+      <stop offset="100%" stop-color="#173a5e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <!-- Document sheet -->
+  <path d="M148 104h148l76 76v228a24 24 0 0 1-24 24H148a24 24 0 0 1-24-24V128a24 24 0 0 1 24-24z" fill="#f8fafc"/>
+  <!-- Folded corner -->
+  <path d="M296 104v52a24 24 0 0 0 24 24h52z" fill="#cbd5e1"/>
+  <!-- Vector text lines -->
+  <rect x="164" y="206" width="136" height="16" rx="8" fill="#0f2942"/>
+  <rect x="164" y="240" width="168" height="14" rx="7" fill="#64748b"/>
+  <rect x="164" y="270" width="144" height="14" rx="7" fill="#64748b"/>
+  <!-- PDF badge bar -->
+  <rect x="164" y="312" width="112" height="44" rx="10" fill="#0f2942"/>
+  <text x="220" y="342" font-family="DejaVu Sans, Arial, sans-serif" font-weight="700" font-size="26" fill="#ffffff" text-anchor="middle">PDF</text>
+  <!-- Verification shield check -->
+  <circle cx="348" cy="348" r="56" fill="#0ea5e9" stroke="#f8fafc" stroke-width="12"/>
+  <path d="M324 349l16 16 32-34" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

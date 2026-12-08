@@ -110,11 +110,12 @@ async function generateStandaloneHtmlInternal(): Promise<string> {
           sourcemap: false,
           minify: 'esbuild',
           assetsInlineLimit: 0,
-          rollupOptions: {
+          rolldownOptions: {
             input: entryFile,
             output: {
               format: 'iife',
               name: 'AppealPdfCompilerApp',
+              codeSplitting: false,
             },
           },
         },

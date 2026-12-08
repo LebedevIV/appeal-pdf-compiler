@@ -4,27 +4,28 @@
  */
 
 import {
-  PDFArray,
   PDFDocument,
-  PDFName,
-  PDFString,
   StandardFonts,
   degrees,
   rgb,
   type PDFFont,
 } from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
 import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import mammoth from 'mammoth';
 import type { AppLocale } from '../i18n/locale';
 import { analyzeImageForDocumentScan } from './scanHeuristic';
-import { htmlToPortalPlainText, normalizePortalPlainText } from './portalWebForm';
+import {
+  buildMultiVolumeSummaryText,
+  buildVolumeFileName,
+  formatVolumeFooterBadge,
+  planVolumeSectionGroups,
+} from './pdfVolumeSplitter';
 import type {
   BuildAudience,
   CompilationResult,
   DetectedOrientation,
   FileKind,
+  MultiVolumeResult,
   PageNumberPosition,
   PageOrientationSetting,
   PageRotationDegrees,
@@ -34,15 +35,14 @@ import type {
   SectionItem,
   SmartImageCacheEntry,
   SourceItem,
+  VolumeBuildItem,
 } from '../types/compiler';
 import {
   A4_LANDSCAPE,
   A4_PORTRAIT,
   applyRotationToDims,
-  buildPublicPiiPlaceholderInfo,
   classifySectionVisualCategory,
   computeRotatedEmbedPlacement,
-  computeSha256HexFallback,
   getChapterChildTitles,
   getSectionDetectedOrientation,
   htmlToStructuredText,
@@ -63,7 +63,6 @@ import {
   isHtmlFileName,
   parseHtmlToPdfBlocks,
   wrapInlineRunsWithMeasurer,
-  wrapTextWithMeasurer,
   type HtmlInlineRun,
   type HtmlPdfBlock,
   type HtmlTableBlock,
@@ -84,7 +83,6 @@ import {
   findRecompressibleImageCandidates,
   recompressPdfEmbeddedImages,
   recommendModeFromPdfDiagnostics,
-  unapplyPngPredictor,
   type ReencodedImageResult,
   type SmartImageCandidate,
 } from './pdfSmartImageRecompress';
@@ -103,177 +101,45 @@ import {
   type SourceOutlineSpan,
 } from './pdfOutlines';
 import {
-  binarizeRgbaTo1Bit,
-  deflateBytesForPdf,
   drawImageXObjectOnPage,
   register1BitFlateImageXObject,
-  shouldPrefer1BitFlateOverJpeg,
 } from './bw1BitEncoder';
+import {
+  attachUriAnnotationsToPage,
+  computeSha256Hex,
+  decodeBase64ToUint8Array,
+  ensureCyrillicFontsLoaded,
+  getEmbeddedCyrillicFonts,
+  initPdfJsWorker,
+  measureFontWidth,
+  safeDrawText,
+  sanitizeForPdfFont,
+  throwIfAborted,
+  triggerBlobDownload,
+  wrapTextToWidth,
+  yieldToMain,
+} from './pdf/pdfFonts';
+import {
+  appendChapterDividerToPdfDoc,
+  appendPiiPlaceholderPageToPdfDoc,
+  applyPageNumbering,
+  measureBannerHeight,
+  stampBannerOnPage,
+  type ChapterTocLinkRect,
+} from './pdf/pdfBanners';
+import {
+  encodeCanvasForPdf,
+  encodeCanvasToJpeg,
+  loadImageFromFile,
+  renderDataUrlImageToCanvas,
+  renderSmartImageCandidateToCanvas,
+  rotateCanvasClockwise,
+} from './pdf/pdfRasterUtils';
+import { extractSectionPlainText } from './pdf/pdfPlainText';
 
-function decodeBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(base64);
-  const buffer = new ArrayBuffer(binary.length);
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-function initPdfJsWorker(): void {
-  if (typeof window !== 'undefined' && window.__APPEAL_EMBEDDED_ASSETS__?.pdfWorkerBase64) {
-    try {
-      const workerBytes = decodeBase64ToUint8Array(
-        window.__APPEAL_EMBEDDED_ASSETS__.pdfWorkerBase64,
-      );
-      const blob = new Blob([workerBytes], { type: 'text/javascript' });
-      pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
-      return;
-    } catch (err) {
-      console.warn('Не удалось инициализировать встроенный PDF-воркер:', err);
-    }
-  }
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-}
+export { ensureCyrillicFontsLoaded, triggerBlobDownload, extractSectionPlainText };
 
 initPdfJsWorker();
-
-let cachedFontRegularBytes: ArrayBuffer | null = null;
-let cachedFontBoldBytes: ArrayBuffer | null = null;
-
-const embeddedFontsCache = new WeakMap<
-  PDFDocument,
-  { reg: PDFFont; bold: PDFFont }
->();
-
-export async function ensureCyrillicFontsLoaded(): Promise<boolean> {
-  if (cachedFontRegularBytes && cachedFontBoldBytes) return true;
-
-  // Offline standalone HTML mode: decode embedded Base64 Cyrillic fonts directly in memory
-  if (typeof window !== 'undefined') {
-    const embedded = window.__APPEAL_EMBEDDED_ASSETS__;
-    if (embedded?.fontRegularBase64 && embedded?.fontBoldBase64) {
-      try {
-        const regArr = decodeBase64ToUint8Array(embedded.fontRegularBase64);
-        const boldArr = decodeBase64ToUint8Array(embedded.fontBoldBase64);
-        cachedFontRegularBytes = regArr.buffer;
-        cachedFontBoldBytes = boldArr.buffer;
-        return true;
-      } catch (err) {
-        console.warn('Не удалось декодировать встроенные шрифты:', err);
-      }
-    }
-  }
-
-  try {
-    const base = import.meta.env.BASE_URL || '/';
-    const normBase = base.endsWith('/') ? base : `${base}/`;
-    const [regResp, boldResp] = await Promise.all([
-      fetch(`${normBase}fonts/DejaVuSans.ttf`),
-      fetch(`${normBase}fonts/DejaVuSans-Bold.ttf`),
-    ]);
-    if (regResp.ok && boldResp.ok) {
-      cachedFontRegularBytes = await regResp.arrayBuffer();
-      cachedFontBoldBytes = await boldResp.arrayBuffer();
-      return true;
-    }
-  } catch (err) {
-    console.warn('Не удалось загрузить локальный кириллический шрифт:', err);
-  }
-  return false;
-}
-
-async function getEmbeddedCyrillicFonts(
-  pdfDoc: PDFDocument,
-): Promise<{ reg: PDFFont; bold: PDFFont } | null> {
-  const existing = embeddedFontsCache.get(pdfDoc);
-  if (existing) return existing;
-
-  const fontsReady = await ensureCyrillicFontsLoaded();
-  if (!fontsReady || !cachedFontRegularBytes || !cachedFontBoldBytes) return null;
-
-  pdfDoc.registerFontkit(fontkit);
-  const reg = await pdfDoc.embedFont(cachedFontRegularBytes, { subset: true });
-  const bold = await pdfDoc.embedFont(cachedFontBoldBytes, { subset: true });
-  const pair = { reg, bold };
-  embeddedFontsCache.set(pdfDoc, pair);
-  return pair;
-}
-
-function sanitizeForPdfFont(str: string): string {
-  return String(str || '')
-    .replace(/^\uFEFF/, '')
-    .replace(/\t/g, '    ')
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
-}
-
-function safeDrawText(
-  page: ReturnType<PDFDocument['addPage']>,
-  text: string,
-  opts: { x: number; y: number; size: number; font: PDFFont; color: ReturnType<typeof rgb> },
-): void {
-  if (!text) return;
-  try {
-    page.drawText(text, opts);
-  } catch {
-    const fallback = text.replace(
-      /[^\u0020-\u007E\u0400-\u04FF\u2010-\u2027\u2030-\u205E№₽→•]/g,
-      ' ',
-    );
-    try {
-      page.drawText(fallback, opts);
-    } catch {
-      // Skip unencodable characters
-    }
-  }
-}
-
-function measureFontWidth(font: PDFFont, text: string, size: number): number {
-  try {
-    return font.widthOfTextAtSize(text, size);
-  } catch {
-    return text.length * size * 0.56;
-  }
-}
-
-function wrapTextToWidth(
-  text: string,
-  font: PDFFont,
-  size: number,
-  maxWidth: number,
-): string[] {
-  const cleaned = sanitizeForPdfFont(text).trim();
-  if (!cleaned) return [];
-  return wrapTextWithMeasurer(cleaned, maxWidth, (s) => measureFontWidth(font, s, size));
-}
-
-function attachUriAnnotationsToPage(
-  pdfDoc: PDFDocument,
-  pdfPage: ReturnType<PDFDocument['addPage']>,
-  linkBoxes: Array<{ url: string; x1: number; y1: number; x2: number; y2: number }>,
-): void {
-  if (linkBoxes.length === 0) return;
-  const newAnnots = linkBoxes.map((box) =>
-    pdfDoc.context.register(
-      pdfDoc.context.obj({
-        Type: 'Annot',
-        Subtype: 'Link',
-        Rect: [box.x1, box.y1, box.x2, box.y2],
-        Border: [0, 0, 0],
-        A: { Type: 'Action', S: 'URI', URI: PDFString.of(box.url) },
-      }),
-    ),
-  );
-  const annotsKey = PDFName.of('Annots');
-  const existingAnnots = pdfPage.node.lookupMaybe(annotsKey, PDFArray);
-  if (existingAnnots) {
-    for (const annotRef of newAnnots) {
-      existingAnnots.push(annotRef);
-    }
-  } else {
-    pdfPage.node.set(annotsKey, pdfDoc.context.obj(newAnnots));
-  }
-}
 
 function detectClientDocKind(
   bytes: Uint8Array,
@@ -803,357 +669,6 @@ export async function refreshAllFilesFromDisk(
       }
     }
   }
-}
-
-function applyBwScannerFilter(canvas: HTMLCanvasElement): void {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const d = imgData.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    let v: number;
-    if (lum > 202) v = 255;
-    else if (lum < 75) v = Math.max(0, Math.round(lum * 0.6));
-    else v = Math.round(((lum - 75) / (202 - 75)) * 255);
-    d[i] = d[i + 1] = d[i + 2] = v;
-  }
-  ctx.putImageData(imgData, 0, 0);
-}
-
-interface CachedBw1BitEntry {
-  deflatedBytes: Uint8Array | null;
-  previewDataUrl: string | null;
-  grayscaleCanvas: HTMLCanvasElement | null;
-}
-
-const bw1BitCanvasCache = new WeakMap<HTMLCanvasElement, CachedBw1BitEntry>();
-
-function makeGrayscaleCopy(source: HTMLCanvasElement): HTMLCanvasElement | null {
-  const copy = document.createElement('canvas');
-  copy.width = source.width;
-  copy.height = source.height;
-  const ctx = copy.getContext('2d');
-  if (!ctx) return null;
-  ctx.drawImage(source, 0, 0);
-  applyBwScannerFilter(copy);
-  return copy;
-}
-
-async function getOrComputeBw1BitForCanvas(
-  canvas: HTMLCanvasElement,
-): Promise<CachedBw1BitEntry> {
-  const existing = bw1BitCanvasCache.get(canvas);
-  if (existing) return existing;
-
-  let deflatedBytes: Uint8Array | null = null;
-  let previewDataUrl: string | null = null;
-
-  try {
-    const ctx = canvas.getContext('2d');
-    if (ctx && canvas.width > 0 && canvas.height > 0) {
-      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const bin = binarizeRgbaTo1Bit(imgData.data, canvas.width, canvas.height);
-      deflatedBytes = await deflateBytesForPdf(bin.packedBytes);
-      if (deflatedBytes && deflatedBytes.byteLength > 0) {
-        const previewCanvas = document.createElement('canvas');
-        previewCanvas.width = canvas.width;
-        previewCanvas.height = canvas.height;
-        const pCtx = previewCanvas.getContext('2d');
-        if (pCtx) {
-          const pData = pCtx.createImageData(canvas.width, canvas.height);
-          pData.data.set(bin.previewRgba);
-          pCtx.putImageData(pData, 0, 0);
-          previewDataUrl = previewCanvas.toDataURL('image/png');
-        }
-      }
-    }
-  } catch {
-    deflatedBytes = null;
-  }
-
-  const entry: CachedBw1BitEntry = {
-    deflatedBytes,
-    previewDataUrl,
-    grayscaleCanvas: null,
-  };
-  bw1BitCanvasCache.set(canvas, entry);
-  return entry;
-}
-
-async function encodeCanvasForPdf(
-  canvas: HTMLCanvasElement,
-  jpegQuality: number,
-  bwScan: boolean,
-): Promise<
-  | {
-      kind: 'flate_1bit';
-      bytes: Uint8Array;
-      previewDataUrl: string;
-      width: number;
-      height: number;
-    }
-  | {
-      kind: 'jpeg';
-      bytes: Uint8Array;
-      previewDataUrl: string;
-      width: number;
-      height: number;
-    }
-  | null
-> {
-  if (!bwScan) {
-    const jpg = encodeCanvasToJpeg(canvas, jpegQuality);
-    if (!jpg) return null;
-    return {
-      kind: 'jpeg',
-      bytes: jpg.jpegBytes,
-      previewDataUrl: jpg.dataUrl,
-      width: canvas.width,
-      height: canvas.height,
-    };
-  }
-
-  const bwEntry = await getOrComputeBw1BitForCanvas(canvas);
-  if (!bwEntry.grayscaleCanvas) {
-    bwEntry.grayscaleCanvas = makeGrayscaleCopy(canvas);
-  }
-  const grayCanvas = bwEntry.grayscaleCanvas || canvas;
-  const grayJpg = encodeCanvasToJpeg(grayCanvas, jpegQuality);
-
-  if (
-    bwEntry.deflatedBytes &&
-    bwEntry.deflatedBytes.byteLength > 0 &&
-    shouldPrefer1BitFlateOverJpeg(
-      bwEntry.deflatedBytes.byteLength,
-      grayJpg?.jpegBytes.byteLength ?? 0,
-    )
-  ) {
-    return {
-      kind: 'flate_1bit',
-      bytes: bwEntry.deflatedBytes,
-      previewDataUrl: bwEntry.previewDataUrl || grayJpg?.dataUrl || '',
-      width: canvas.width,
-      height: canvas.height,
-    };
-  }
-
-  if (!grayJpg) return null;
-  return {
-    kind: 'jpeg',
-    bytes: grayJpg.jpegBytes,
-    previewDataUrl: grayJpg.dataUrl,
-    width: grayCanvas.width,
-    height: grayCanvas.height,
-  };
-}
-
-async function inflatePdfFlateBytes(compressed: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof DecompressionStream === 'undefined') return null;
-  const formats: Array<'deflate' | 'deflate-raw'> = ['deflate', 'deflate-raw'];
-  for (const fmt of formats) {
-    try {
-      const ds = new DecompressionStream(fmt);
-      const writer = ds.writable.getWriter();
-      const copy = new Uint8Array(compressed.byteLength);
-      copy.set(compressed);
-      void writer.write(copy);
-      void writer.close();
-      const buf = await new Response(ds.readable).arrayBuffer();
-      if (buf.byteLength > 0) {
-        return new Uint8Array(buf);
-      }
-    } catch {
-      // Try next deflate format
-    }
-  }
-  return null;
-}
-
-async function decodeJpegBytesToDrawable(bytes: Uint8Array): Promise<{
-  width: number;
-  height: number;
-  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
-  close: () => void;
-} | null> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const blob = new Blob([copy], { type: 'image/jpeg' });
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const bmp = await createImageBitmap(blob);
-      return {
-        width: bmp.width,
-        height: bmp.height,
-        draw: (ctx, w, h) => ctx.drawImage(bmp, 0, 0, w, h),
-        close: () => bmp.close(),
-      };
-    } catch {
-      // Fall back to HTMLImageElement
-    }
-  }
-  return new Promise((resolve) => {
-    const img = new Image();
-    const url = URL.createObjectURL(blob);
-    img.onload = () => {
-      resolve({
-        width: img.naturalWidth || img.width,
-        height: img.naturalHeight || img.height,
-        draw: (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h),
-        close: () => URL.revokeObjectURL(url),
-      });
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-    img.src = url;
-  });
-}
-
-async function renderSmartImageCandidateToCanvas(
-  candidate: SmartImageCandidate,
-  effectiveMaxDim: number,
-  bwScan: boolean,
-): Promise<HTMLCanvasElement | null> {
-  if (candidate.encoding.kind === 'jpeg') {
-    const drawable = await decodeJpegBytesToDrawable(candidate.origBytes);
-    if (!drawable || drawable.width <= 0 || drawable.height <= 0) return null;
-    try {
-      const maxSide = Math.max(drawable.width, drawable.height);
-      const scale = maxSide > effectiveMaxDim ? effectiveMaxDim / maxSide : 1;
-      const outW = Math.max(1, Math.round(drawable.width * scale));
-      const outH = Math.max(1, Math.round(drawable.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = outW;
-      canvas.height = outH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, outW, outH);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      drawable.draw(ctx, outW, outH);
-      return canvas;
-    } finally {
-      drawable.close();
-    }
-  }
-
-  // FlateDecode RGB / Grayscale stream (common in Chrome/Word/LibreOffice PDFs)
-  const { components, predictor } = candidate.encoding;
-  const inflated = await inflatePdfFlateBytes(candidate.origBytes);
-  if (!inflated) return null;
-
-  let pixelBytes: Uint8Array | null = inflated;
-  if (predictor >= 10) {
-    pixelBytes = unapplyPngPredictor(inflated, candidate.width, candidate.height, components);
-    if (!pixelBytes) return null;
-  }
-
-  const expectedBytes = candidate.width * candidate.height * components;
-  if (pixelBytes.byteLength < expectedBytes) return null;
-
-  const srcCanvas = document.createElement('canvas');
-  srcCanvas.width = candidate.width;
-  srcCanvas.height = candidate.height;
-  const srcCtx = srcCanvas.getContext('2d');
-  if (!srcCtx) return null;
-
-  const imgData = srcCtx.createImageData(candidate.width, candidate.height);
-  const dst = imgData.data;
-  const pixelCount = candidate.width * candidate.height;
-  if (components === 3) {
-    for (let i = 0, s = 0, d = 0; i < pixelCount; i++, s += 3, d += 4) {
-      dst[d] = pixelBytes[s];
-      dst[d + 1] = pixelBytes[s + 1];
-      dst[d + 2] = pixelBytes[s + 2];
-      dst[d + 3] = 255;
-    }
-  } else {
-    for (let i = 0, d = 0; i < pixelCount; i++, d += 4) {
-      const v = pixelBytes[i];
-      dst[d] = v;
-      dst[d + 1] = v;
-      dst[d + 2] = v;
-      dst[d + 3] = 255;
-    }
-  }
-  srcCtx.putImageData(imgData, 0, 0);
-
-  const maxSide = Math.max(candidate.width, candidate.height);
-  const scale = maxSide > effectiveMaxDim ? effectiveMaxDim / maxSide : 1;
-  let outCanvas = srcCanvas;
-  if (scale < 0.999) {
-    const outW = Math.max(1, Math.round(candidate.width * scale));
-    const outH = Math.max(1, Math.round(candidate.height * scale));
-    const resized = document.createElement('canvas');
-    resized.width = outW;
-    resized.height = outH;
-    const rCtx = resized.getContext('2d');
-    if (!rCtx) return null;
-    rCtx.fillStyle = '#ffffff';
-    rCtx.fillRect(0, 0, outW, outH);
-    rCtx.imageSmoothingEnabled = true;
-    rCtx.imageSmoothingQuality = 'high';
-    rCtx.drawImage(srcCanvas, 0, 0, outW, outH);
-    outCanvas = resized;
-  }
-
-  void bwScan;
-  return outCanvas;
-}
-
-function encodeCanvasToJpeg(
-  canvas: HTMLCanvasElement,
-  jpegQuality: number,
-): { jpegBytes: Uint8Array; dataUrl: string } | null {
-  const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
-  const commaIdx = dataUrl.indexOf(',');
-  if (commaIdx < 0) return null;
-  return {
-    jpegBytes: decodeBase64ToUint8Array(dataUrl.slice(commaIdx + 1)),
-    dataUrl,
-  };
-}
-
-async function renderDataUrlImageToCanvas(
-  dataUrl: string,
-  maxDim: number,
-  bwScan: boolean,
-): Promise<HTMLCanvasElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const origW = img.naturalWidth || img.width;
-      const origH = img.naturalHeight || img.height;
-      if (origW <= 0 || origH <= 0) {
-        resolve(null);
-        return;
-      }
-      const maxSide = Math.max(origW, origH);
-      const scale = maxSide > maxDim ? maxDim / maxSide : 1;
-      const outW = Math.max(1, Math.round(origW * scale));
-      const outH = Math.max(1, Math.round(origH * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = outW;
-      canvas.height = outH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve(null);
-        return;
-      }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, outW, outH);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, outW, outH);
-      void bwScan;
-      resolve(canvas);
-    };
-    img.onerror = () => resolve(null);
-    img.src = dataUrl;
-  });
 }
 
 const DOCX_MAMMOTH_STYLE_MAP = [
@@ -2070,56 +1585,6 @@ function paginateTextToCanvases(
   return pages;
 }
 
-async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
-  return new Promise((res, rej) => {
-    const im = new Image();
-    const objUrl = URL.createObjectURL(file);
-    im.onload = () => {
-      URL.revokeObjectURL(objUrl);
-      res(im);
-    };
-    im.onerror = (err) => {
-      URL.revokeObjectURL(objUrl);
-      rej(err);
-    };
-    im.src = objUrl;
-  });
-}
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw new DOMException('Compilation cancelled', 'AbortError');
-  }
-}
-
-async function yieldToMain(signal?: AbortSignal): Promise<void> {
-  throwIfAborted(signal);
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
-  throwIfAborted(signal);
-}
-
-function rotateCanvasClockwise(
-  srcCanvas: HTMLCanvasElement,
-  rotCw: PageRotationDegrees,
-): HTMLCanvasElement {
-  const rot = normalizePageRotation(rotCw);
-  if (rot === 0) return srcCanvas;
-  const swap = rot === 90 || rot === 270;
-  const out = document.createElement('canvas');
-  out.width = swap ? srcCanvas.height : srcCanvas.width;
-  out.height = swap ? srcCanvas.width : srcCanvas.height;
-  const ctx = out.getContext('2d');
-  if (!ctx) return srcCanvas;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, out.width, out.height);
-  ctx.translate(out.width / 2, out.height / 2);
-  ctx.rotate((rot * Math.PI) / 180);
-  ctx.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2);
-  return out;
-}
-
 async function ensureSourcePrepared(
   src: SourceItem,
   targetWidth: number,
@@ -2354,545 +1819,6 @@ async function ensureSourcePrepared(
     src.cache.renderedBw = src.bwScan;
     src.cache.renderedRotation = srcRot;
   }
-}
-
-interface BannerLayoutModel {
-  boxX: number;
-  boxW: number;
-  padXLeft: number;
-  padXRight: number;
-  padY: number;
-  innerW: number;
-  titleSize: number;
-  titleLineH: number;
-  noteHeadingSize: number;
-  noteHeadingLineH: number;
-  noteBodySize: number;
-  noteBodyLineH: number;
-  bodySize: number;
-  bodyLineH: number;
-  hasNote: boolean;
-  titleLines: string[];
-  noteBlocks: Array<{ isHeading: boolean; lines: string[] }>;
-  introLines: string[];
-  linkRows: Array<{
-    prefix: string;
-    url: string;
-    prefixWidth: number;
-    urlLines: string[];
-    sameLineFirst: boolean;
-  }>;
-  bannerH: number;
-}
-
-function buildBannerLayoutModel(
-  pageWidth: number,
-  sec: SectionItem,
-  fontReg: PDFFont,
-  fontBold: PDFFont,
-  locale: AppLocale,
-): BannerLayoutModel | null {
-  const isEn = locale === 'en';
-  const validLinks = sec.cloudLinks.filter((l) => l.url && l.url.trim());
-  const hasTitle = Boolean(sec.printTitleInBanner && sec.title && sec.title.trim());
-  const rawNote = (sec.bannerNote || '').replace(/\r\n/g, '\n').trim();
-  const hasNote = rawNote.length > 0;
-  if ((!validLinks.length && !hasTitle && !hasNote) || sec.headerMode === 'none') return null;
-
-  const boxX = 10;
-  const boxW = pageWidth - 20;
-  const padXLeft = hasNote ? 12 : 10;
-  const padXRight = 10;
-  const padY = hasNote ? 7 : 8;
-  const innerW = boxW - padXLeft - padXRight;
-
-  const titleSize = 9.2;
-  const titleLineH = 12;
-  const noteHeadingSize = 8.1;
-  const noteHeadingLineH = 10.6;
-  const noteBodySize = 7.3;
-  const noteBodyLineH = 9.8;
-  const bodySize = 7.6;
-  const bodyLineH = 10.6;
-
-  const titleLines = hasTitle ? wrapTextToWidth(sec.title.trim(), fontBold, titleSize, innerW) : [];
-
-  const noteBlocks: Array<{ isHeading: boolean; lines: string[] }> = [];
-  if (hasNote) {
-    const rawParas = rawNote
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-    rawParas.forEach((para, idx) => {
-      const isHeading = idx === 0;
-      const lines = wrapTextToWidth(
-        para,
-        isHeading ? fontBold : fontReg,
-        isHeading ? noteHeadingSize : noteBodySize,
-        innerW,
-      );
-      if (lines.length > 0) {
-        noteBlocks.push({ isHeading, lines });
-      }
-    });
-  }
-
-  const introLines =
-    validLinks.length > 0 && sec.cloudIntro && sec.cloudIntro.trim()
-      ? wrapTextToWidth(sec.cloudIntro.trim(), fontBold, bodySize, innerW)
-      : [];
-
-  const linkRows = validLinks.map((lnk, idx) => {
-    const fallbackLabel = isEn ? `Mirror ${idx + 1}` : `Зеркало ${idx + 1}`;
-    const prefix = `• ${lnk.label || fallbackLabel}: `;
-    const prefixWidth = measureFontWidth(fontBold, prefix, bodySize);
-    const url = lnk.url.trim();
-    const availSameLine = innerW - prefixWidth;
-    if (availSameLine > 110 && measureFontWidth(fontReg, url, bodySize) <= availSameLine) {
-      return { prefix, url, prefixWidth, urlLines: [url], sameLineFirst: true };
-    }
-    if (availSameLine > 160) {
-      const wrapped = wrapTextToWidth(url, fontReg, bodySize, availSameLine);
-      return { prefix, url, prefixWidth, urlLines: wrapped, sameLineFirst: true };
-    }
-    const wrapped = wrapTextToWidth(url, fontReg, bodySize, innerW - 10);
-    return { prefix, url, prefixWidth, urlLines: wrapped, sameLineFirst: false };
-  });
-
-  let contentH = 0;
-  if (titleLines.length > 0) contentH += titleLines.length * titleLineH + 2;
-  if (noteBlocks.length > 0) {
-    noteBlocks.forEach((blk, idx) => {
-      const lh = blk.isHeading ? noteHeadingLineH : noteBodyLineH;
-      contentH += blk.lines.length * lh;
-      if (idx < noteBlocks.length - 1) contentH += 2;
-    });
-    if (validLinks.length > 0) contentH += 6;
-  }
-  if (introLines.length > 0) contentH += introLines.length * bodyLineH + 2;
-  for (const row of linkRows) {
-    contentH += row.sameLineFirst
-      ? row.urlLines.length * bodyLineH
-      : (1 + row.urlLines.length) * bodyLineH;
-  }
-
-  const bannerH = Math.max(24, padY * 2 + contentH);
-
-  return {
-    boxX,
-    boxW,
-    padXLeft,
-    padXRight,
-    padY,
-    innerW,
-    titleSize,
-    titleLineH,
-    noteHeadingSize,
-    noteHeadingLineH,
-    noteBodySize,
-    noteBodyLineH,
-    bodySize,
-    bodyLineH,
-    hasNote,
-    titleLines,
-    noteBlocks,
-    introLines,
-    linkRows,
-    bannerH,
-  };
-}
-
-async function measureBannerHeight(
-  pdfDoc: PDFDocument,
-  pageWidth: number,
-  sec: SectionItem,
-  locale: AppLocale = 'ru',
-): Promise<number> {
-  const fonts = await getEmbeddedCyrillicFonts(pdfDoc);
-  if (!fonts) return 0;
-  const model = buildBannerLayoutModel(pageWidth, sec, fonts.reg, fonts.bold, locale);
-  return model ? model.bannerH : 0;
-}
-
-/**
- * Draws the vector header banner (dossier note, optional title, and clickable cloud mirrors)
- * as 100% pure vector PDF graphics & selectable Cyrillic text while preserving existing URI links.
- */
-async function stampBannerOnPage(
-  pdfDoc: PDFDocument,
-  pdfPage: ReturnType<PDFDocument['addPage']>,
-  sec: SectionItem,
-  forceTop = false,
-  locale: AppLocale = 'ru',
-): Promise<void> {
-  const fonts = await getEmbeddedCyrillicFonts(pdfDoc);
-  if (!fonts) return;
-  const { reg: fontReg, bold: fontBold } = fonts;
-
-  const { width: pW, height: pH } = pdfPage.getSize();
-  const model = buildBannerLayoutModel(pW, sec, fontReg, fontBold, locale);
-  if (!model) return;
-
-  const {
-    boxX,
-    boxW,
-    padXLeft,
-    padY,
-    innerW,
-    titleSize,
-    titleLineH,
-    noteHeadingSize,
-    noteHeadingLineH,
-    noteBodySize,
-    noteBodyLineH,
-    bodySize,
-    bodyLineH,
-    hasNote,
-    titleLines,
-    noteBlocks,
-    introLines,
-    linkRows,
-    bannerH,
-  } = model;
-
-  const isBottom = !forceTop && sec.headerMode === 'bottom_banner';
-  const boxY = isBottom ? 8 : pH - bannerH - 8;
-
-  // Draw crisp vector container
-  pdfPage.drawRectangle({
-    x: boxX,
-    y: boxY,
-    width: boxW,
-    height: bannerH,
-    color: hasNote ? rgb(0.953, 0.973, 0.992) : rgb(0.941, 0.976, 1.0),
-    borderColor: rgb(0.059, 0.161, 0.259),
-    borderWidth: hasNote ? 0.75 : 0.9,
-  });
-
-  // Authoritative left navy accent bar for Dossier / Explanatory Note banners
-  if (hasNote) {
-    pdfPage.drawRectangle({
-      x: boxX,
-      y: boxY,
-      width: 3,
-      height: bannerH,
-      color: rgb(0.059, 0.161, 0.259),
-    });
-  }
-
-  let cursorY = boxY + bannerH - padY;
-  const textLeft = boxX + padXLeft;
-
-  // Title lines
-  for (const tLine of titleLines) {
-    cursorY -= titleSize;
-    safeDrawText(pdfPage, tLine, {
-      x: textLeft,
-      y: cursorY,
-      size: titleSize,
-      font: fontBold,
-      color: rgb(0.059, 0.161, 0.259),
-    });
-    cursorY -= titleLineH - titleSize;
-  }
-  if (titleLines.length > 0) cursorY -= 2;
-
-  // Custom Dossier / Legal Header Note lines (first paragraph bold navy, subsequent regular slate)
-  if (noteBlocks.length > 0) {
-    noteBlocks.forEach((blk, blkIdx) => {
-      const fSize = blk.isHeading ? noteHeadingSize : noteBodySize;
-      const lHeight = blk.isHeading ? noteHeadingLineH : noteBodyLineH;
-      const fFont = blk.isHeading ? fontBold : fontReg;
-      const fColor = blk.isHeading ? rgb(0.059, 0.161, 0.259) : rgb(0.118, 0.161, 0.231);
-      for (const nLine of blk.lines) {
-        cursorY -= fSize;
-        safeDrawText(pdfPage, nLine, {
-          x: textLeft,
-          y: cursorY,
-          size: fSize,
-          font: fFont,
-          color: fColor,
-        });
-        cursorY -= lHeight - fSize;
-      }
-      if (blkIdx < noteBlocks.length - 1) cursorY -= 2;
-    });
-
-    if (linkRows.length > 0) {
-      const divY = cursorY - 2.5;
-      pdfPage.drawLine({
-        start: { x: textLeft, y: divY },
-        end: { x: boxX + boxW - 10, y: divY },
-        thickness: 0.5,
-        color: rgb(0.76, 0.84, 0.91),
-      });
-      cursorY -= 6;
-    }
-  }
-
-  // Intro lines
-  for (const iLine of introLines) {
-    cursorY -= bodySize;
-    safeDrawText(pdfPage, iLine, {
-      x: textLeft,
-      y: cursorY,
-      size: bodySize,
-      font: fontBold,
-      color: rgb(0.059, 0.09, 0.165),
-    });
-    cursorY -= bodyLineH - bodySize;
-  }
-  if (introLines.length > 0) cursorY -= 2;
-
-  // Link rows + URI link annotations
-  const linkBoxes: Array<{ url: string; x1: number; y1: number; x2: number; y2: number }> = [];
-
-  for (const row of linkRows) {
-    cursorY -= bodySize;
-    safeDrawText(pdfPage, row.prefix, {
-      x: textLeft,
-      y: cursorY,
-      size: bodySize,
-      font: fontBold,
-      color: rgb(0.118, 0.161, 0.231),
-    });
-
-    if (row.sameLineFirst) {
-      row.urlLines.forEach((uLine, lineIdx) => {
-        if (lineIdx > 0) {
-          cursorY -= bodyLineH;
-        }
-        const ux = textLeft + row.prefixWidth;
-        const uw = Math.min(innerW - row.prefixWidth, measureFontWidth(fontReg, uLine, bodySize));
-        safeDrawText(pdfPage, uLine, {
-          x: ux,
-          y: cursorY,
-          size: bodySize,
-          font: fontReg,
-          color: rgb(0.012, 0.412, 0.631),
-        });
-        pdfPage.drawLine({
-          start: { x: ux, y: cursorY - 1.2 },
-          end: { x: ux + uw, y: cursorY - 1.2 },
-          thickness: 0.5,
-          color: rgb(0.012, 0.412, 0.631),
-        });
-        linkBoxes.push({
-          url: row.url,
-          x1: ux,
-          y1: cursorY - 2,
-          x2: ux + uw,
-          y2: cursorY + bodySize + 1,
-        });
-      });
-      cursorY -= bodyLineH - bodySize;
-    } else {
-      cursorY -= bodyLineH - bodySize;
-      for (const uLine of row.urlLines) {
-        cursorY -= bodySize;
-        const ux = textLeft + 10;
-        const uw = Math.min(innerW - 10, measureFontWidth(fontReg, uLine, bodySize));
-        safeDrawText(pdfPage, uLine, {
-          x: ux,
-          y: cursorY,
-          size: bodySize,
-          font: fontReg,
-          color: rgb(0.012, 0.412, 0.631),
-        });
-        pdfPage.drawLine({
-          start: { x: ux, y: cursorY - 1.2 },
-          end: { x: ux + uw, y: cursorY - 1.2 },
-          thickness: 0.5,
-          color: rgb(0.012, 0.412, 0.631),
-        });
-        linkBoxes.push({
-          url: row.url,
-          x1: ux,
-          y1: cursorY - 2,
-          x2: ux + uw,
-          y2: cursorY + bodySize + 1,
-        });
-        cursorY -= bodyLineH - bodySize;
-      }
-    }
-  }
-
-  if (linkBoxes.length > 0) {
-    const newAnnots = linkBoxes.map((box) =>
-      pdfDoc.context.register(
-        pdfDoc.context.obj({
-          Type: 'Annot',
-          Subtype: 'Link',
-          Rect: [box.x1, box.y1, box.x2, box.y2],
-          Border: [0, 0, 0],
-          A: { Type: 'Action', S: 'URI', URI: PDFString.of(box.url) },
-        }),
-      ),
-    );
-
-    const annotsKey = PDFName.of('Annots');
-    const existingAnnots = pdfPage.node.lookupMaybe(annotsKey, PDFArray);
-    if (existingAnnots) {
-      for (const annotRef of newAnnots) {
-        existingAnnots.push(annotRef);
-      }
-    } else {
-      pdfPage.node.set(annotsKey, pdfDoc.context.obj(newAnnots));
-    }
-  }
-}
-
-interface ChapterTocLinkRect {
-  childIndex: number;
-  rect: [number, number, number, number];
-}
-
-async function appendChapterDividerToPdfDoc(
-  targetDoc: PDFDocument,
-  sec: SectionItem,
-  childTitles: string[] = [],
-  locale: AppLocale = 'ru',
-): Promise<{
-  rasterBytes: number;
-  vectorBytes: number;
-  pageIndex: number;
-  tocLinkRects: ChapterTocLinkRect[];
-}> {
-  const isEn = locale === 'en';
-  const dims = sec.pageOrientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
-  const pageW = dims.width;
-  const pageH = dims.height;
-  const dividerPageIndex = targetDoc.getPageCount();
-  const page = targetDoc.addPage([pageW, pageH]);
-  const tocLinkRects: ChapterTocLinkRect[] = [];
-
-  const fonts = await getEmbeddedCyrillicFonts(targetDoc);
-  const fontReg = fonts ? fonts.reg : await targetDoc.embedFont(StandardFonts.Helvetica);
-  const fontBold = fonts ? fonts.bold : await targetDoc.embedFont(StandardFonts.HelveticaBold);
-
-  const marginX = 56;
-  const maxW = pageW - marginX * 2;
-
-  // Crisp Swiss-editorial navy accent rule at upper-middle optical center
-  let cursorY = sec.pageOrientation === 'landscape' ? 430 : 585;
-  page.drawRectangle({
-    x: marginX,
-    y: cursorY,
-    width: 72,
-    height: 3.5,
-    color: rgb(0.059, 0.161, 0.259),
-  });
-  cursorY -= 24;
-
-  // Subtle uppercase kicker
-  safeDrawText(page, isEn ? 'DOCUMENT PACKAGE SECTION' : 'РАЗДЕЛ ПАКЕТА МАТЕРИАЛОВ', {
-    x: marginX,
-    y: cursorY,
-    size: 8.5,
-    font: fontBold,
-    color: rgb(0.39, 0.45, 0.55),
-  });
-  cursorY -= 32;
-
-  // Main chapter heading (20pt bold vector Unicode)
-  const headingText = (sec.title || (isEn ? 'Section' : 'Раздел')).trim();
-  const titleLines = wrapTextToWidth(headingText, fontBold, 20, maxW);
-  for (const line of titleLines) {
-    safeDrawText(page, line, {
-      x: marginX,
-      y: cursorY,
-      size: 20,
-      font: fontBold,
-      color: rgb(0.059, 0.161, 0.259),
-    });
-    cursorY -= 27;
-  }
-
-  // Optional subtitle / legal annotation
-  const subtitle = (sec.chapterSubtitle || '').trim();
-  if (subtitle) {
-    cursorY -= 4;
-    const subLines = wrapTextToWidth(subtitle, fontReg, 11.2, maxW);
-    for (const sLine of subLines) {
-      safeDrawText(page, sLine, {
-        x: marginX,
-        y: cursorY,
-        size: 11.2,
-        font: fontReg,
-        color: rgb(0.28, 0.33, 0.41),
-      });
-      cursorY -= 16;
-    }
-  }
-
-  // Horizontal hairline separator
-  cursorY -= 14;
-  page.drawLine({
-    start: { x: marginX, y: cursorY },
-    end: { x: pageW - marginX, y: cursorY },
-    thickness: 0.75,
-    color: rgb(0.82, 0.85, 0.9),
-  });
-  cursorY -= 24;
-
-  // Automatic list of documents/appendices belonging to this chapter
-  const showToc = sec.includeChapterToc !== false && childTitles.length > 0;
-  if (showToc) {
-    safeDrawText(
-      page,
-      isEn
-        ? `Materials in this section (${childTitles.length}):`
-        : `Материалы в данном разделе (${childTitles.length}):`,
-      {
-        x: marginX,
-        y: cursorY,
-        size: 9.5,
-        font: fontBold,
-        color: rgb(0.2, 0.25, 0.33),
-      },
-    );
-    cursorY -= 18;
-
-    const bottomLimit = 64;
-    for (let i = 0; i < childTitles.length; i++) {
-      const itemLabel = `${i + 1}. ${childTitles[i]}`;
-      const wrapped = wrapTextToWidth(itemLabel, fontReg, 9.6, maxW - 8);
-      if (cursorY - wrapped.length * 14 < bottomLimit) {
-        const remaining = childTitles.length - i;
-        safeDrawText(
-          page,
-          isEn ? `... and ${remaining} more item(s)` : `... и ещё ${remaining} позиц.`,
-          {
-            x: marginX + 8,
-            y: cursorY,
-            size: 9,
-            font: fontReg,
-            color: rgb(0.45, 0.5, 0.58),
-          },
-        );
-        break;
-      }
-      const itemTopY = cursorY;
-      for (const wLine of wrapped) {
-        safeDrawText(page, wLine, {
-          x: marginX + 8,
-          y: cursorY,
-          size: 9.6,
-          font: fontReg,
-          color: rgb(0.08, 0.24, 0.44),
-        });
-        cursorY -= 14;
-      }
-      const itemBottomY = cursorY + 11;
-      tocLinkRects.push({
-        childIndex: i,
-        rect: [marginX + 6, Math.max(0, itemBottomY - 2), pageW - marginX, itemTopY + 10],
-      });
-      cursorY -= 3;
-    }
-  }
-
-  return { rasterBytes: 0, vectorBytes: 2500, pageIndex: dividerPageIndex, tocLinkRects };
 }
 
 /**
@@ -3459,198 +2385,6 @@ async function appendSectionToPdfDoc(
   return { rasterBytes, vectorBytes, sourceSpans };
 }
 
-async function applyPageNumbering(
-  mergedDoc: PDFDocument,
-  pos: PageNumberPosition,
-): Promise<void> {
-  const totalPages = mergedDoc.getPageCount();
-  if (pos === 'none' || totalPages <= 1) return;
-
-  const font = await mergedDoc.embedFont(StandardFonts.HelveticaBold);
-  const pages = mergedDoc.getPages();
-  pages.forEach((pg, idx) => {
-    const { width, height } = pg.getSize();
-    const label = `[ ${idx + 1} / ${totalPages} ]`;
-    const textW = font.widthOfTextAtSize(label, 8.5);
-    let x = width - textW - 14;
-    let y = 10;
-    if (pos === 'top_right') {
-      y = height - 16;
-    } else if (pos === 'bottom_center') {
-      x = (width - textW) / 2;
-    }
-    pg.drawText(label, {
-      x,
-      y,
-      size: 8.5,
-      font,
-      color: rgb(0.25, 0.3, 0.4),
-    });
-  });
-}
-
-async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
-  if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function') {
-    try {
-      const cleanBuffer = new Uint8Array(bytes).buffer;
-      const hashBuf = await crypto.subtle.digest('SHA-256', cleanBuffer);
-      return Array.from(new Uint8Array(hashBuf))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    } catch {
-      // Fall through to pure-JS SHA-256 in insecure/opaque contexts
-    }
-  }
-  return computeSha256HexFallback(bytes);
-}
-
-/**
- * Appends a crisp, 1-page pure-vector A4 legal notice replacing a PII-marked section
- * (e.g., signature sheets) when compiling in `public_no_pii` (Supporters / Public) mode.
- */
-async function appendPiiPlaceholderPageToPdfDoc(
-  pdfDoc: PDFDocument,
-  sec: SectionItem,
-  locale: AppLocale = 'ru',
-): Promise<{ vectorBytes: number; rasterBytes: number }> {
-  const fonts = await getEmbeddedCyrillicFonts(pdfDoc);
-  const page = pdfDoc.addPage([A4_PORTRAIT.width, A4_PORTRAIT.height]);
-  const { width: pW, height: pH } = page.getSize();
-  const info = buildPublicPiiPlaceholderInfo(sec, locale);
-
-  // Subtle architectural outer frame + amber-tinted official notice card
-  const marginX = 48;
-  const cardTop = pH - 120;
-  const cardW = pW - marginX * 2;
-  const cardH = 380;
-  const cardBottom = cardTop - cardH;
-
-  page.drawRectangle({
-    x: marginX,
-    y: cardBottom,
-    width: cardW,
-    height: cardH,
-    color: rgb(0.996, 0.992, 0.98),
-    borderColor: rgb(0.82, 0.62, 0.2),
-    borderWidth: 1.25,
-  });
-
-  // Top dark-amber accent stripe
-  page.drawRectangle({
-    x: marginX,
-    y: cardTop - 6,
-    width: cardW,
-    height: 6,
-    color: rgb(0.76, 0.48, 0.08),
-  });
-
-  if (fonts) {
-    const { reg: fontReg, bold: fontBold } = fonts;
-    const innerX = marginX + 26;
-    const innerW = cardW - 52;
-    let cursorY = cardTop - 36;
-
-    // Badge text
-    page.drawText(info.badge, {
-      x: innerX,
-      y: cursorY,
-      size: 9,
-      font: fontBold,
-      color: rgb(0.65, 0.38, 0.04),
-    });
-    cursorY -= 26;
-
-    // Main heading
-    const headingLines = wrapTextToWidth(info.heading, fontBold, 16, innerW);
-    for (const line of headingLines) {
-      page.drawText(line, {
-        x: innerX,
-        y: cursorY,
-        size: 16,
-        font: fontBold,
-        color: rgb(0.06, 0.16, 0.26),
-      });
-      cursorY -= 22;
-    }
-    cursorY -= 8;
-
-    // Section title box
-    const titleLines = wrapTextToWidth(info.sectionTitle, fontBold, 11.5, innerW - 20);
-    const titleBoxH = Math.max(30, titleLines.length * 16 + 16);
-    page.drawRectangle({
-      x: innerX,
-      y: cursorY - titleBoxH + 10,
-      width: innerW,
-      height: titleBoxH,
-      color: rgb(0.96, 0.97, 0.985),
-      borderColor: rgb(0.82, 0.85, 0.89),
-      borderWidth: 0.75,
-    });
-    let ty = cursorY - 6;
-    for (const line of titleLines) {
-      page.drawText(line, {
-        x: innerX + 10,
-        y: ty,
-        size: 11.5,
-        font: fontBold,
-        color: rgb(0.12, 0.16, 0.22),
-      });
-      ty -= 16;
-    }
-    cursorY = cursorY - titleBoxH - 12;
-
-    // Summary line
-    const summaryLines = wrapTextToWidth(info.summaryLine, fontBold, 10, innerW);
-    for (const line of summaryLines) {
-      page.drawText(line, {
-        x: innerX,
-        y: cursorY,
-        size: 10,
-        font: fontBold,
-        color: rgb(0.18, 0.24, 0.31),
-      });
-      cursorY -= 15;
-    }
-    cursorY -= 10;
-
-    // Legal notice paragraph
-    const legalLines = wrapTextToWidth(info.legalNotice, fontReg, 9.5, innerW);
-    for (const line of legalLines) {
-      page.drawText(line, {
-        x: innerX,
-        y: cursorY,
-        size: 9.5,
-        font: fontReg,
-        color: rgb(0.24, 0.29, 0.36),
-      });
-      cursorY -= 14.5;
-    }
-
-    // Footer divider & note inside card bottom
-    const footY = cardBottom + 24;
-    page.drawLine({
-      start: { x: innerX, y: footY + 14 },
-      end: { x: innerX + innerW, y: footY + 14 },
-      thickness: 0.5,
-      color: rgb(0.84, 0.8, 0.72),
-    });
-    const footLines = wrapTextToWidth(info.footnote, fontReg, 8, innerW);
-    let fy = footY;
-    for (const line of footLines) {
-      page.drawText(line, {
-        x: innerX,
-        y: fy,
-        size: 8,
-        font: fontReg,
-        color: rgb(0.42, 0.46, 0.52),
-      });
-      fy -= 11;
-    }
-  }
-
-  return { vectorBytes: 2400, rasterBytes: 0 };
-}
-
 export async function compileSingleSectionPdf(params: {
   section: SectionItem;
   targetWidth: number;
@@ -4017,117 +2751,406 @@ export async function compilePackagePdf(params: {
   };
 }
 
-export function triggerBlobDownload(bytes: BlobPart, fileName: string, mime: string): void {
-  const blob = new Blob([bytes], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-async function extractPdfBytesPlainText(bytes: Uint8Array): Promise<string> {
-  const loadingTask = pdfjsLib.getDocument({ data: bytes.slice(0) });
-  const pdf = await loadingTask.promise;
-  try {
-    const pages: string[] = [];
-    for (let p = 1; p <= pdf.numPages; p++) {
-      const page = await pdf.getPage(p);
-      const tc = await page.getTextContent();
-      let pageText = '';
-      for (const rawItem of tc.items) {
-        const item = rawItem as { str?: string; hasEOL?: boolean };
-        if (typeof item.str !== 'string') continue;
-        pageText += item.str;
-        pageText += item.hasEOL ? '\n' : ' ';
-      }
-      const trimmed = pageText.trim();
-      if (trimmed) pages.push(trimmed);
-    }
-    return pages.join('\n\n');
-  } finally {
-    await loadingTask.destroy();
-  }
+interface RawVolumeChunk {
+  pdfBytes: Uint8Array;
+  totalPages: number;
+  sectionTitles: string[];
+  partNote?: string;
 }
 
 /**
- * Extracts clean plain text from an appeal section (inline text, TXT/MD, HTML, DOCX, PDF,
- * or cached web_doc) for pasting into strict unformatted government web-form text boxes.
+ * Splits a single compiled PDF whose byte size still exceeds targetLimitKB along exact page
+ * boundaries using binary search over PDFDocument.copyPages() so every output chunk fits
+ * under maxBytes (unless an individual atomic page by itself exceeds maxBytes).
  */
-export async function extractSectionPlainText(section: SectionItem): Promise<string> {
-  if (isChapterDivider(section)) {
-    return normalizePortalPlainText(
-      [section.title, section.chapterSubtitle || ''].filter(Boolean).join('\n\n'),
+async function splitPdfBytesByLimit(
+  sourceBytes: Uint8Array,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<Array<{ pdfBytes: Uint8Array; startPage: number; endPage: number; totalPages: number }>> {
+  const srcDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+  const total = srcDoc.getPageCount();
+  if (total <= 1 || sourceBytes.byteLength <= maxBytes) {
+    return [{ pdfBytes: sourceBytes, startPage: 1, endPage: total, totalPages: total }];
+  }
+
+  const buildSlice = async (startIdx: number, endIdxExclusive: number): Promise<Uint8Array> => {
+    throwIfAborted(signal);
+    const outDoc = await PDFDocument.create();
+    const indices: number[] = [];
+    for (let i = startIdx; i < endIdxExclusive; i++) indices.push(i);
+    const copied = await outDoc.copyPages(srcDoc, indices);
+    for (const pg of copied) outDoc.addPage(pg);
+    return outDoc.save({ useObjectStreams: true });
+  };
+
+  const chunks: Array<{ pdfBytes: Uint8Array; startPage: number; endPage: number; totalPages: number }> = [];
+  let cursor = 0;
+
+  while (cursor < total) {
+    await yieldToMain(signal);
+    const remaining = total - cursor;
+    // Try remaining pages directly first
+    const fullRemainingBytes = await buildSlice(cursor, total);
+    if (fullRemainingBytes.byteLength <= maxBytes || remaining === 1) {
+      chunks.push({
+        pdfBytes: fullRemainingBytes,
+        startPage: cursor + 1,
+        endPage: total,
+        totalPages: remaining,
+      });
+      break;
+    }
+
+    // Binary search for the largest page count [1..remaining-1] that fits under maxBytes
+    let lo = 1;
+    let hi = remaining - 1;
+    let bestCount = 1;
+    let bestBytes: Uint8Array | null = null;
+
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const candidateBytes = await buildSlice(cursor, cursor + mid);
+      if (candidateBytes.byteLength <= maxBytes) {
+        bestCount = mid;
+        bestBytes = candidateBytes;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    if (!bestBytes) {
+      // Even 1 atomic page exceeds maxBytes — emit it standalone so no content is lost
+      bestCount = 1;
+      bestBytes = await buildSlice(cursor, cursor + 1);
+    }
+
+    chunks.push({
+      pdfBytes: bestBytes,
+      startPage: cursor + 1,
+      endPage: cursor + bestCount,
+      totalPages: bestCount,
+    });
+    cursor += bestCount;
+  }
+
+  return chunks;
+}
+
+/**
+ * Compiles an oversized dossier into sequential multi-volume PDFs (Volume 1 of N, Volume 2 of N, ...)
+ * respecting section boundaries first and falling back to exact page-range splitting if a single
+ * section still exceeds targetLimitKB. Stamps every volume with localized volume/page footers,
+ * embeds the invisible project template in Volume 1 (when enabled), and produces a combined SHA-256 inventory.
+ */
+export async function compileMultiVolumePackage(params: {
+  sections: SectionItem[];
+  targetLimitKB: number;
+  targetWidth: number;
+  jpegQuality: number;
+  pageNumberPos: PageNumberPosition;
+  uncompressedMode?: boolean;
+  skipDiskRefresh?: boolean;
+  buildAudience?: BuildAudience;
+  insertPiiPlaceholders?: boolean;
+  webDocProxyUrl?: string;
+  projectTemplate?: ProjectConfigExport | null;
+  projectTitle: string;
+  measuredSectionSizes?: Record<number, number>;
+  locale?: AppLocale;
+  signal?: AbortSignal;
+  onStatus?: (msg: string) => void;
+}): Promise<MultiVolumeResult> {
+  const {
+    sections,
+    targetLimitKB,
+    targetWidth,
+    jpegQuality,
+    pageNumberPos,
+    uncompressedMode = false,
+    skipDiskRefresh = false,
+    buildAudience = 'official',
+    insertPiiPlaceholders = true,
+    webDocProxyUrl,
+    projectTemplate = null,
+    projectTitle,
+    measuredSectionSizes,
+    locale = 'ru',
+    signal,
+    onStatus,
+  } = params;
+
+  const isEn = locale === 'en';
+  const safeLimitKB = Math.max(150, Math.floor(targetLimitKB || 1945));
+  const maxBytes = safeLimitKB * 1024;
+  // Reserve headroom during page-level splitting so post-split Cyrillic footer + template embedding stays <= targetLimitKB
+  const splitHeadroomKB = Math.min(48, Math.floor(safeLimitKB * 0.22));
+  const splitTargetBytes = Math.max(100 * 1024, (safeLimitKB - splitHeadroomKB) * 1024);
+
+  throwIfAborted(signal);
+  const activeSections = sections.filter((s) => isSectionCompilable(s));
+  if (activeSections.length === 0) {
+    throw new Error(
+      isEn
+        ? 'No enabled sections or items to split into volumes.'
+        : 'Нет включённых разделов для разбиения на тома.',
     );
   }
 
-  const parts: string[] = [];
+  // Refresh disk/web sources once upfront
+  const sectionsToRefresh = activeSections.filter(
+    (s) => !isChapterDivider(s) && !isSectionHiddenByAudience(s, buildAudience),
+  );
+  if (!skipDiskRefresh && sectionsToRefresh.length > 0) {
+    onStatus?.(
+      isEn
+        ? 'Multi-volume split: refreshing source files...'
+        : 'Разбиение на тома: перечитывание исходных файлов...',
+    );
+    await refreshAllFilesFromDisk(sectionsToRefresh, onStatus, locale, webDocProxyUrl);
+  }
 
-  for (const src of section.sources) {
-    if (src.excluded) continue;
+  // Obtain measured section KB sizes if we don't already have them from a recent build
+  let effectiveSectionSizes = measuredSectionSizes;
+  if (!effectiveSectionSizes || Object.keys(effectiveSectionSizes).length === 0) {
+    onStatus?.(
+      isEn
+        ? 'Multi-volume split: measuring section sizes...'
+        : 'Разбиение на тома: оценка объёма каждого раздела...',
+    );
+    const probe = await compilePackagePdf({
+      sections,
+      targetWidth,
+      jpegQuality,
+      pageNumberPos: 'none',
+      uncompressedMode,
+      skipDiskRefresh: true,
+      buildAudience,
+      insertPiiPlaceholders,
+      webDocProxyUrl,
+      projectTemplate: null,
+      projectTitle,
+      locale,
+      signal,
+    });
+    effectiveSectionSizes = probe.sectionSizes;
+  }
 
-    if (src.kind === 'inline_text') {
-      const block = [src.inlineHeading.trim(), src.inlineText.trim()].filter(Boolean).join('\n\n');
-      if (block) parts.push(block);
-      continue;
-    }
+  const plannedGroups = planVolumeSectionGroups({
+    sections,
+    sectionSizes: effectiveSectionSizes,
+    targetLimitKB: safeLimitKB,
+    buildAudience,
+    insertPiiPlaceholders,
+  });
 
-    if (src.kind === 'file' && src.file) {
-      try {
-        if (src.fileType === 'text') {
-          const rawText = await src.file.text();
-          if (isHtmlFileName(src.fileName, src.webResolvedKind)) {
-            const plain = htmlToPortalPlainText(rawText);
-            if (plain) parts.push(plain);
-          } else if (rawText.trim()) {
-            parts.push(rawText);
-          }
-        } else if (src.fileType === 'docx') {
-          const ab = await src.file.arrayBuffer();
-          const res = await mammoth.extractRawText({ arrayBuffer: ab });
-          if (res.value.trim()) parts.push(res.value);
-        } else if (src.fileType === 'pdf') {
-          const bytes = new Uint8Array(await src.file.arrayBuffer());
-          const pdfText = await extractPdfBytesPlainText(bytes);
-          if (pdfText.trim()) parts.push(pdfText);
+  if (plannedGroups.length === 0) {
+    throw new Error(
+      isEn
+        ? 'No renderable sections remain after audience filtering.'
+        : 'После фильтрации ПДн не осталось разделов для сборки томов.',
+    );
+  }
+
+  const rawChunks: RawVolumeChunk[] = [];
+  let totalRedactedPii = 0;
+
+  for (let gIdx = 0; gIdx < plannedGroups.length; gIdx++) {
+    throwIfAborted(signal);
+    const group = plannedGroups[gIdx];
+    onStatus?.(
+      isEn
+        ? `Compiling volume group ${gIdx + 1} of ${plannedGroups.length}...`
+        : `Компиляция группы тома ${gIdx + 1} из ${plannedGroups.length}...`,
+    );
+
+    const compiledGroup = await compilePackagePdf({
+      sections: group.sections,
+      targetWidth,
+      jpegQuality,
+      // Defer page-number + volume badge stamping until final total volume count is known
+      pageNumberPos: 'none',
+      uncompressedMode,
+      skipDiskRefresh: true,
+      buildAudience,
+      insertPiiPlaceholders,
+      webDocProxyUrl,
+      projectTemplate: null,
+      projectTitle,
+      locale,
+      signal,
+    });
+    totalRedactedPii += compiledGroup.redactedPiiSectionsCount ?? 0;
+
+    const groupTitles = group.sections
+      .filter((s) => !isChapterDivider(s) || group.sections.length === 1)
+      .map((s) => s.title);
+
+    if (
+      !uncompressedMode &&
+      compiledGroup.pdfBytes.byteLength > maxBytes &&
+      compiledGroup.totalPages > 1
+    ) {
+      onStatus?.(
+        isEn
+          ? `Volume group ${gIdx + 1} (${compiledGroup.totalKB} KB) exceeds ${safeLimitKB} KB — splitting by page ranges...`
+          : `Группа ${gIdx + 1} (${compiledGroup.totalKB} КБ) превышает ${safeLimitKB} КБ — постраничное деление...`,
+      );
+      const subChunks = await splitPdfBytesByLimit(
+        compiledGroup.pdfBytes,
+        splitTargetBytes,
+        signal,
+      );
+      subChunks.forEach((sc, partIdx) => {
+        const rangeSuffix =
+          subChunks.length > 1
+            ? isEn
+              ? ` (pp. ${sc.startPage}–${sc.endPage}, part ${partIdx + 1}/${subChunks.length})`
+              : ` (стр. ${sc.startPage}–${sc.endPage}, ч. ${partIdx + 1}/${subChunks.length})`
+            : '';
+        rawChunks.push({
+          pdfBytes: sc.pdfBytes,
+          totalPages: sc.totalPages,
+          sectionTitles: groupTitles.map((t, i) => (i === 0 ? `${t}${rangeSuffix}` : t)),
+        });
+      });
+    } else if (
+      !uncompressedMode &&
+      compiledGroup.pdfBytes.byteLength > splitTargetBytes &&
+      compiledGroup.totalPages === 1
+    ) {
+      // Single-page raster/photo still exceeds portal limit: try up to 2 proportional downscale passes
+      // so the individual volume also lands <= targetLimitKB whenever physically possible.
+      let bestBytes = compiledGroup.pdfBytes;
+      let curW = targetWidth;
+      let curQ = jpegQuality;
+      for (let attempt = 0; attempt < 2 && bestBytes.byteLength > splitTargetBytes; attempt++) {
+        throwIfAborted(signal);
+        const ratio = Math.sqrt((splitTargetBytes * 0.9) / Math.max(1, bestBytes.byteLength));
+        const nextW = Math.max(480, Math.round((curW * Math.min(0.88, Math.max(0.45, ratio))) / 25) * 25);
+        const nextQ = Math.max(0.24, Math.round(curQ * Math.min(0.88, Math.max(0.55, ratio)) * 100) / 100);
+        if (nextW === curW && nextQ === curQ) break;
+        curW = nextW;
+        curQ = nextQ;
+        onStatus?.(
+          isEn
+            ? `Volume group ${gIdx + 1} (1 page) exceeds ${safeLimitKB} KB — tightening raster (${curW}px, q=${curQ})...`
+            : `Том ${gIdx + 1} (1 стр.) превышает ${safeLimitKB} КБ — дожимаем растр (${curW}px, q=${curQ})...`,
+        );
+        const retry = await compilePackagePdf({
+          sections: group.sections,
+          targetWidth: curW,
+          jpegQuality: curQ,
+          pageNumberPos: 'none',
+          uncompressedMode: false,
+          skipDiskRefresh: true,
+          buildAudience,
+          insertPiiPlaceholders,
+          webDocProxyUrl,
+          projectTemplate: null,
+          projectTitle,
+          locale,
+          signal,
+        });
+        if (retry.pdfBytes.byteLength < bestBytes.byteLength) {
+          bestBytes = retry.pdfBytes;
         }
-      } catch {
-        // Ignore unreadable binary/corrupt source gracefully
       }
-      continue;
-    }
-
-    if (src.kind === 'web_doc') {
-      try {
-        if (src.cache.rawHtml && src.cache.rawHtml.trim()) {
-          const plain = htmlToPortalPlainText(src.cache.rawHtml);
-          if (plain) parts.push(plain);
-        } else if (src.cache.extractedText && src.cache.extractedText.trim()) {
-          parts.push(src.cache.extractedText);
-        } else if (src.cache.rawBuffer && src.cache.rawBuffer.byteLength > 0) {
-          if (src.webResolvedKind === 'pdf') {
-            const pdfText = await extractPdfBytesPlainText(new Uint8Array(src.cache.rawBuffer));
-            if (pdfText.trim()) parts.push(pdfText);
-          } else if (src.webResolvedKind === 'docx') {
-            const res = await mammoth.extractRawText({ arrayBuffer: src.cache.rawBuffer.slice(0) });
-            if (res.value.trim()) parts.push(res.value);
-          } else if (src.webResolvedKind === 'html') {
-            const decoded = new TextDecoder('utf-8').decode(src.cache.rawBuffer);
-            const plain = htmlToPortalPlainText(decoded);
-            if (plain) parts.push(plain);
-          } else {
-            const decoded = new TextDecoder('utf-8').decode(src.cache.rawBuffer);
-            if (decoded.trim()) parts.push(decoded);
-          }
-        }
-      } catch {
-        // Ignore cached web_doc extraction error gracefully
-      }
+      rawChunks.push({
+        pdfBytes: bestBytes,
+        totalPages: compiledGroup.totalPages,
+        sectionTitles: groupTitles,
+      });
+    } else {
+      rawChunks.push({
+        pdfBytes: compiledGroup.pdfBytes,
+        totalPages: compiledGroup.totalPages,
+        sectionTitles: groupTitles,
+      });
     }
   }
 
-  return normalizePortalPlainText(parts.join('\n\n'));
+  // Final pass: stamp exact "Том X/N · [ p / total ]" footers, embed project template in Volume 1,
+  // apply clean metadata titles, and compute exact SHA-256 digests.
+  const totalVolumes = rawChunks.length;
+  const finalVolumes: VolumeBuildItem[] = [];
+
+  for (let idx = 0; idx < totalVolumes; idx++) {
+    throwIfAborted(signal);
+    const volNum = idx + 1;
+    const chunk = rawChunks[idx];
+    onStatus?.(
+      isEn
+        ? `Finalizing Volume ${volNum} of ${totalVolumes} (numbering & SHA-256)...`
+        : `Финализация Тома ${volNum} из ${totalVolumes} (нумерация и SHA-256)...`,
+    );
+
+    const volDoc = await PDFDocument.load(chunk.pdfBytes, { ignoreEncryption: true });
+    const badge = formatVolumeFooterBadge(volNum, totalVolumes, locale);
+    await applyPageNumbering(volDoc, pageNumberPos, badge);
+
+    const volDocTitle = `${projectTitle || (isEn ? 'Appeal Project' : 'Проект обращения')} (${badge})`;
+    applyPdfDocumentMetadata(volDoc, {
+      title:
+        buildAudience === 'public_no_pii'
+          ? `${volDocTitle} · ${isEn ? 'Public · No PII' : 'Публичная · без ПДн'}`
+          : volDocTitle,
+      locale,
+    });
+
+    if (idx === 0 && projectTemplate) {
+      const safeTemplate =
+        buildAudience === 'public_no_pii'
+          ? sanitizeProjectTemplateForPublicPdf(projectTemplate, locale)
+          : projectTemplate;
+      embedProjectTemplateInPdf(volDoc, safeTemplate);
+    }
+
+    const finalBytes = await volDoc.save({ useObjectStreams: true });
+    const finalKB = Math.max(1, Math.round(finalBytes.byteLength / 1024));
+    const sha256Hex = await computeSha256Hex(finalBytes);
+    const fileName = buildVolumeFileName({
+      projectTitle,
+      volumeIndex: volNum,
+      totalVolumes,
+      locale,
+      buildAudience,
+      isUncompressed: Boolean(uncompressedMode),
+    });
+
+    finalVolumes.push({
+      volumeIndex: volNum,
+      totalVolumes,
+      fileName,
+      pdfBytes: finalBytes,
+      sha256Hex,
+      totalPages: volDoc.getPageCount(),
+      totalKB: finalKB,
+      sectionTitles: chunk.sectionTitles,
+      exceedsLimit: !uncompressedMode && finalKB > safeLimitKB,
+    });
+  }
+
+  const totalPages = finalVolumes.reduce((acc, v) => acc + v.totalPages, 0);
+  const totalKB = finalVolumes.reduce((acc, v) => acc + v.totalKB, 0);
+  const combinedSummaryText = buildMultiVolumeSummaryText({
+    volumes: finalVolumes,
+    sections,
+    targetLimitKB: safeLimitKB,
+    locale,
+    buildAudience,
+    redactedPiiSectionsCount: totalRedactedPii,
+  });
+
+  return {
+    volumes: finalVolumes,
+    targetLimitKB: safeLimitKB,
+    totalPages,
+    totalKB,
+    buildAudience,
+    redactedPiiSectionsCount: totalRedactedPii,
+    isUncompressed: Boolean(uncompressedMode),
+    combinedSummaryText,
+  };
 }

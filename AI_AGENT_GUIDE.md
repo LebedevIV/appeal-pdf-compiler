@@ -133,6 +133,8 @@ const result = await api.compile({ mode: 'compressed', autoFit: true });
 // -> { ok: true, totalKB: 412, totalPages: 18, vectorKB: 95, rasterKB: 317, sha256Hex: '...', summaryText: '...' }
 const dual = await api.compileDualBundle();
 // -> { ok: true, official: { fileName, totalKB, totalPages, sha256Hex }, publicNoPii: { fileName, totalKB, totalPages, sha256Hex, redactedPiiSectionsCount } }
+const volumes = await api.compileMultiVolume(1945);
+// -> { ok: true, targetLimitKB: 1945, totalPages, totalKB, combinedSummaryText, volumes: [{ volumeIndex, totalVolumes, fileName, totalKB, totalPages, sha256Hex, sectionTitles, exceedsLimit }] }
 
 // 9. Trigger PDF download or switch studio tabs ('compiler' | 'templates' | 'methodology' | 'publish' | 'help')
 api.downloadPdf();

@@ -7,6 +7,7 @@ import React from 'react';
 import { Globe, Moon, Sun } from 'lucide-react';
 import { useLocale } from '../i18n/LocaleContext';
 import { useTheme } from '../theme/ThemeContext';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type AppView = 'compiler' | 'templates' | 'methodology' | 'publish' | 'help';
 
@@ -66,6 +67,7 @@ export const TopNav: React.FC<TopNavProps> = ({ activeView, onSelectView }) => {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <PWAInstallButton />
           {/* Language Switcher (RU / EN) */}
           <div
             role="group"

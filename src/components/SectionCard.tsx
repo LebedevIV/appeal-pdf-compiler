@@ -36,8 +36,9 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { SectionDossierPanel } from './section/SectionDossierPanel';
+import { SectionMirrorsPanel } from './section/SectionMirrorsPanel';
 import type {
-  BannerMode,
   BuildAudience,
   PageOrientationSetting,
   PageRotationDegrees,
@@ -1092,123 +1093,15 @@ export const SectionCard: React.FC<SectionCardProps> = ({
         <>
       {/* Page-1 Dossier / Legal Header Frame Panel */}
       {uiFeatures.showAdvancedSectionControls && showDossierPanel && (
-        <div
-          data-testid={`section-dossier-panel-${index}`}
-          className="border-b border-slate-200 bg-sky-50/45 px-4 py-3 text-xs"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-semibold text-[#0f2942]">
-              <ScrollText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {t(
-                  'Рамка-титул 1-й страницы (Досье к обращению по ч. 2 ст. 7 ФЗ № 59-ФЗ)',
-                  'Page-1 Dossier Header Frame (printed above opening heading)',
-                )}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <label className="sr-only" htmlFor={`dossier-mode-${section.id}`}>
-                {t('Размещение рамки-титула', 'Dossier header placement')}
-              </label>
-              <select
-                id={`dossier-mode-${section.id}`}
-                data-testid={`dossier-mode-select-${index}`}
-                value={section.headerMode}
-                onChange={(e) =>
-                  onUpdateSection(section.id, {
-                    headerMode: e.target.value as BannerMode,
-                  })
-                }
-                className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 focus:border-[#0f2942] focus:outline-none"
-              >
-                <option value="top_banner">
-                  {t('Сверху 1-й стр. (со сдвигом вниз)', 'Top of page 1 (shifts down)')}
-                </option>
-                <option value="bottom_banner">
-                  {t('Снизу 1-й стр. (со сдвигом вверх)', 'Bottom of page 1 (shifts up)')}
-                </option>
-                <option value="cover_page">
-                  {t('Отдельный титульный лист', 'Dedicated cover sheet')}
-                </option>
-                <option value="none">
-                  {t('Не печатать в PDF', 'Do not print in PDF')}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              data-testid={`autofill-dossier-btn-${index}`}
-              onClick={handleAutoFillDossierNote}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#0f2942] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#193d60]"
-            >
-              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-              {t('Заполнить по структуре пакета', 'Auto-fill from package')}
-            </button>
-
-            {hasBannerNote && (
-              <>
-                <button
-                  type="button"
-                  data-testid={`copy-dossier-btn-${index}`}
-                  onClick={() => void handleCopyDossierNote()}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  {copiedDossier ? (
-                    <Check className="h-3 w-3 text-emerald-700" aria-hidden="true" />
-                  ) : (
-                    <Copy className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  {copiedDossier
-                    ? t('Скопировано', 'Copied')
-                    : t('Копировать', 'Copy')}
-                </button>
-                <button
-                  type="button"
-                  data-testid={`clear-dossier-btn-${index}`}
-                  onClick={() => onUpdateSection(section.id, { bannerNote: '' })}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                >
-                  {t('Очистить', 'Clear')}
-                </button>
-              </>
-            )}
-          </div>
-
-          <label htmlFor={`dossier-note-${section.id}`} className="sr-only">
-            {t('Текст рамки-титула досье на 1-й странице', 'Page-1 dossier header frame text')}
-          </label>
-          <textarea
-            id={`dossier-note-${section.id}`}
-            data-testid={`dossier-note-textarea-${index}`}
-            rows={4}
-            value={section.bannerNote || ''}
-            onChange={(e) => {
-              const val = e.target.value;
-              onUpdateSection(section.id, {
-                bannerNote: val,
-                ...(val.trim() && section.headerMode === 'none'
-                  ? { headerMode: 'top_banner' as BannerMode }
-                  : {}),
-              });
-            }}
-            placeholder={t(
-              '1-я строка (печатается жирным): ДОКУМЕНТАЛЬНО-АНАЛИТИЧЕСКОЕ ДОСЬЕ К ОБРАЩЕНИЮ (в порядке ч. 2 ст. 7 ФЗ № 59-ФЗ):\nСо 2-й строки: 1) Полная форматированная редакция обращения...; 2) Подписные листы...; 3) Приложения...',
-              'Line 1 (printed bold): DOCUMENTARY & ANALYTICAL DOSSIER SUPPORTING THE PETITION:\nLine 2+: 1) Full formatted edition of the petition...; 2) Signature sheets...; 3) Appendices...',
-            )}
-            className="mt-2 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800 focus:border-[#0f2942] focus:outline-none"
-          />
-          <p className="mt-1.5 text-[11px] text-slate-500">
-            {t(
-              'Первая строка выводится жирным, остальные — обычным шрифтом в компактной векторной рамке вверху 1-й страницы (шапка «Кому:» сдвигается вниз и не перекрывается). Формулировка автозаполнения подстраивается под выбранную электронную приёмную.',
-              'Line 1 prints bold navy and subsequent lines regular slate inside a compact vector frame at the top of page 1 (shifting opening content down cleanly). Auto-fill adapts wording to the selected portal preset.',
-            )}
-          </p>
-        </div>
+        <SectionDossierPanel
+          section={section}
+          index={index}
+          hasBannerNote={hasBannerNote}
+          copiedDossier={copiedDossier}
+          onUpdateSection={onUpdateSection}
+          onAutoFillDossierNote={handleAutoFillDossierNote}
+          onCopyDossierNote={() => void handleCopyDossierNote()}
+        />
       )}
 
       {/* Sources List (Hairline dividers, no nested cards) */}
@@ -2341,120 +2234,14 @@ export const SectionCard: React.FC<SectionCardProps> = ({
 
       {/* Cloud Mirrors Panel */}
       {uiFeatures.showAdvancedSectionControls && section.showCloudPanel && (
-        <div className="border-t border-slate-200 bg-slate-50/80 px-4 py-3.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="font-semibold text-slate-800">
-              {t(
-                'Векторная шапка 1-й страницы и кликабельные облачные зеркала',
-                'Page-1 vector header banner & clickable cloud mirrors',
-              )}
-            </span>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={section.printTitleInBanner}
-                  onChange={(e) =>
-                    onUpdateSection(section.id, { printTitleInBanner: e.target.checked })
-                  }
-                />
-                <span>{t('Печатать название раздела', 'Print section title')}</span>
-              </label>
-
-              <label className="sr-only" htmlFor={`header-mode-${section.id}`}>
-                {t('Размещение плашки зеркал', 'Banner placement')}
-              </label>
-              <select
-                id={`header-mode-${section.id}`}
-                value={section.headerMode}
-                onChange={(e) =>
-                  onUpdateSection(section.id, {
-                    headerMode: e.target.value as BannerMode,
-                  })
-                }
-                className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-              >
-                <option value="top_banner">
-                  {t(
-                    'Плашка вверху 1-й стр. (со сдвигом вниз)',
-                    'Top banner on page 1 (shifts content down)',
-                  )}
-                </option>
-                <option value="bottom_banner">
-                  {t(
-                    'Плашка внизу 1-й стр. (со сдвигом вверх)',
-                    'Bottom banner on page 1 (shifts content up)',
-                  )}
-                </option>
-                <option value="cover_page">
-                  {t(
-                    'Отдельный титульный лист перед разделом',
-                    'Dedicated cover page before section',
-                  )}
-                </option>
-                <option value="none">
-                  {t(
-                    'Только в текстовой описи (не печатать в PDF)',
-                    'Summary text only (do not print in PDF)',
-                  )}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          <input
-            type="text"
-            value={section.cloudIntro}
-            onChange={(e) => onUpdateSection(section.id, { cloudIntro: e.target.value })}
-            placeholder={t(
-              'Пояснительный текст перед ссылками...',
-              'Explanatory text above the mirror links...',
-            )}
-            aria-label={t('Пояснение перед ссылками на облако', 'Cloud mirror caption')}
-            className="mt-2.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-          />
-
-          <div className="mt-2 space-y-2">
-            {section.cloudLinks.map((lnk, lnkIdx) => (
-              <div key={lnkIdx} className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={lnk.label}
-                  onChange={(e) => handleCloudLinkChange(lnkIdx, 'label', e.target.value)}
-                  placeholder={t('Яндекс.Диск (основной)', 'Google Drive (primary)')}
-                  aria-label={t(`Название зеркала ${lnkIdx + 1}`, `Mirror ${lnkIdx + 1} label`)}
-                  className="w-56 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-                />
-                <input
-                  type="text"
-                  value={lnk.url}
-                  onChange={(e) => handleCloudLinkChange(lnkIdx, 'url', e.target.value)}
-                  data-testid={`cloud-link-url-${index}-${lnkIdx}`}
-                  placeholder={getCloudMirrorUrlPlaceholder(lnk.label, locale)}
-                  aria-label={t(`URL зеркала ${lnkIdx + 1}`, `Mirror ${lnkIdx + 1} URL`)}
-                  className="min-w-[220px] flex-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleRemoveCloudLink(lnkIdx)}
-                  aria-label={t(`Удалить зеркало ${lnkIdx + 1}`, `Remove mirror ${lnkIdx + 1}`)}
-                  className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleAddCloudLink}
-            className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold text-sky-800 hover:text-sky-950"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('Добавить облачное зеркало', 'Add cloud mirror')}
-          </button>
-        </div>
+        <SectionMirrorsPanel
+          section={section}
+          index={index}
+          onUpdateSection={onUpdateSection}
+          onCloudLinkChange={handleCloudLinkChange}
+          onRemoveCloudLink={handleRemoveCloudLink}
+          onAddCloudLink={handleAddCloudLink}
+        />
       )}
         </>
       )}

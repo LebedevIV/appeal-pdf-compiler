@@ -24,19 +24,20 @@ This document describes the technical architecture, data flows, key modules, and
 |                                                                              |
 |  +-----------------------+    +-------------------------------------------+  |
 |  |   LocaleContext       |--->|  React Workstation (App.tsx)              |  |
-|  |   (?lang / storage /  |    |  - TopNav (RU/EN switcher + views)        |  |
+|  |   (?lang / storage /  |    |  - TopNav (RU/EN, Theme, PWAInstallButton)|  |
 |  |    navigator -> EN)   |    |  - CompilerWorkspace (3-pane split)       |  |
 |  +-----------------------+    |    * SectionNavDrawer (resizable + DnD)   |  |
-|                               |    * Pinned Dropzone + SectionCard list   |  |
+|                               |    * Pinned Dropzone + SectionCard        |  |
+|                               |      (SectionDossierPanel, MirrorsPanel)  |  |
 |                               |    * CompileControlRail (Pre-Flight,      |  |
 |                               |      Smart KB/MB Limit, Size Budget, PII) |  |
 |                               |    * PagePreviewLightbox (Full-screen zoom)| |
 |                               |    * ClipboardPasteModal (Rich HTML paste)  |  |
 |                               |    * PortalWebFormHelper (Char cap + SHA)   |  |
-|                               |  - TemplatesStudio (live HTML preview)    |  |
-|                               |  - MethodologyReader (RU / EN Markdown)   |  |
-|                               |  - PrivacyReleaseChecklist                |  |
-|                               |  - HelpGuideView                          |  |
+|                               |    * OfflineIndicator (PWA offline badge)   |  |
+|                               |  - Lazy Views (React.lazy + Suspense):    |  |
+|                               |    TemplatesStudio, MethodologyReader,    |  |
+|                               |    PrivacyReleaseChecklist, HelpGuideView |  |
 |                               +---------------------+---------------------+  |
 |                                                     |                        |
 |  +--------------------------------------------------+---------------------+  |
@@ -44,6 +45,8 @@ This document describes the technical architecture, data flows, key modules, and
 |  |  - compilerLogic.ts      (grouping, ordinal sort, JSON v1-v6, SHA-256) |  |
 |  |  - clipboardHtml.ts      (Google Docs/Word HTML sanitizer & wrapper)   |  |
 |  |  - portalWebForm.ts      (HTML->plain text, char-cap, dual filenames)  |  |
+|  |  - pdfVolumeSplitter.ts  (multi-volume planner & combined SHA-256)     |  |
+|  |  - pwaUtils.ts           (PWA runtime, standalone HTML & iOS guards)   |  |
 |  |  - uiMode.ts             (Simple vs Advanced UI mode feature flags)    |  |
 |  |  - historyStack.ts       (zero-copy 40-step structural undo/redo)      |  |
 |  |  - sectionFilter.ts      (instant multi-token search + status filters) |  |
@@ -63,9 +66,11 @@ This document describes the technical architecture, data flows, key modules, and
 |                                                     |                        |
 |  +--------------------------------------------------+---------------------+  |
 |  | Browser Engine & Persistence Layer                                     |  |
-|  |  - pdfEngine.ts          (pdf-lib + fontkit + pdfjs-dist + mammoth)    |  |
+|  |  - pdfEngine.ts + src/lib/pdf/ (pdfFonts, pdfBanners, pdfRasterUtils,  |  |
+|  |    pdfPlainText — pdf-lib + fontkit + pdfjs-dist + mammoth)            |  |
 |  |  - pdfSmartImageRecompress.ts (vector-preserving photo recompression)  |  |
 |  |  - handleVault.ts        (IndexedDB FileSystemHandle vault + autosave) |  |
+|  |  - VitePWA Workbox SW    (offline precache; disabled in offline HTML)  |  |
 |  +------------------------------------------------------------------------+  |
 +------------------------------------+-----------------------------------------+
                                      | Optional HTTP (online mode only)

@@ -32,6 +32,7 @@ const IGNORED_DIRS = new Set([
   '.git',
   'node_modules',
   'dist',
+  'dev-dist',
   '.playwright-cli',
   '.aistudio',
   'public',

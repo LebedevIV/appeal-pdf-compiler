@@ -9,6 +9,30 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [6.0.0] - 2026-12-08
+
+### Added
+- **Optional Offline-Capable PWA Support (`vite-plugin-pwa`, `src/lib/pwaUtils.ts`, `src/hooks/usePWAInstall.ts`, `src/components/PWAInstallButton.tsx`, `src/components/OfflineIndicator.tsx`)**:
+  - Added full Web App Manifest (`Appeal PDF Compiler` / `AppealPDF`, `display: standalone`), high-DPI SVG + PNG icons (`icon.svg`, `apple-touch-icon.png` 180×180, `pwa-192x192.png`, `pwa-512x512.png`, and padded safe-zone `pwa-maskable-512x512.png`), and Workbox precaching for all app chunks, `DejaVuSans.ttf` / `DejaVuSans-Bold.ttf` fonts, and `pdf.worker.min.mjs` while excluding `/api/*` routes from navigation fallback.
+  - Mounted a bilingual in-app **Install App / Установить** button in `TopNav` (supports Chromium native `beforeinstallprompt`, guided iOS Safari "Share → Add to Home Screen" modal, and auto-suppresses when already installed or inside standalone offline `Appeal_Compiler_Local.html`), plus a non-intrusive offline status badge confirming cached local PDF compilation.
+
+### Changed
+- **Modular Architecture (`src/lib/pdf/*`, `src/components/section/*`)**:
+  - Decomposed `src/lib/pdfEngine.ts` into focused sub-modules (`pdfFonts.ts`, `pdfBanners.ts`, `pdfRasterUtils.ts`, `pdfPlainText.ts`) while preserving 100% backwards-compatible exports.
+  - Extracted `SectionDossierPanel.tsx` and `SectionMirrorsPanel.tsx` from `SectionCard.tsx` for cleaner UI maintenance.
+- **Online Code-Splitting with 100% Standalone Offline HTML Parity**:
+  - Lazy-loaded secondary views (`TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`) via `React.lazy` + bilingual `<Suspense>` and configured Vite 8 Rolldown vendor chunk splitting (`vendor-react`, `vendor-pdf-lib`, `vendor-pdfjs`, `vendor-mammoth`, `vendor-icons`) for faster initial loads and long-term browser caching.
+  - Explicitly disabled chunk splitting (`codeSplitting: false`) inside `src/server/standaloneHtmlBuilder.ts` so `Appeal_Compiler_Local.html` remains a 100% self-contained single-file offline HTML bundle with zero external chunk or service-worker dependencies.
+
+## [5.10.0] - 2026-12-08
+
+### Added
+- **Auto Multi-Volume PDF Dossier Splitter (`src/lib/pdfVolumeSplitter.ts`, `compileMultiVolumePackage`)**:
+  - Automatically splits oversized or high-resolution dossiers into sequential PDF volumes (`Том 1 из N`, `Том 2 из N` / `Vol. 1 of N`, `Vol. 2 of N`) strictly fitting under the chosen portal limit (`≤ targetLimitKB`).
+  - Uses a two-stage strategy: first groups consecutive sections semantically (keeping chapter dividers glued to their following document section and respecting `excluded` / `public_no_pii` audience filters), then falls back to exact `pdf-lib` binary-search page-range splitting whenever an individual section alone exceeds the byte cap.
+  - Stamps every volume with Cyrillic-safe localized footers (`[ Том 1/3 · 1 / 5 ]` / `[ Vol. 1/3 · 1 / 5 ]`), embeds the invisible `APC1:` project template into Volume 1 (when enabled), computes per-volume `SHA-256` digests, and loads a ready-to-paste **Combined Multi-Volume SHA-256 Inventory** into Section 3 and the Portal Web-Form Helper.
+  - Added **Split ≤ {limitKB} KB** (`data-testid="split-volumes-btn"`, highlighted automatically when a single-file build exceeds the portal cap), a **Volumes Ready** download panel (`Download All` + per-volume buttons), and `window.__APPEAL_COMPILER_API__.compileMultiVolume(targetLimitKB?)`.
+
 ## [5.9.0] - 2026-12-08
 
 ### Added

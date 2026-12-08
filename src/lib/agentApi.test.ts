@@ -23,6 +23,7 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.portalPresets.length >= 3);
   assert.ok(manifestEn.methods.includes('compile({ mode?, autoFit? })'));
   assert.ok(manifestEn.methods.includes('compileDualBundle()'));
+  assert.ok(manifestEn.methods.includes('compileMultiVolume(targetLimitKB?)'));
   assert.ok(manifestEn.methods.includes('setSectionExcluded(sectionId, excluded)'));
   assert.ok(manifestEn.methods.includes('setSectionContainsPii(sectionId, containsPii)'));
   assert.ok(manifestEn.methods.includes('setUiMode(mode)'));

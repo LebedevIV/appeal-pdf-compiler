@@ -199,6 +199,29 @@ export interface DualBundleResult {
   isUncompressed: boolean;
 }
 
+export interface VolumeBuildItem {
+  volumeIndex: number;
+  totalVolumes: number;
+  fileName: string;
+  pdfBytes: Uint8Array;
+  sha256Hex: string;
+  totalPages: number;
+  totalKB: number;
+  sectionTitles: string[];
+  exceedsLimit: boolean;
+}
+
+export interface MultiVolumeResult {
+  volumes: VolumeBuildItem[];
+  targetLimitKB: number;
+  totalPages: number;
+  totalKB: number;
+  buildAudience: BuildAudience;
+  redactedPiiSectionsCount: number;
+  isUncompressed: boolean;
+  combinedSummaryText: string;
+}
+
 export interface PrivacyRisk {
   sectionId: number;
   sectionTitle: string;

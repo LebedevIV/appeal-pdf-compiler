@@ -476,6 +476,17 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 result in 1 click.
               </li>
               <li>
+                <strong className="text-slate-900">
+                  Auto Multi-Volume Split (Vol. 1 of N ≤ Portal Limit)
+                </strong>{' '}
+                — for massive evidence packages or when you prefer crisp high-DPI pages instead of
+                heavy compression, click <strong>Split ≤ limit</strong> to divide the dossier into
+                sequential PDF volumes (<code className="font-mono">Vol_1_of_N.pdf</code>,{' '}
+                <code className="font-mono">Vol_2_of_N.pdf</code>) respecting section boundaries
+                (with automatic page-range splitting for oversized exhibits) and generating one
+                combined SHA-256 inventory across all volumes.
+              </li>
+              <li>
                 <strong className="text-slate-900">Per-Section &amp; Per-Item Exclude Switches</strong>{' '}
                 — temporarily exclude any section, chapter, or individual file (shaded gray in cards
                 and sidebar) without deleting sources when tailoring packages for different agencies
@@ -532,6 +543,17 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 обращения (DOCX, HTML, PDF, Google Doc или текста), приклеивается SHA-256 опись,
                 отображается живой счётчик символов против лимита выбранной приёмной и кнопка
                 копирования в 1 клик.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  Авторазбиение на тома (Том 1 из N ≤ лимита приёмной)
+                </strong>{' '}
+                — если сверхбольшое досье не помещается в один файл (или вы хотите сохранить
+                высокую чёткость сканов без сильного сжатия), нажмите{' '}
+                <strong>«На тома ≤ лимит»</strong>: компилятор разобьёт пакет по границам разделов
+                (а при необходимости и постранично) на тома{' '}
+                <code className="font-mono">Том_1_из_N.pdf</code>, пронумерует листы каждого тома и
+                сформирует общую сводную SHA-256 опись всех томов.
               </li>
               <li>
                 <strong className="text-slate-900">Выключатели разделов и элементов</strong> —
@@ -648,8 +670,8 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   </td>
                   <td className="px-3 py-2">
                     {t(
-                      'Аудитория (Для ведомства / Без ПДн), Собрать оба PDF, Выбор приёмной и умный лимит КБ/МБ, Автоподгон, Предполётная проверка, Помощник веб-анкеты (счётчик зн.), Лупа превью, SHA-256 опись',
-                      'Build Audience (Official / Public No PII), Build Both PDFs, Portal preset & smart KB/MB limit, Auto-fit, Pre-Flight Check, Portal Web-Form Helper (char counter), Page Zoom Lightbox, SHA-256 inventory',
+                      'Аудитория (Для ведомства / Без ПДн), Ведомству + Без ПДн, Разбиение на тома ≤ лимита, Выбор приёмной и умный лимит КБ/МБ, Автоподгон, Предполётная проверка, Помощник веб-анкеты (счётчик зн.), Лупа превью, SHA-256 опись',
+                      'Build Audience (Official / Public No PII), Official + No PII, Split into Volumes ≤ limit, Portal preset & smart KB/MB limit, Auto-fit, Pre-Flight Check, Portal Web-Form Helper (char counter), Page Zoom Lightbox, SHA-256 inventory',
                     )}
                   </td>
                   <td className="px-3 py-2">

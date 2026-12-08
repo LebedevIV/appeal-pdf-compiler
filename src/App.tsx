@@ -3,12 +3,13 @@
  * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { OptimizationActionKind } from './lib/sizeBudget';
 import type {
   CompilationResult,
   CompilerSettings,
   DualBundleResult,
+  MultiVolumeResult,
   ProcessingMode,
   ReorderAction,
   SectionItem,
@@ -69,6 +70,7 @@ import {
   type CollectedJsonFile,
 } from './lib/handleVault';
 import {
+  compileMultiVolumePackage,
   compilePackagePdf,
   compileSingleSectionPdf,
   extractSectionPlainText,
@@ -99,11 +101,23 @@ import {
 import { TopNav, type AppView } from './components/TopNav';
 import { CompilerWorkspace } from './components/CompilerWorkspace';
 import { ClipboardPasteModal } from './components/ClipboardPasteModal';
-import { TemplatesStudio } from './components/TemplatesStudio';
-import { MethodologyReader } from './components/MethodologyReader';
-import { PrivacyReleaseChecklist } from './components/PrivacyReleaseChecklist';
-import { HelpGuideView } from './components/HelpGuideView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { buildClipboardDocument, type ParsedClipboardDocument } from './lib/clipboardHtml';
+
+const TemplatesStudio = lazy(() =>
+  import('./components/TemplatesStudio').then((m) => ({ default: m.TemplatesStudio })),
+);
+const MethodologyReader = lazy(() =>
+  import('./components/MethodologyReader').then((m) => ({ default: m.MethodologyReader })),
+);
+const PrivacyReleaseChecklist = lazy(() =>
+  import('./components/PrivacyReleaseChecklist').then((m) => ({
+    default: m.PrivacyReleaseChecklist,
+  })),
+);
+const HelpGuideView = lazy(() =>
+  import('./components/HelpGuideView').then((m) => ({ default: m.HelpGuideView })),
+);
 import { UI_MODE_STORAGE_KEY, normalizeUiMode, type UiMode } from './lib/uiMode';
 import { useLocale } from './i18n/LocaleContext';
 import {
@@ -205,6 +219,7 @@ export default function App() {
   }>({ open: false, targetSectionId: null });
   const [compilation, setCompilation] = useState<CompilationResult | null>(null);
   const [dualBundle, setDualBundle] = useState<DualBundleResult | null>(null);
+  const [multiVolume, setMultiVolume] = useState<MultiVolumeResult | null>(null);
   const [compiledPdfUrl, setCompiledPdfUrl] = useState<string | null>(null);
   const [isCompilationStale, setIsCompilationStale] = useState(false);
   const [summaryText, setSummaryText] = useState('');
@@ -389,6 +404,7 @@ export default function App() {
     stateRevisionRef.current += 1;
     setIsCompilationStale((prev) => (compilation !== null ? true : prev));
     setDualBundle(null);
+    setMultiVolume(null);
   };
 
   const flashSection = (secId: number) => {
@@ -790,6 +806,7 @@ export default function App() {
         probeAndStoreOrientations(sectionsWithHandles.flatMap((sec) => sec.sources));
         setCompilation(null);
         setDualBundle(null);
+        setMultiVolume(null);
         setIsCompilationStale(false);
         setSummaryText('');
         setHasRestorableHandles(false);
@@ -1490,6 +1507,7 @@ export default function App() {
     setSections(demo);
     setCompilation(null);
     setDualBundle(null);
+    setMultiVolume(null);
     setIsCompilationStale(false);
     setSummaryText('');
     setStatusTone('neutral');
@@ -1512,6 +1530,7 @@ export default function App() {
     setPendingFolderFiles([]);
     setCompilation(null);
     setDualBundle(null);
+    setMultiVolume(null);
     setIsCompilationStale(false);
     setSummaryText('');
     setStatusTone('neutral');
@@ -2716,6 +2735,7 @@ export default function App() {
     compileAbortControllerRef.current = controller;
     setIsCompiling(true);
     setDualBundle(null);
+    setMultiVolume(null);
     setStatusTone('neutral');
 
     try {
@@ -2982,6 +3002,145 @@ export default function App() {
         );
       }, 260);
     }
+  };
+
+  const handleCompileMultiVolume = async (overrideLimitKB?: number) => {
+    if (isCompilingRef.current) {
+      return { ok: false, error: 'Compilation already in progress.' };
+    }
+    if (!sectionsRef.current.some((s) => isSectionCompilable(s))) {
+      return {
+        ok: false,
+        error: t(
+          'Нет включённых разделов для разбиения на тома.',
+          'No enabled sections to split into volumes.',
+        ),
+      };
+    }
+
+    const startRev = stateRevisionRef.current;
+    const isMaster = (settings.compileMode ?? 'compressed') === 'uncompressed';
+    const effectiveLimitKB = Math.max(
+      150,
+      Math.floor(overrideLimitKB ?? settings.targetLimitKB ?? 1945),
+    );
+    const buildAudience = settings.buildAudience ?? 'official';
+    const insertPiiPlaceholders = settings.insertPiiPlaceholders ?? true;
+    const sectionsSnapshot = sectionsRef.current;
+
+    const controller = new AbortController();
+    compileAbortControllerRef.current = controller;
+    setIsCompiling(true);
+    setMultiVolume(null);
+    setStatusTone('neutral');
+
+    try {
+      const templatePayload = settings.embedTemplateInPdf
+        ? serializeProjectConfig(
+            settings,
+            sectionsSnapshot,
+            projectTitle,
+            projectFolderName,
+            isProjectTitleLocked,
+          )
+        : null;
+
+      const measuredSizes =
+        compilation &&
+        !isCompilationStale &&
+        (compilation.buildAudience ?? 'official') === buildAudience &&
+        Boolean(compilation.isUncompressed) === isMaster
+          ? compilation.sectionSizes
+          : undefined;
+
+      const res = await compileMultiVolumePackage({
+        sections: sectionsSnapshot,
+        targetLimitKB: effectiveLimitKB,
+        targetWidth: settings.resPx,
+        jpegQuality: settings.jpegQual,
+        pageNumberPos: settings.pageNumberPos,
+        uncompressedMode: isMaster,
+        buildAudience,
+        insertPiiPlaceholders,
+        webDocProxyUrl: settings.webDocProxyUrl,
+        projectTemplate: templatePayload,
+        projectTitle,
+        measuredSectionSizes: measuredSizes,
+        locale,
+        signal: controller.signal,
+        onStatus: (msg) => setStatusMessage(msg),
+      });
+
+      setMultiVolume(res);
+      setSummaryText(res.combinedSummaryText);
+      if (stateRevisionRef.current === startRev) {
+        setIsCompilationStale(false);
+      }
+
+      const anyOver = res.volumes.some((v) => v.exceedsLimit);
+      setStatusTone(anyOver ? 'warn' : 'ok');
+      setStatusMessage(
+        anyOver
+          ? t(
+              `Разбито на ${res.volumes.length} тома(ов) (${res.totalPages} стр., ${res.totalKB} КБ). Внимание: отдельные страницы превышают ${effectiveLimitKB} КБ — понизьте ширину/JPEG.`,
+              `Split into ${res.volumes.length} volume(s) (${res.totalPages} pp., ${res.totalKB} KB). Warning: an individual page still exceeds ${effectiveLimitKB} KB — lower width/JPEG.`,
+            )
+          : t(
+              `Готово ${res.volumes.length} тома(ов) ≤ ${effectiveLimitKB} КБ (всего ${res.totalPages} стр., ${res.totalKB} КБ). Сводная SHA-256 опись обновлена.`,
+              `Built ${res.volumes.length} volume(s) ≤ ${effectiveLimitKB} KB (${res.totalPages} pp., ${res.totalKB} KB total). Combined SHA-256 inventory updated.`,
+            ),
+      );
+
+      return {
+        ok: true,
+        targetLimitKB: res.targetLimitKB,
+        totalPages: res.totalPages,
+        totalKB: res.totalKB,
+        combinedSummaryText: res.combinedSummaryText,
+        volumes: res.volumes.map((v) => ({
+          volumeIndex: v.volumeIndex,
+          totalVolumes: v.totalVolumes,
+          fileName: v.fileName,
+          totalKB: v.totalKB,
+          totalPages: v.totalPages,
+          sha256Hex: v.sha256Hex,
+          sectionTitles: v.sectionTitles,
+          exceedsLimit: v.exceedsLimit,
+        })),
+      };
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        setStatusTone('neutral');
+        setStatusMessage(t('Разбиение на тома отменено.', 'Multi-volume split cancelled.'));
+        return { ok: false, aborted: true };
+      }
+      const msg = (err as Error)?.message || String(err);
+      setStatusTone('warn');
+      setStatusMessage(
+        t(`Ошибка разбиения на тома: ${msg}`, `Multi-volume split error: ${msg}`),
+      );
+      return { ok: false, error: msg };
+    } finally {
+      if (compileAbortControllerRef.current === controller) {
+        compileAbortControllerRef.current = null;
+      }
+      setIsCompiling(false);
+    }
+  };
+
+  const handleDownloadVolume = (volumeIndex: number | 'all') => {
+    if (!multiVolume) return;
+    if (volumeIndex === 'all') {
+      multiVolume.volumes.forEach((vol, idx) => {
+        window.setTimeout(() => {
+          triggerBlobDownload(new Uint8Array(vol.pdfBytes), vol.fileName, 'application/pdf');
+        }, idx * 260);
+      });
+      return;
+    }
+    const found = multiVolume.volumes.find((v) => v.volumeIndex === volumeIndex);
+    if (!found) return;
+    triggerBlobDownload(new Uint8Array(found.pdfBytes), found.fileName, 'application/pdf');
   };
 
   // Keyboard shortcuts: Ctrl+Enter compiles; Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo & redo workspace structure
@@ -3532,6 +3691,7 @@ export default function App() {
       };
     },
     compileDualBundle: async () => handleCompileDualBundle(),
+    compileMultiVolume: async (targetLimitKB) => handleCompileMultiVolume(targetLimitKB),
     downloadPdf: () => {
       if (!compilation) return false;
       handleDownloadPdf();
@@ -3570,6 +3730,7 @@ export default function App() {
       importProjectJson: (payload) => agentBridgeRef.current!.importProjectJson(payload),
       compile: (opts) => agentBridgeRef.current!.compile(opts),
       compileDualBundle: () => agentBridgeRef.current!.compileDualBundle(),
+      compileMultiVolume: (limitKB) => agentBridgeRef.current!.compileMultiVolume(limitKB),
       downloadPdf: () => agentBridgeRef.current!.downloadPdf(),
     };
     window.__APPEAL_COMPILER_API__ = proxy;
@@ -3749,6 +3910,7 @@ export default function App() {
             onPasteClipboard={(targetId) => void handleRequestClipboardPaste(targetId)}
             compilation={compilation}
             dualBundle={dualBundle}
+            multiVolume={multiVolume}
             compiledPdfUrl={compiledPdfUrl}
             isCompilationStale={isCompilationStale}
             summaryText={summaryText}
@@ -3840,27 +4002,39 @@ export default function App() {
             onSortAppendices={handleSortAppendices}
             onCompile={() => void handlePrimaryCompile()}
             onCompileDualBundle={() => void handleCompileDualBundle()}
+            onCompileMultiVolume={() => void handleCompileMultiVolume()}
             onCancelCompile={handleCancelCompile}
             onDownloadPdf={handleDownloadPdf}
             onDownloadDualBundle={handleDownloadDualBundle}
+            onDownloadVolume={handleDownloadVolume}
             extractSectionPlainText={extractSectionPlainText}
             onOpenPrivacyView={() => setActiveView('publish')}
           />
         )}
 
-        {activeView === 'templates' && <TemplatesStudio />}
+        {activeView !== 'compiler' && (
+          <Suspense
+            fallback={
+              <div className="mx-auto flex max-w-[1380px] items-center justify-center px-6 py-16 text-sm text-slate-500">
+                {t('Загрузка раздела…', 'Loading view…')}
+              </div>
+            }
+          >
+            {activeView === 'templates' && <TemplatesStudio />}
 
-        {activeView === 'methodology' && <MethodologyReader />}
+            {activeView === 'methodology' && <MethodologyReader />}
 
-        {activeView === 'publish' && (
-          <PrivacyReleaseChecklist
-            privacyRisks={privacyRisks}
-            compilation={compilation}
-          />
-        )}
+            {activeView === 'publish' && (
+              <PrivacyReleaseChecklist
+                privacyRisks={privacyRisks}
+                compilation={compilation}
+              />
+            )}
 
-        {activeView === 'help' && (
-          <HelpGuideView onOpenCompiler={() => setActiveView('compiler')} />
+            {activeView === 'help' && (
+              <HelpGuideView onOpenCompiler={() => setActiveView('compiler')} />
+            )}
+          </Suspense>
         )}
       </main>
 
@@ -3891,6 +4065,7 @@ export default function App() {
           handleInsertClipboardDocument(doc, clipboardModalState.targetSectionId)
         }
       />
+      <OfflineIndicator />
     </div>
   );
 }

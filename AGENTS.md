@@ -50,12 +50,15 @@ npm run check
 
 | Path | Responsibility |
 | :--- | :--- |
-| `src/App.tsx` | Top-level application state, folder/JSON/PDF project lifecycle, compilation orchestration, keyboard shortcuts (`Ctrl+Enter`). |
-| `src/components/` | React UI components (`TopNav`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `ClipboardPasteModal`, `PortalWebFormHelper`, `SectionNavDrawer`, `SectionCard`, `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
+| `src/App.tsx` | Top-level application state, folder/JSON/PDF project lifecycle, compilation orchestration, lazy-loaded secondary views (`React.lazy`), keyboard shortcuts (`Ctrl+Enter`). |
+| `src/components/` | React UI components (`TopNav`, `PWAInstallButton`, `OfflineIndicator`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `ClipboardPasteModal`, `PortalWebFormHelper`, `SectionNavDrawer`, `SectionCard`, `section/SectionDossierPanel`, `section/SectionMirrorsPanel`, lazy `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
+| `src/hooks/` | Browser lifecycle hooks (`usePWAInstall.ts`, `useOnlineStatus.ts`). |
 | `src/i18n/` | Locale detection (`?lang=en\|ru` → `localStorage` → `navigator.languages` → `'en'`), `LocaleProvider`, `useLocale()`. |
 | `src/lib/compilerLogic.ts` | Pure, DOM-free domain logic: appendix ordinal sorting (RU/EN), folder auto-grouping, signature sheet detection, JSON project serialization & backwards-compatible legacy migration (v1–v6), privacy scanner, auto-tune math, SHA-256 inventory builder. |
 | `src/lib/clipboardHtml.ts` | Pure HTML clipboard sanitizer and Google Docs / Word wrapper normalizer producing vector-ready `.html` documents. |
 | `src/lib/portalWebForm.ts` | Pure HTML-to-plain-text converter, portal web-form character limit report builder (`55,000` / `5,000` chars), and dual-audience filename formatter. |
+| `src/lib/pdfVolumeSplitter.ts` | Pure multi-volume PDF dossier section planner, localized volume filename/footer badge formatter, and combined multi-volume SHA-256 inventory builder. |
+| `src/lib/pwaUtils.ts` | Pure, DOM-free PWA installability, standalone offline HTML suppression, and iOS detection logic. |
 | `src/lib/uiMode.ts` | Pure Simple vs. Advanced UI mode state & feature visibility map (`simple` / `advanced`). |
 | `src/lib/historyStack.ts` | Pure zero-copy 40-step structural Undo/Redo stack preserving live `File` and `FileSystemFileHandle` references. |
 | `src/lib/sectionFilter.ts` | Pure multi-token search and quick status filter (`all` / `missing` / `pii` / `excluded`) over project sections. |
@@ -71,12 +74,12 @@ npm run check
 | `src/lib/pdfOutlines.ts` | ISO 32000 UTF-16BE multi-level PDF `/Outlines` bookmark tree builder and internal heading extractor. |
 | `src/lib/htmlPdfLayout.ts` | Pure, DOM-free HTML `@page` orientation detector and structured block/table parser for vector PDF rendering. |
 | `src/lib/pdfTemplateCodec.ts` | Invisible PDF Info-dict project template codec (`APC1:`) and legacy compiled-PDF structure/bookmarks/cloud-link recovery. |
-| `src/lib/pdfEngine.ts` | Browser PDF compiler (`pdf-lib` + `pdfjs-dist` + `mammoth` + DejaVu Sans vector font embedding, vector HTML tables, clickable link annotations, chapter dividers, orientation & rotation control). |
+| `src/lib/pdfEngine.ts` & `src/lib/pdf/` | Modular browser PDF compiler (`pdfFonts.ts`, `pdfBanners.ts`, `pdfRasterUtils.ts`, `pdfPlainText.ts`, orchestrator `pdfEngine.ts`) using `pdf-lib`, `pdfjs-dist`, `mammoth`, and embedded DejaVu Sans fonts. |
 | `src/lib/handleVault.ts` | IndexedDB storage for Chromium File System Access API file & directory handles, plus folder auto-save helpers. |
 | `src/lib/webDocUtils.ts` | URL normalizer for Google Docs/Sheets/Slides/Drive/GitHub, custom CORS proxy builder, and SSRF private-IP / blocked-host validator. |
 | `src/data/` | International portal presets JSON (`portalPresets.json`), raw bundled methodology chapters (`methodologyDocs.ts`), and customizable HTML template generators (`templatesData.ts`). |
 | `src/mcp/` | Zero-dependency `stdio`-only MCP server (`appealMcpServer.ts`) & pure JSON-RPC 2.0 handlers (`mcpHandlers.ts`) exposing 7 tools and 3 resources without opening any network port. |
-| `src/server/standaloneHtmlBuilder.ts` | Single-file offline HTML exporter (`Appeal_Compiler_Local.html`) embedding production JS/CSS, DejaVu Sans TTF fonts, and `pdf.worker.min.mjs`. |
+| `src/server/standaloneHtmlBuilder.ts` | Single-file offline HTML exporter (`Appeal_Compiler_Local.html`, `codeSplitting: false`) embedding production JS/CSS, DejaVu Sans TTF fonts, and `pdf.worker.min.mjs`. |
 | `server.ts` | Express server serving Vite dev/static assets, SSRF-hardened `/api/fetch-web-doc` proxy, and `/api/export-standalone-html`. Never add mutating HTTP control endpoints. |
 | `AI_AGENT_GUIDE.md` & `public/llms.txt` | Universal AI-assistant handbook (compression matrix, civic methodology, `window.__APPEAL_COMPILER_API__`, local `stdio` MCP) and `llmstxt.org` discovery index. |
 | `methodology/` | Markdown methodology guides (`methodology/*.md` for Russian, `methodology/en/*.md` for English). |

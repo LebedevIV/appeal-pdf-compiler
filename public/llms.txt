@@ -33,6 +33,7 @@
 - **Public Build Mode (No PII), Dual-Audience Bundle & Portal Web-Form Helper**:
   - 1-click Build Audience switch (`official` vs `public_no_pii`) or **Build Both: Official + Public** (`compileDualBundle()`) for generating both the full agency PDF and the sanitized `_PUBLIC_NO_PII.pdf` in one pass.
   - **Portal Web-Form Plain Text Helper (`src/lib/portalWebForm.ts`)**: Extracts clean plain text from DOCX/HTML/PDF/Google Docs/inline text, appends the SHA-256 inventory, and tracks live remaining characters against portal text-box limits (`55,000` State Duma, `5,000` US Regulations.gov).
+  - **Auto Multi-Volume PDF Split (`src/lib/pdfVolumeSplitter.ts`)**: Splits oversized dossiers into sequential volumes (`Vol. 1 of N` ≤ portal cap) by section boundaries with binary-search page-range fallback and a combined SHA-256 inventory across all volumes (`compileMultiVolume(targetLimitKB?)`).
   - Displays copyable full source paths on every file row (with optional local `projectBaseDir` setting for full OS absolute paths).
 - **Cloud Docs Offline Workflows & Simple/Advanced UI Mode**:
   - **Google Drive / Yandex.Disk Desktop Sync**: Mounting cloud folders as local desktop folders gives zero-CORS local access via `Open folder` and `stdio` MCP (`inspect_project_folder`), even in offline `Appeal_Compiler_Local.html`.
@@ -41,7 +42,7 @@
   - **Simple vs. Advanced UI Mode (`src/lib/uiMode.ts`)**: Toggleable in toolbar or via `window.__APPEAL_COMPILER_API__.setUiMode('simple' | 'advanced')`.
 - **Browser Automation API (`window.__APPEAL_COMPILER_API__`)**:
   - Same-origin typed JavaScript bridge available on localhost and inside offline `Appeal_Compiler_Local.html`.
-  - Call `window.__APPEAL_COMPILER_API__.getManifest()` and `getState()` to inspect capabilities and live state, or `setUiMode`, `addTextSection`, `setSettings`, `setSectionExcluded`, `setSectionContainsPii`, `importProjectJson`, `compile()`, `compileDualBundle()` to drive full workflows programmatically.
+  - Call `window.__APPEAL_COMPILER_API__.getManifest()` and `getState()` to inspect capabilities and live state, or `setUiMode`, `addTextSection`, `setSettings`, `setSectionExcluded`, `setSectionContainsPii`, `importProjectJson`, `compile()`, `compileDualBundle()`, `compileMultiVolume(targetLimitKB?)` to drive full workflows programmatically.
 - **Local `stdio` MCP Server (`npm run mcp` → `src/mcp/appealMcpServer.ts`)**:
   - Zero-dependency JSON-RPC 2.0 MCP server over `stdin`/`stdout` (zero open network ports, no mutating HTTP API).
   - Exposes 7 tools (`list_portal_presets`, `recommend_compression_strategy`, `inspect_project_folder`, `build_project_json`, `audit_project_privacy`, `generate_rebuttal_matrix_html`, `generate_signature_sheets_html`) and 3 resources (`appeal://guide/ai-agent`, `appeal://catalog/portal-presets`, `appeal://docs/llms-txt`).

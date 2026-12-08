@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookCopy,
   Building2,
   CheckCircle2,
   ChevronDown,
@@ -31,6 +32,7 @@ import type {
   CompileMode,
   CompilerSettings,
   DualBundleResult,
+  MultiVolumeResult,
   PageNumberPosition,
   PrivacyRisk,
   SectionItem,
@@ -73,6 +75,7 @@ interface CompileControlRailProps {
   uiMode?: UiMode;
   compilation: CompilationResult | null;
   dualBundle: DualBundleResult | null;
+  multiVolume: MultiVolumeResult | null;
   compiledPdfUrl: string | null;
   isCompilationStale: boolean;
   isCompiling: boolean;
@@ -83,9 +86,11 @@ interface CompileControlRailProps {
   onChangeSettings: (patch: Partial<CompilerSettings>) => void;
   onCompile: () => void;
   onCompileDualBundle: () => void;
+  onCompileMultiVolume: () => void;
   onCancelCompile: () => void;
   onDownloadPdf: () => void;
   onDownloadDualBundle: (target: 'official' | 'public_no_pii' | 'both') => void;
+  onDownloadVolume: (volumeIndex: number | 'all') => void;
   onApplySectionOptimization: (sectionId: number, action: OptimizationActionKind) => void;
   onJumpToSection: (sectionId: number) => void;
   onOpenPrivacyView: () => void;
@@ -97,6 +102,7 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   uiMode = 'advanced',
   compilation,
   dualBundle,
+  multiVolume,
   compiledPdfUrl,
   isCompilationStale,
   isCompiling,
@@ -107,9 +113,11 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   onChangeSettings,
   onCompile,
   onCompileDualBundle,
+  onCompileMultiVolume,
   onCancelCompile,
   onDownloadPdf,
   onDownloadDualBundle,
+  onDownloadVolume,
   onApplySectionOptimization,
   onJumpToSection,
   onOpenPrivacyView,
@@ -414,32 +422,61 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
           )}
         </div>
 
-        {/* Row 2a: 1-Click Dual-Audience Build (Official + Public No PII) */}
-        <button
-          type="button"
-          onClick={() => {
-            if (isEditingLimit) {
-              limitSessionRef.current.skipNextBlur = true;
-              commitLimitDraft();
-            }
-            onCompileDualBundle();
-          }}
-          disabled={isCompiling || !hasActiveSources}
-          data-testid="compile-dual-bundle-btn"
-          title={t(
-            'Собрать за один проход сразу два PDF: полный для ведомства и публичный (_PUBLIC_NO_PII.pdf) без подписных листов и ПДн для группы поддержки',
-            'Compile both PDFs in one pass: full Official PDF for the agency + redacted Public (_PUBLIC_NO_PII.pdf) for supporters without personal data',
-          )}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
-          <span className="truncate">
-            {t(
-              'Собрать оба: Ведомству + Без ПДн',
-              'Build Both: Official + Public (No PII)',
+        {/* Row 2a: Secondary 1-Click Bundles — Dual-Audience & Multi-Volume Split */}
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (isEditingLimit) {
+                limitSessionRef.current.skipNextBlur = true;
+                commitLimitDraft();
+              }
+              onCompileDualBundle();
+            }}
+            disabled={isCompiling || !hasActiveSources}
+            data-testid="compile-dual-bundle-btn"
+            title={t(
+              'Собрать за один проход сразу два PDF: полный для ведомства и публичный (_PUBLIC_NO_PII.pdf) без подписных листов и ПДн для группы поддержки',
+              'Compile both PDFs in one pass: full Official PDF for the agency + redacted Public (_PUBLIC_NO_PII.pdf) for supporters without personal data',
             )}
-          </span>
-        </button>
+            className="flex min-w-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+            <span className="truncate">
+              {t('Ведомству + Без ПДн', 'Official + No PII')}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isEditingLimit) {
+                limitSessionRef.current.skipNextBlur = true;
+                commitLimitDraft();
+              }
+              onCompileMultiVolume();
+            }}
+            disabled={isCompiling || !hasActiveSources}
+            data-testid="split-volumes-btn"
+            title={t(
+              `Автоматически разбить досье на последовательные тома (Том 1 из N, Том 2 из N) строго ≤ ${limitKB} КБ со сводной SHA-256 описью`,
+              `Automatically split dossier into sequential PDF volumes (Vol. 1 of N, Vol. 2 of N) strictly ≤ ${limitKB} KB with a combined SHA-256 inventory`,
+            )}
+            className={`flex min-w-0 items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+              isOverLimit
+                ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                : 'border-slate-300 bg-white text-slate-800 hover:border-[#0f2942]/40 hover:bg-slate-50'
+            }`}
+          >
+            <BookCopy
+              className={`h-3.5 w-3.5 shrink-0 ${isOverLimit ? 'text-amber-700' : 'text-[#0f2942]'}`}
+              aria-hidden="true"
+            />
+            <span className="truncate tabular-nums">
+              {t(`На тома ≤ ${limitKB} КБ`, `Split ≤ ${limitKB} KB`)}
+            </span>
+          </button>
+        </div>
 
         {/* Row 2b: Auto-fit toggle (in compressed mode) or Master mode caption */}
         {!isMasterModeSelected ? (
@@ -593,6 +630,79 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
                 </span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Multi-Volume Split Download Card (Volume 1 of N ... Volume N of N <= limitKB) */}
+        {multiVolume && !isCompiling && (
+          <div
+            data-testid="multi-volume-result"
+            className="rounded-md border border-sky-200 bg-sky-50/70 p-2 text-[11px]"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-1.5">
+              <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-[#0f2942]">
+                <BookCopy className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
+                <span className="truncate tabular-nums">
+                  {t(
+                    `Тома готовы (${multiVolume.volumes.length} PDF)`,
+                    `Volumes Ready (${multiVolume.volumes.length} PDFs)`,
+                  )}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onDownloadVolume('all')}
+                data-testid="download-all-volumes-btn"
+                className="inline-flex shrink-0 items-center gap-1 rounded bg-[#0f2942] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#193d60]"
+              >
+                <Download className="h-3 w-3" aria-hidden="true" />
+                {t('Скачать все', 'Download All')}
+              </button>
+            </div>
+            <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+              {multiVolume.volumes.map((vol) => (
+                <button
+                  key={vol.volumeIndex}
+                  type="button"
+                  onClick={() => onDownloadVolume(vol.volumeIndex)}
+                  data-testid={`download-volume-${vol.volumeIndex}-btn`}
+                  title={`${vol.fileName}\nSHA-256: ${vol.sha256Hex}`}
+                  className="flex w-full items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1 text-left transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold text-[#0f2942] tabular-nums">
+                        {t(
+                          `Том ${vol.volumeIndex} из ${vol.totalVolumes}`,
+                          `Vol. ${vol.volumeIndex} of ${vol.totalVolumes}`,
+                        )}
+                      </span>
+                      <span
+                        className={`rounded px-1 py-0.5 font-mono text-[9px] font-semibold tabular-nums ${
+                          vol.exceedsLimit
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-emerald-100 text-emerald-900'
+                        }`}
+                      >
+                        {formatSizeBadge(vol.totalKB, locale)} · {vol.totalPages} {t('стр.', 'pp.')}
+                      </span>
+                    </div>
+                    {vol.sectionTitles.length > 0 && (
+                      <p className="truncate text-[10px] text-slate-500">
+                        {vol.sectionTitles.join('; ')}
+                      </p>
+                    )}
+                  </div>
+                  <Download className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[10px] leading-snug text-slate-600">
+              {t(
+                'Сводная опись SHA-256 всех томов загружена в раздел 3 и помощник веб-анкеты.',
+                'Combined SHA-256 inventory for all volumes is loaded in Section 3 and the Web-Form Helper.',
+              )}
+            </p>
           </div>
         )}
 

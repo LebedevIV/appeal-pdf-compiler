@@ -39,6 +39,8 @@ import type {
   BuildAudience,
   CompilationResult,
   CompilerSettings,
+  DualBundleResult,
+  MultiVolumeResult,
   PrivacyRisk,
   ReorderAction,
   SectionItem,
@@ -60,7 +62,6 @@ import {
 } from '../lib/sectionFilter';
 import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
 import { getPortalPresets } from '../lib/compilerLogic';
-import type { DualBundleResult } from '../types/compiler';
 import { CompileControlRail } from './CompileControlRail';
 import { PagePreviewLightbox } from './PagePreviewLightbox';
 import { PortalWebFormHelper } from './PortalWebFormHelper';
@@ -98,6 +99,7 @@ interface CompilerWorkspaceProps {
   onPasteClipboard: (targetSectionId?: number) => void;
   compilation: CompilationResult | null;
   dualBundle: DualBundleResult | null;
+  multiVolume: MultiVolumeResult | null;
   compiledPdfUrl: string | null;
   isCompilationStale: boolean;
   summaryText: string;
@@ -180,9 +182,11 @@ interface CompilerWorkspaceProps {
   onSortAppendices: () => void;
   onCompile: () => void;
   onCompileDualBundle: () => void;
+  onCompileMultiVolume: () => void;
   onCancelCompile: () => void;
   onDownloadPdf: () => void;
   onDownloadDualBundle: (target: 'official' | 'public_no_pii' | 'both') => void;
+  onDownloadVolume: (volumeIndex: number | 'all') => void;
   extractSectionPlainText: (section: SectionItem) => Promise<string>;
   onOpenPrivacyView: () => void;
 }
@@ -198,6 +202,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onPasteClipboard,
   compilation,
   dualBundle,
+  multiVolume,
   compiledPdfUrl,
   isCompilationStale,
   summaryText,
@@ -269,9 +274,11 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onSortAppendices,
   onCompile,
   onCompileDualBundle,
+  onCompileMultiVolume,
   onCancelCompile,
   onDownloadPdf,
   onDownloadDualBundle,
+  onDownloadVolume,
   extractSectionPlainText,
   onOpenPrivacyView,
 }) => {
@@ -1839,6 +1846,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           uiMode={uiMode}
           compilation={compilation}
           dualBundle={dualBundle}
+          multiVolume={multiVolume}
           compiledPdfUrl={compiledPdfUrl}
           isCompilationStale={isCompilationStale}
           isCompiling={isCompiling}
@@ -1849,9 +1857,11 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           onChangeSettings={onChangeSettings}
           onCompile={onCompile}
           onCompileDualBundle={onCompileDualBundle}
+          onCompileMultiVolume={onCompileMultiVolume}
           onCancelCompile={onCancelCompile}
           onDownloadPdf={onDownloadPdf}
           onDownloadDualBundle={onDownloadDualBundle}
+          onDownloadVolume={onDownloadVolume}
           onApplySectionOptimization={onApplySectionOptimization}
           onJumpToSection={handleJumpToSection}
           onOpenPrivacyView={onOpenPrivacyView}
