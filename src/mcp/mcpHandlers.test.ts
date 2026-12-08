@@ -81,6 +81,8 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
           locale: 'en',
           projectTitle: 'Civic Safety Petition',
           presetId: 'eu_peti_5mb',
+          buildAudience: 'public_no_pii',
+          projectBaseDir: '/Users/citizen/Appeals',
           sections: [
             {
               title: 'Main Petition',
@@ -90,6 +92,7 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
             {
               title: 'Signature Sheets',
               excluded: true,
+              containsPii: true,
               inlineText: 'Signed list',
             },
           ],
@@ -103,6 +106,8 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
     assert.equal(buildPayload.ok, true);
     assert.ok(fs.existsSync(buildPayload.writtenFilePath));
     assert.equal(buildPayload.config.settings.targetLimitKB, 4850);
+    assert.equal(buildPayload.config.settings.buildAudience, 'public_no_pii');
+    assert.equal(buildPayload.config.projectBaseDir, '/Users/citizen/Appeals');
 
     const inspectRes = handleMcpJsonRpcRequest({
       jsonrpc: '2.0',
@@ -134,6 +139,7 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
     // Email in Main Petition should be flagged; excluded Signature Sheets should be ignored
     assert.ok(auditPayload.riskCount >= 1);
     assert.ok(auditPayload.risks.some((r: { code: string }) => r.code === 'email'));
+    assert.equal(typeof auditPayload.piiSectionCount, 'number');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

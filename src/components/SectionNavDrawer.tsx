@@ -21,9 +21,11 @@ import {
   PanelLeftClose,
   Plus,
   Search,
+  Shield,
   X,
 } from 'lucide-react';
 import type {
+  BuildAudience,
   PrivacyRisk,
   SectionItem,
   SectionVisualCategory,
@@ -38,6 +40,8 @@ import {
   getSectionCategoryLabel,
   isChapterDivider,
   isSectionExcluded,
+  isSectionHiddenByAudience,
+  isSectionMarkedPii,
   isSourceExcluded,
   parseAppendixOrderKey,
 } from '../lib/compilerLogic';
@@ -101,6 +105,7 @@ interface SectionNavDrawerProps {
   sections: SectionItem[];
   activeSectionId: number | null;
   privacyRisks: PrivacyRisk[];
+  buildAudience?: BuildAudience;
   onResizeWidth: (nextWidth: number) => void;
   onResetWidth: () => void;
   onClose: () => void;
@@ -130,6 +135,7 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
   sections,
   activeSectionId,
   privacyRisks,
+  buildAudience = 'official',
   onResizeWidth,
   onResetWidth,
   onClose,
@@ -519,6 +525,8 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
               const isSelected = activeSectionId === sec.id;
               const isDivider = isChapterDivider(sec);
               const isExcluded = isSectionExcluded(sec);
+              const isPii = isSectionMarkedPii(sec);
+              const isHiddenByPublic = isSectionHiddenByAudience(sec, buildAudience);
               const includedSrcCount = sec.sources.filter((s) => !isSourceExcluded(s)).length;
               const hasExcludedSrc = !isDivider && includedSrcCount < sec.sources.length;
               const catStyle = CATEGORY_STYLES[category];
@@ -560,6 +568,7 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
                   data-testid={`nav-section-row-${idx}`}
                   data-section-category={category}
                   data-excluded={isExcluded ? 'true' : 'false'}
+                  data-pii-redacted={isHiddenByPublic ? 'true' : 'false'}
                   onDragStart={(e) => handleDragStart(e, idx)}
                   onDragOver={(e) => handleDragOverItem(e, idx)}
                   onDrop={(e) => handleDropOnItem(e, idx)}
@@ -583,15 +592,19 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
                           ? isSelected
                             ? 'excluded-surface border-dashed border-y-slate-500 border-r-slate-500 border-l-slate-500 text-slate-600'
                             : 'excluded-surface border-dashed border-y-slate-300 border-r-slate-300 border-l-slate-400 text-slate-500 hover:border-y-slate-400 hover:border-r-slate-400'
-                          : isDivider
+                          : isHiddenByPublic
                             ? isSelected
-                              ? `border-y-sky-400 border-r-sky-400 ${catStyle.borderLeft} bg-sky-50 text-[#0f2942]`
-                              : `border-y-slate-200 border-r-slate-200 ${catStyle.borderLeft} ${catStyle.idleBg} text-[#0f2942]`
-                            : isSelected
-                              ? `border-y-sky-300 border-r-sky-300 ${catStyle.borderLeft} bg-sky-50/85 text-slate-950`
-                              : isBeingDragged
-                                ? `border-dashed border-y-slate-400 border-r-slate-400 ${catStyle.borderLeft} bg-slate-50 text-slate-500`
-                                : `border-y-transparent border-r-transparent ${catStyle.borderLeft} ${catStyle.idleBg} text-slate-700 hover:border-y-slate-200 hover:border-r-slate-200`
+                              ? 'border-dashed border-y-amber-400 border-r-amber-400 border-l-amber-500 bg-amber-50/80 text-amber-950'
+                              : 'border-dashed border-y-amber-300 border-r-amber-300 border-l-amber-500 bg-amber-50/40 text-amber-900/80 hover:bg-amber-50/70'
+                            : isDivider
+                              ? isSelected
+                                ? `border-y-sky-400 border-r-sky-400 ${catStyle.borderLeft} bg-sky-50 text-[#0f2942]`
+                                : `border-y-slate-200 border-r-slate-200 ${catStyle.borderLeft} ${catStyle.idleBg} text-[#0f2942]`
+                              : isSelected
+                                ? `border-y-sky-300 border-r-sky-300 ${catStyle.borderLeft} bg-sky-50/85 text-slate-950`
+                                : isBeingDragged
+                                  ? `border-dashed border-y-slate-400 border-r-slate-400 ${catStyle.borderLeft} bg-slate-50 text-slate-500`
+                                  : `border-y-transparent border-r-transparent ${catStyle.borderLeft} ${catStyle.idleBg} text-slate-700 hover:border-y-slate-200 hover:border-r-slate-200`
                     }`}
                   >
                     {canDragReorder && (
@@ -656,6 +669,29 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
                           {isExcluded && (
                             <span className="rounded border border-slate-300 bg-slate-100 px-1 py-0 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
                               {t('Выкл', 'Off')}
+                            </span>
+                          )}
+                          {!isExcluded && isPii && (
+                            <span
+                              title={
+                                isHiddenByPublic
+                                  ? t(
+                                      'Скрыт в публичной сборке (ПДн)',
+                                      'Redacted in Public build (PII)',
+                                    )
+                                  : t(
+                                      'Помечен как ПДн (скрывается в публичной сборке)',
+                                      'Marked as PII (hidden in Public build)',
+                                    )
+                              }
+                              className={`inline-flex items-center gap-0.5 rounded border px-1 py-0 text-[9px] font-semibold uppercase tracking-wide ${
+                                isHiddenByPublic
+                                  ? 'border-amber-400 bg-amber-100 text-amber-950'
+                                  : 'border-amber-300 bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              <Shield className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                              {isHiddenByPublic ? t('Скрыт ПДн', 'No PII') : t('ПДн', 'PII')}
                             </span>
                           )}
                           {isDivider ? (

@@ -20,6 +20,7 @@ import mammoth from 'mammoth';
 import type { AppLocale } from '../i18n/locale';
 import { analyzeImageForDocumentScan } from './scanHeuristic';
 import type {
+  BuildAudience,
   CompilationResult,
   DetectedOrientation,
   FileKind,
@@ -37,6 +38,7 @@ import {
   A4_LANDSCAPE,
   A4_PORTRAIT,
   applyRotationToDims,
+  buildPublicPiiPlaceholderInfo,
   classifySectionVisualCategory,
   computeRotatedEmbedPlacement,
   computeSha256HexFallback,
@@ -45,12 +47,14 @@ import {
   htmlToStructuredText,
   isChapterDivider,
   isSectionCompilable,
+  isSectionHiddenByAudience,
   isSourceCompilable,
   normalizePageRotation,
   parsePageRange,
   resolveEffectiveOrientationSetting,
   resolveOrientationForTextSource,
   resolvePageDimensions,
+  sanitizeProjectTemplateForPublicPdf,
 } from './compilerLogic';
 import {
   adjustColWidthsForMinWords,
@@ -3443,6 +3447,153 @@ async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
   return computeSha256HexFallback(bytes);
 }
 
+/**
+ * Appends a crisp, 1-page pure-vector A4 legal notice replacing a PII-marked section
+ * (e.g., signature sheets) when compiling in `public_no_pii` (Supporters / Public) mode.
+ */
+async function appendPiiPlaceholderPageToPdfDoc(
+  pdfDoc: PDFDocument,
+  sec: SectionItem,
+  locale: AppLocale = 'ru',
+): Promise<{ vectorBytes: number; rasterBytes: number }> {
+  const fonts = await getEmbeddedCyrillicFonts(pdfDoc);
+  const page = pdfDoc.addPage([A4_PORTRAIT.width, A4_PORTRAIT.height]);
+  const { width: pW, height: pH } = page.getSize();
+  const info = buildPublicPiiPlaceholderInfo(sec, locale);
+
+  // Subtle architectural outer frame + amber-tinted official notice card
+  const marginX = 48;
+  const cardTop = pH - 120;
+  const cardW = pW - marginX * 2;
+  const cardH = 380;
+  const cardBottom = cardTop - cardH;
+
+  page.drawRectangle({
+    x: marginX,
+    y: cardBottom,
+    width: cardW,
+    height: cardH,
+    color: rgb(0.996, 0.992, 0.98),
+    borderColor: rgb(0.82, 0.62, 0.2),
+    borderWidth: 1.25,
+  });
+
+  // Top dark-amber accent stripe
+  page.drawRectangle({
+    x: marginX,
+    y: cardTop - 6,
+    width: cardW,
+    height: 6,
+    color: rgb(0.76, 0.48, 0.08),
+  });
+
+  if (fonts) {
+    const { reg: fontReg, bold: fontBold } = fonts;
+    const innerX = marginX + 26;
+    const innerW = cardW - 52;
+    let cursorY = cardTop - 36;
+
+    // Badge text
+    page.drawText(info.badge, {
+      x: innerX,
+      y: cursorY,
+      size: 9,
+      font: fontBold,
+      color: rgb(0.65, 0.38, 0.04),
+    });
+    cursorY -= 26;
+
+    // Main heading
+    const headingLines = wrapTextToWidth(info.heading, fontBold, 16, innerW);
+    for (const line of headingLines) {
+      page.drawText(line, {
+        x: innerX,
+        y: cursorY,
+        size: 16,
+        font: fontBold,
+        color: rgb(0.06, 0.16, 0.26),
+      });
+      cursorY -= 22;
+    }
+    cursorY -= 8;
+
+    // Section title box
+    const titleLines = wrapTextToWidth(info.sectionTitle, fontBold, 11.5, innerW - 20);
+    const titleBoxH = Math.max(30, titleLines.length * 16 + 16);
+    page.drawRectangle({
+      x: innerX,
+      y: cursorY - titleBoxH + 10,
+      width: innerW,
+      height: titleBoxH,
+      color: rgb(0.96, 0.97, 0.985),
+      borderColor: rgb(0.82, 0.85, 0.89),
+      borderWidth: 0.75,
+    });
+    let ty = cursorY - 6;
+    for (const line of titleLines) {
+      page.drawText(line, {
+        x: innerX + 10,
+        y: ty,
+        size: 11.5,
+        font: fontBold,
+        color: rgb(0.12, 0.16, 0.22),
+      });
+      ty -= 16;
+    }
+    cursorY = cursorY - titleBoxH - 12;
+
+    // Summary line
+    const summaryLines = wrapTextToWidth(info.summaryLine, fontBold, 10, innerW);
+    for (const line of summaryLines) {
+      page.drawText(line, {
+        x: innerX,
+        y: cursorY,
+        size: 10,
+        font: fontBold,
+        color: rgb(0.18, 0.24, 0.31),
+      });
+      cursorY -= 15;
+    }
+    cursorY -= 10;
+
+    // Legal notice paragraph
+    const legalLines = wrapTextToWidth(info.legalNotice, fontReg, 9.5, innerW);
+    for (const line of legalLines) {
+      page.drawText(line, {
+        x: innerX,
+        y: cursorY,
+        size: 9.5,
+        font: fontReg,
+        color: rgb(0.24, 0.29, 0.36),
+      });
+      cursorY -= 14.5;
+    }
+
+    // Footer divider & note inside card bottom
+    const footY = cardBottom + 24;
+    page.drawLine({
+      start: { x: innerX, y: footY + 14 },
+      end: { x: innerX + innerW, y: footY + 14 },
+      thickness: 0.5,
+      color: rgb(0.84, 0.8, 0.72),
+    });
+    const footLines = wrapTextToWidth(info.footnote, fontReg, 8, innerW);
+    let fy = footY;
+    for (const line of footLines) {
+      page.drawText(line, {
+        x: innerX,
+        y: fy,
+        size: 8,
+        font: fontReg,
+        color: rgb(0.42, 0.46, 0.52),
+      });
+      fy -= 11;
+    }
+  }
+
+  return { vectorBytes: 2400, rasterBytes: 0 };
+}
+
 export async function compileSingleSectionPdf(params: {
   section: SectionItem;
   targetWidth: number;
@@ -3541,6 +3692,8 @@ export async function compilePackagePdf(params: {
   pageNumberPos: PageNumberPosition;
   uncompressedMode?: boolean;
   skipDiskRefresh?: boolean;
+  buildAudience?: BuildAudience;
+  insertPiiPlaceholders?: boolean;
   projectTemplate?: ProjectConfigExport | null;
   projectTitle?: string;
   locale?: AppLocale;
@@ -3554,6 +3707,8 @@ export async function compilePackagePdf(params: {
     pageNumberPos,
     uncompressedMode = false,
     skipDiskRefresh = false,
+    buildAudience = 'official',
+    insertPiiPlaceholders = true,
     projectTemplate = null,
     projectTitle,
     locale = 'ru',
@@ -3572,18 +3727,18 @@ export async function compilePackagePdf(params: {
     );
   }
 
-  if (!skipDiskRefresh) {
+  const sectionsToRefresh = activeSections.filter(
+    (s) => !isChapterDivider(s) && !isSectionHiddenByAudience(s, buildAudience),
+  );
+
+  if (!skipDiskRefresh && sectionsToRefresh.length > 0) {
     onStatus?.(
       isEn
         ? 'Refreshing local files and fetching web documents...'
         : 'Перечитывание локальных файлов и загрузка веб-документов...',
     );
     await yieldToMain(signal);
-    await refreshAllFilesFromDisk(
-      activeSections.filter((s) => !isChapterDivider(s)),
-      onStatus,
-      locale,
-    );
+    await refreshAllFilesFromDisk(sectionsToRefresh, onStatus, locale);
   }
 
   const previews: PreviewItem[] = [];
@@ -3596,10 +3751,59 @@ export async function compilePackagePdf(params: {
     tocLinkRects: ChapterTocLinkRect[];
     childSectionIds: number[];
   }> = [];
+  let redactedPiiSectionsCount = 0;
+
+  // Build effective list of sections that actually render into the PDF (for chapter TOC accuracy)
+  const renderableSections = activeSections.filter((s) => {
+    if (!isSectionHiddenByAudience(s, buildAudience)) return true;
+    return insertPiiPlaceholders;
+  });
+
+  if (renderableSections.length === 0) {
+    throw new Error(
+      isEn
+        ? 'All enabled sections are marked as PII and hidden in Public (No-PII) mode. Enable "Insert redaction notice page", add non-PII sections, or switch to Official (Full) mode.'
+        : 'Все включённые разделы помечены как содержащие ПДн и скрыты в публичной сборке. Включите «Лист-заглушку», добавьте разделы без ПДн или переключитесь на «Официальную сборку».',
+    );
+  }
 
   for (let i = 0; i < activeSections.length; i++) {
     await yieldToMain(signal);
     const sec = activeSections[i];
+    const isHiddenPii = isSectionHiddenByAudience(sec, buildAudience);
+
+    if (isHiddenPii) {
+      redactedPiiSectionsCount += 1;
+      if (!insertPiiPlaceholders) {
+        continue;
+      }
+      const secStartPageIndex = mergedDoc.getPageCount();
+      onStatus?.(
+        isEn
+          ? `Inserting PII redaction notice for "${sec.title}"...`
+          : `Вставка листа-заглушки (без ПДн) для «${sec.title}»...`,
+      );
+      const est = await appendPiiPlaceholderPageToPdfDoc(mergedDoc, sec, locale);
+      const pagesAdded = mergedDoc.getPageCount() - secStartPageIndex;
+      if (pagesAdded > 0) {
+        sectionStartPageById.set(sec.id, secStartPageIndex);
+        sectionSpans.push({
+          sectionId: sec.id,
+          isChapter: false,
+          title: isEn ? `[PII redacted] ${sec.title}` : `[ПДн скрыты] ${sec.title}`,
+          startPageIndex: secStartPageIndex,
+          pageCount: pagesAdded,
+          sources: [],
+        });
+      }
+      sectionEstimates.push({
+        sectionId: sec.id,
+        rasterBytes: est.rasterBytes,
+        vectorBytes: est.vectorBytes,
+      });
+      continue;
+    }
+
     const secStartPageIndex = mergedDoc.getPageCount();
     onStatus?.(
       isEn
@@ -3608,11 +3812,15 @@ export async function compilePackagePdf(params: {
     );
 
     if (isChapterDivider(sec)) {
-      const childTitles = getChapterChildTitles(activeSections, i, locale);
+      const renderIdx = renderableSections.findIndex((candidate) => candidate.id === sec.id);
+      const childTitles =
+        renderIdx >= 0 ? getChapterChildTitles(renderableSections, renderIdx, locale) : [];
       const childSectionIds: number[] = [];
-      for (let j = i + 1; j < activeSections.length; j++) {
-        if (isChapterDivider(activeSections[j])) break;
-        childSectionIds.push(activeSections[j].id);
+      if (renderIdx >= 0) {
+        for (let j = renderIdx + 1; j < renderableSections.length; j++) {
+          if (isChapterDivider(renderableSections[j])) break;
+          childSectionIds.push(renderableSections[j].id);
+        }
       }
       const est = await appendChapterDividerToPdfDoc(mergedDoc, sec, childTitles, locale);
       const pagesAdded = mergedDoc.getPageCount() - secStartPageIndex;
@@ -3705,14 +3913,23 @@ export async function compilePackagePdf(params: {
   // and privacy-safe /Title + /Lang catalog metadata (~1-3 KB overhead).
   const outlineTree = buildPackageOutlineTree(sectionSpans, locale);
   applyPdfOutlines(mergedDoc, outlineTree, { openPanelIfMultiple: true });
+  const rawDocTitle = projectTitle || projectTemplate?.projectTitle;
+  const effectiveDocTitle =
+    buildAudience === 'public_no_pii' && rawDocTitle
+      ? `${rawDocTitle} (${isEn ? 'Public · No PII' : 'Публичная · без ПДн'})`
+      : rawDocTitle;
   applyPdfDocumentMetadata(mergedDoc, {
-    title: projectTitle || projectTemplate?.projectTitle,
+    title: effectiveDocTitle,
     locale,
   });
 
   let hasEmbeddedTemplate = false;
   if (projectTemplate) {
-    embedProjectTemplateInPdf(mergedDoc, projectTemplate);
+    const safeTemplate =
+      buildAudience === 'public_no_pii'
+        ? sanitizeProjectTemplateForPublicPdf(projectTemplate, locale)
+        : projectTemplate;
+    embedProjectTemplateInPdf(mergedDoc, safeTemplate);
     hasEmbeddedTemplate = true;
   }
 
@@ -3732,6 +3949,8 @@ export async function compilePackagePdf(params: {
     sectionSizes: reconciled.sectionSizes,
     hasEmbeddedTemplate,
     isUncompressed: Boolean(uncompressedMode),
+    buildAudience,
+    redactedPiiSectionsCount,
   };
 }
 

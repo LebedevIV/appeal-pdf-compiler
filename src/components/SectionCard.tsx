@@ -12,6 +12,8 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ChevronsDown,
   ChevronsUp,
   Cloud,
@@ -27,12 +29,15 @@ import {
   RefreshCw,
   RotateCw,
   ScrollText,
+  Shield,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import type {
   BannerMode,
+  BuildAudience,
   PageOrientationSetting,
   PageRotationDegrees,
   PrivacyRisk,
@@ -47,10 +52,14 @@ import {
   getCloudMirrorUrlPlaceholder,
   getSectionDetectedOrientation,
   isChapterDivider,
+  isSectionAutoDetectedPii,
   isSectionExcluded,
+  isSectionHiddenByAudience,
+  isSectionMarkedPii,
   isSourceExcluded,
   nextRotationClockwise,
   normalizePageRotation,
+  resolveSourceDisplayPath,
 } from '../lib/compilerLogic';
 import { extractDroppedEntriesFromDataTransfer } from '../lib/handleVault';
 import { normalizeWebDocUrl } from '../lib/webDocUtils';
@@ -60,12 +69,17 @@ interface SectionCardProps {
   section: SectionItem;
   allSections?: SectionItem[];
   portalPreset?: string;
+  buildAudience?: BuildAudience;
+  projectFolderName?: string;
+  projectBaseDir?: string;
   index: number;
   totalSections: number;
   chapterChildCount?: number;
   sectionRisks?: PrivacyRisk[];
   isSelected: boolean;
   isHighlighted: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapse?: (sectionId: number) => void;
   onSelectSection: (sectionId: number) => void;
   onOpenPrivacyView?: () => void;
   onUpdateSection: (sectionId: number, patch: Partial<SectionItem>) => void;
@@ -96,12 +110,17 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   section,
   allSections,
   portalPreset = '1945',
+  buildAudience = 'official',
+  projectFolderName,
+  projectBaseDir,
   index,
   totalSections,
   chapterChildCount = 0,
   sectionRisks = [],
   isSelected,
   isHighlighted,
+  isCollapsed = false,
+  onToggleCollapse,
   onSelectSection,
   onOpenPrivacyView,
   onUpdateSection,
@@ -121,6 +140,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
 }) => {
   const { locale, t } = useLocale();
   const [isFileDragOver, setIsFileDragOver] = useState(false);
+  const [copiedPathSrcId, setCopiedPathSrcId] = useState<number | null>(null);
   const [showDossierPanel, setShowDossierPanel] = useState(() =>
     Boolean(section.bannerNote && section.bannerNote.trim()),
   );
@@ -588,12 +608,32 @@ export const SectionCard: React.FC<SectionCardProps> = ({
     );
   }
 
+  const isPii = isSectionMarkedPii(section);
+  const isAutoPii = isSectionAutoDetectedPii(section);
+  const isHiddenByPublic = isSectionHiddenByAudience(section, buildAudience);
+
+  const handleCopyPath = async (srcId: number, textToCopy: string) => {
+    if (!textToCopy) return;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopiedPathSrcId(srcId);
+      setTimeout(() => {
+        setCopiedPathSrcId((prev) => (prev === srcId ? null : prev));
+      }, 1600);
+    } catch {
+      // Ignore clipboard failures in restricted iframes
+    }
+  };
+
   return (
     <article
       id={`sec-card-${section.id}`}
       data-testid={`section-card-${index}`}
       data-selected={isSelected ? 'true' : 'false'}
       data-excluded={isExcluded ? 'true' : 'false'}
+      data-pii={isPii ? 'true' : 'false'}
+      data-pii-redacted={isHiddenByPublic ? 'true' : 'false'}
+      data-collapsed={isCollapsed ? 'true' : 'false'}
       data-file-drag-over={isFileDragOver ? 'true' : 'false'}
       onClick={() => onSelectSection(section.id)}
       onDragEnter={handleFileDragEnter}
@@ -607,15 +647,53 @@ export const SectionCard: React.FC<SectionCardProps> = ({
             ? isSelected
               ? 'excluded-surface border-dashed border-[#0f2942]/70 ring-2 ring-[#0f2942]/15'
               : 'excluded-surface border-dashed border-slate-400/80'
-            : isSelected
-              ? 'border-[#0f2942] bg-white ring-2 ring-[#0f2942]/20 shadow-sm'
-              : 'border-slate-200 bg-white'
+            : isHiddenByPublic
+              ? isSelected
+                ? 'border-dashed border-amber-500 bg-amber-50/45 ring-2 ring-amber-400/35'
+                : 'border-dashed border-amber-400/90 bg-amber-50/30'
+              : isSelected
+                ? 'border-[#0f2942] bg-white ring-2 ring-[#0f2942]/20 shadow-sm'
+                : 'border-slate-200 bg-white'
       } ${isHighlighted ? 'moved-highlight' : ''}`}
     >
       {/* Section Header — Row 1: Full-width Title, Row 2: Quiet Metadata + Actions */}
-      <div className="space-y-2.5 border-b border-slate-200 px-4 py-3">
-        {/* Row 1: Toggle + Full-width section title */}
-        <div className="flex w-full items-center gap-2.5">
+      <div className={`space-y-2.5 px-4 py-3 ${isCollapsed ? '' : 'border-b border-slate-200'}`}>
+        {/* Row 1: Collapse + Toggle + Full-width section title */}
+        <div className="flex w-full items-center gap-2">
+          {onToggleCollapse && (
+            <button
+              type="button"
+              data-testid={`section-collapse-toggle-${index}`}
+              aria-expanded={!isCollapsed}
+              aria-label={
+                isCollapsed
+                  ? t(
+                      `Развернуть содержимое раздела ${index + 1}`,
+                      `Expand section ${index + 1} details`,
+                    )
+                  : t(
+                      `Свернуть содержимое раздела ${index + 1}`,
+                      `Collapse section ${index + 1} details`,
+                    )
+              }
+              title={
+                isCollapsed
+                  ? t('Развернуть файлы и настройки раздела', 'Expand section files and settings')
+                  : t('Свернуть карточку раздела (оставить только заголовок)', 'Collapse section card to compact header')
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCollapse(section.id);
+              }}
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-transparent text-slate-500 transition-colors hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          )}
           {renderExcludeSwitch({
             excluded: isExcluded,
             onToggle: (nextExcluded) =>
@@ -657,7 +735,11 @@ export const SectionCard: React.FC<SectionCardProps> = ({
               'Section or appendix title...',
             )}
             className={`w-full min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm font-semibold focus:border-[#0f2942] focus:outline-none ${
-              isExcluded ? 'bg-slate-100/80 text-slate-500 line-through' : 'bg-white text-slate-900'
+              isExcluded
+                ? 'bg-slate-100/80 text-slate-500 line-through'
+                : isHiddenByPublic
+                  ? 'bg-amber-50/70 text-amber-950/80'
+                  : 'bg-white text-slate-900'
             }`}
           />
         </div>
@@ -673,6 +755,55 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                 <span aria-hidden="true">·</span>
               </>
             )}
+            {!isExcluded && isHiddenByPublic && (
+              <>
+                <span
+                  data-testid={`section-public-hidden-badge-${index}`}
+                  className="inline-flex items-center gap-1 rounded border border-amber-400 bg-amber-100/90 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950"
+                >
+                  <ShieldCheck className="h-3 w-3 shrink-0 text-amber-700" aria-hidden="true" />
+                  {t('Скрыт в публичной сборке (ПДн)', 'Redacted in Public build (PII)')}
+                </span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
+            <button
+              type="button"
+              data-testid={`section-pii-toggle-${index}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onUpdateSection(section.id, { containsPii: !isPii });
+              }}
+              title={
+                isPii
+                  ? isAutoPii
+                    ? t(
+                        'Автоматически помечен как содержащий ПДн (подписной лист). В режиме «Публичная (без ПДн)» скрывается. Нажмите, чтобы снять метку ПДн.',
+                        'Auto-detected as PII (signature sheet). Automatically redacted in "Public (No PII)" builds. Click to clear PII flag.',
+                      )
+                    : t(
+                        'Помечен как содержащий ПДн (только для ведомства). В режиме «Публичная (без ПДн)» скрывается. Нажмите, чтобы снять метку.',
+                        'Marked as containing PII (official-only). Automatically redacted in "Public (No PII)" builds. Click to clear flag.',
+                      )
+                  : t(
+                      'Пометить раздел как содержащий персональные данные (ПДн), чтобы автоматически скрывать его при публичной сборке для группы поддержки.',
+                      'Mark section as containing Personal Data (PII) so it is automatically redacted in Public / Supporters builds.',
+                    )
+              }
+              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                isPii
+                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  : 'border-slate-200 bg-white text-slate-500 hover:border-amber-300 hover:bg-amber-50/50 hover:text-amber-900'
+              }`}
+            >
+              <Shield className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {isPii
+                ? isAutoPii
+                  ? t('ПДн (авто)', 'PII (auto)')
+                  : t('ПДн · ведомству', 'PII · official only')
+                : t('Пометить ПДн', 'Mark PII')}
+            </button>
+            <span aria-hidden="true">·</span>
             <span className="tabular-nums">
               {excludedSourcesCount > 0
                 ? t(
@@ -923,6 +1054,9 @@ export const SectionCard: React.FC<SectionCardProps> = ({
         </div>
       </div>
 
+      {/* Collapsible Section Body */}
+      {!isCollapsed && (
+        <>
       {/* Page-1 Dossier / Legal Header Frame Panel */}
       {showDossierPanel && (
         <div
@@ -1156,12 +1290,52 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                           </span>
                         )}
                       </div>
+                      {(() => {
+                        const pathInfo = resolveSourceDisplayPath(
+                          src,
+                          projectFolderName,
+                          projectBaseDir,
+                        );
+                        return (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                            {pathInfo.displayPath && (
+                              <span
+                                data-testid={`src-display-path-${src.id}`}
+                                className="inline-flex max-w-full items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-700"
+                              >
+                                <span
+                                  className={`shrink-0 rounded px-1 py-0 text-[9px] font-sans font-semibold uppercase ${
+                                    pathInfo.isAbsolute
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-slate-200 text-slate-600'
+                                  }`}
+                                >
+                                  {pathInfo.isAbsolute ? t('Абс.', 'Abs.') : t('Отн.', 'Rel.')}
+                                </span>
+                                <span className="break-all">{pathInfo.displayPath}</span>
+                                <button
+                                  type="button"
+                                  data-testid={`copy-src-path-${src.id}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleCopyPath(src.id, pathInfo.displayPath);
+                                  }}
+                                  title={t('Скопировать путь к файлу', 'Copy file path')}
+                                  aria-label={t('Скопировать путь к файлу', 'Copy file path')}
+                                  className="ml-0.5 shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
+                                >
+                                  {copiedPathSrcId === src.id ? (
+                                    <Check className="h-3 w-3 text-emerald-700" aria-hidden="true" />
+                                  ) : (
+                                    <Copy className="h-3 w-3" aria-hidden="true" />
+                                  )}
+                                </button>
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-amber-800">
-                        {src.relativePath && (
-                          <span className="break-all font-mono text-slate-600">
-                            {t('Путь:', 'Path:')} {src.relativePath}
-                          </span>
-                        )}
                         <span>
                           {t('Ожидается исходник', 'Awaiting source file')} (
                           {src.mode === 'smart_images'
@@ -1666,28 +1840,113 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5 pl-4">
-                      <label htmlFor={`src-path-${src.id}`} className="shrink-0 text-[11px] text-slate-400">
-                        {t('Путь:', 'Path:')}
-                      </label>
-                      <input
-                        id={`src-path-${src.id}`}
-                        type="text"
-                        value={src.relativePath ?? src.fileName}
-                        onChange={(e) =>
-                          onUpdateSource(section.id, src.id, { relativePath: e.target.value })
-                        }
-                        placeholder={t(
-                          'Относительный путь в папке проекта...',
-                          'Relative path inside project folder...',
-                        )}
-                        title={t(
-                          'Относительный путь к файлу (сохраняется в JSON и PDF для автопривязки из папки)',
-                          'Relative file path (stored in JSON and PDF for folder auto-relink)',
-                        )}
-                        className="w-full max-w-sm rounded border border-transparent bg-transparent px-1.5 py-0.5 font-mono text-[11px] text-slate-500 transition-colors hover:border-slate-200 hover:bg-slate-50 focus:border-slate-300 focus:bg-white focus:text-slate-800 focus:outline-none"
-                      />
-                    </div>
+                    {(() => {
+                      const pathInfo = resolveSourceDisplayPath(
+                        src,
+                        projectFolderName,
+                        projectBaseDir,
+                      );
+                      const hasExpandedPrefix =
+                        pathInfo.displayPath &&
+                        pathInfo.displayPath !== (src.relativePath ?? src.fileName);
+                      return (
+                        <div className="mt-1 space-y-1 pl-4">
+                          {hasExpandedPrefix && (
+                            <div
+                              data-testid={`src-display-path-${src.id}`}
+                              className="flex items-center gap-1.5 rounded border border-slate-200/90 bg-slate-50/90 px-2 py-0.5 font-mono text-[11px] text-slate-700"
+                              title={
+                                pathInfo.isAbsolute
+                                  ? t(
+                                      'Полный путь на диске (сформирован из базовой папки проекта; никогда не попадает в публичный PDF)',
+                                      'Full disk path (resolved from project base folder; never embedded in Public PDFs)',
+                                    )
+                                  : t(
+                                      'Путь относительно открытой папки проекта (браузеры скрывают букву диска из соображений безопасности — укажите базовый путь в настройках, чтобы видеть полный путь)',
+                                      'Path relative to project folder (browsers hide OS drive paths for security — set Base Disk Path in settings to display full OS paths)',
+                                    )
+                              }
+                            >
+                              <span
+                                className={`shrink-0 rounded px-1 py-0 text-[9px] font-sans font-semibold uppercase ${
+                                  pathInfo.isAbsolute
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {pathInfo.isAbsolute ? t('Абс.', 'Abs.') : t('Папка', 'Folder')}
+                              </span>
+                              <span className="min-w-0 flex-1 break-all">
+                                {pathInfo.displayPath}
+                              </span>
+                              <button
+                                type="button"
+                                data-testid={`copy-src-path-${src.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleCopyPath(src.id, pathInfo.displayPath);
+                                }}
+                                title={t('Скопировать полный путь', 'Copy full path')}
+                                aria-label={t('Скопировать полный путь', 'Copy full path')}
+                                className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
+                              >
+                                {copiedPathSrcId === src.id ? (
+                                  <Check className="h-3 w-3 text-emerald-700" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="h-3 w-3" aria-hidden="true" />
+                                )}
+                              </button>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-1.5">
+                            <label
+                              htmlFor={`src-path-${src.id}`}
+                              className="shrink-0 text-[11px] text-slate-400"
+                            >
+                              {hasExpandedPrefix
+                                ? t('Отн.:', 'Rel.:')
+                                : t('Путь:', 'Path:')}
+                            </label>
+                            <input
+                              id={`src-path-${src.id}`}
+                              type="text"
+                              value={src.relativePath ?? src.fileName}
+                              onChange={(e) =>
+                                onUpdateSource(section.id, src.id, { relativePath: e.target.value })
+                              }
+                              placeholder={t(
+                                'Путь к файлу (относительный или абсолютный)...',
+                                'File path (relative or absolute)...',
+                              )}
+                              title={t(
+                                'Путь к файлу (сохраняется в JSON для автопривязки из папки; браузеры отдают относительный путь — для полного пути укажите «Базовый путь папки» в настройках)',
+                                'File path (saved in JSON for folder auto-relink; browsers provide relative paths — set "Base disk path" in settings to see full OS paths)',
+                              )}
+                              className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1.5 py-0.5 font-mono text-[11px] text-slate-600 transition-colors hover:border-slate-200 hover:bg-slate-50 focus:border-slate-300 focus:bg-white focus:text-slate-900 focus:outline-none"
+                            />
+                            {!hasExpandedPrefix && pathInfo.displayPath && (
+                              <button
+                                type="button"
+                                data-testid={`copy-src-path-${src.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleCopyPath(src.id, pathInfo.displayPath);
+                                }}
+                                title={t('Скопировать путь', 'Copy path')}
+                                aria-label={t('Скопировать путь', 'Copy path')}
+                                className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+                              >
+                                {copiedPathSrcId === src.id ? (
+                                  <Check className="h-3 w-3 text-emerald-700" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="h-3 w-3" aria-hidden="true" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     {src.scanSuggestion?.isLikelyDocumentScan &&
                       !src.bwScan &&
                       !src.bwScanUserModified &&
@@ -2134,6 +2393,8 @@ export const SectionCard: React.FC<SectionCardProps> = ({
             {t('Добавить облачное зеркало', 'Add cloud mirror')}
           </button>
         </div>
+      )}
+        </>
       )}
     </article>
   );

@@ -23,12 +23,15 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.portalPresets.length >= 3);
   assert.ok(manifestEn.methods.includes('compile({ mode?, autoFit? })'));
   assert.ok(manifestEn.methods.includes('setSectionExcluded(sectionId, excluded)'));
+  assert.ok(manifestEn.methods.includes('setSectionContainsPii(sectionId, containsPii)'));
+  assert.ok(manifestEn.methods.includes('undo()'));
+  assert.ok(manifestEn.methods.includes('redo()'));
 
   const manifestRu = buildAgentCapabilityManifest('ru');
   assert.ok(manifestRu.portalPresets.some((p) => p.label.includes('Госдума')));
 });
 
-test('buildAgentStateSnapshot serializes sections, excluded counts, and compilation summary cleanly', () => {
+test('buildAgentStateSnapshot serializes sections, excluded counts, PII counts, and compilation summary cleanly', () => {
   let secId = 1;
   let srcId = 1;
   const demo = createDemoSections(
@@ -37,13 +40,14 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, and compilat
     'en',
   );
   demo[1].excluded = true;
+  demo[0].containsPii = true;
 
   const snap = buildAgentStateSnapshot({
     locale: 'en',
     activeView: 'compiler',
     projectTitle: 'Collective Petition',
     isProjectTitleLocked: true,
-    settings: DEFAULT_SETTINGS,
+    settings: { ...DEFAULT_SETTINGS, buildAudience: 'public_no_pii' },
     isCompiling: false,
     statusTone: 'ok',
     statusMessage: 'Ready',
@@ -52,6 +56,8 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, and compilat
     compilation: null,
     summaryText: '',
     isCompilationStale: false,
+    undoDepth: 2,
+    redoDepth: 1,
   });
 
   assert.equal(snap.apiVersion, AGENT_API_VERSION);
@@ -61,10 +67,25 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, and compilat
     excludedSources: 0,
     includedSections: 1,
   });
+  assert.deepEqual(snap.piiCounts, {
+    totalPii: 1,
+    activePii: 1,
+  });
+  assert.deepEqual(snap.history, {
+    canUndo: true,
+    canRedo: true,
+    undoDepth: 2,
+    redoDepth: 1,
+  });
   assert.equal(snap.sections.length, 2);
   assert.equal(snap.sections[0].excluded, false);
+  assert.equal(snap.sections[0].containsPii, true);
+  assert.equal(snap.sections[0].hiddenByPublicMode, true);
   assert.equal(snap.sections[0].compilable, true);
   assert.equal(snap.sections[1].excluded, true);
   assert.equal(snap.sections[1].compilable, false);
+  assert.equal(snap.preflight.status, 'ready');
+  assert.equal(snap.preflight.blockerCount, 0);
+  assert.ok(snap.preflight.issues.some((item) => item.code === 'not_compiled'));
   assert.equal(snap.compilation, null);
 });

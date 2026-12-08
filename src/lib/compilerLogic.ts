@@ -5,6 +5,7 @@
 
 import type {
   BannerMode,
+  BuildAudience,
   CloudLink,
   CompileMode,
   CompilerSettings,
@@ -61,6 +62,8 @@ export const DEFAULT_SETTINGS: CompilerSettings = {
   embedTemplateInPdf: true,
   compileMode: 'compressed',
   autoFit: true,
+  buildAudience: 'official',
+  insertPiiPlaceholders: true,
 };
 
 const PLACEHOLDER_SECTION_TITLES = new Set([
@@ -127,6 +130,232 @@ export function countExcludedItems(sections: SectionItem[]): {
     }
   }
   return { excludedSections, excludedSources, includedSections };
+}
+
+/**
+ * Returns true if a section is flagged as containing personal data (PII / official-only):
+ * - explicit `containsPii === true` -> true
+ * - explicit `containsPii === false` -> false (user override)
+ * - `containsPii === undefined` -> auto-detected for signature sheet sections
+ */
+export function isSectionMarkedPii(sec: SectionItem | null | undefined): boolean {
+  if (!sec || isChapterDivider(sec)) return false;
+  if (sec.containsPii === true) return true;
+  if (sec.containsPii === false) return false;
+  return isSignatureSheetSection(sec);
+}
+
+/**
+ * Returns true when PII status is inferred automatically (signature sheet heuristic)
+ * rather than explicitly set by the user.
+ */
+export function isSectionAutoDetectedPii(sec: SectionItem | null | undefined): boolean {
+  if (!sec || isChapterDivider(sec)) return false;
+  return sec.containsPii === undefined && isSignatureSheetSection(sec);
+}
+
+/**
+ * Returns true if a section will be redacted/omitted in the selected build audience
+ * (`public_no_pii` hides all PII-marked sections without altering manual exclude toggles).
+ */
+export function isSectionHiddenByAudience(
+  sec: SectionItem | null | undefined,
+  buildAudience: BuildAudience = 'official',
+): boolean {
+  if (!sec || buildAudience !== 'public_no_pii') return false;
+  return isSectionMarkedPii(sec);
+}
+
+export function countPiiSections(sections: SectionItem[]): {
+  totalPii: number;
+  activePii: number;
+} {
+  let totalPii = 0;
+  let activePii = 0;
+  for (const sec of sections) {
+    if (!isSectionMarkedPii(sec)) continue;
+    totalPii += 1;
+    if (!sec.excluded) {
+      activePii += 1;
+    }
+  }
+  return { totalPii, activePii };
+}
+
+export interface PublicPiiPlaceholderInfo {
+  badge: string;
+  heading: string;
+  sectionTitle: string;
+  summaryLine: string;
+  legalNotice: string;
+  footnote: string;
+}
+
+/**
+ * Builds localized text content for the 1-page vector legal notice that replaces a
+ * PII-redacted section in `public_no_pii` builds (for supporters review / public sharing).
+ */
+export function buildPublicPiiPlaceholderInfo(
+  sec: SectionItem,
+  locale: AppLocale = 'ru',
+): PublicPiiPlaceholderInfo {
+  const isEn = locale === 'en';
+  const activeSources = sec.sources.filter((s) => isSourceCompilable(s));
+  const itemCount = activeSources.length;
+  const isSig = isSignatureSheetSection(sec);
+
+  return {
+    badge: isEn
+      ? 'PUBLIC EDITION · PERSONAL DATA REDACTED'
+      : 'ПУБЛИЧНАЯ ВЕРСИЯ · ПЕРСОНАЛЬНЫЕ ДАННЫЕ СКРЫТЫ',
+    heading: isEn
+      ? isSig
+        ? 'Signature Sheets Excluded for Personal Data Protection'
+        : 'Section Excluded for Personal Data Protection'
+      : isSig
+        ? 'Подписные листы исключены из публичной версии'
+        : 'Раздел исключён из публичной версии (ПДн)',
+    sectionTitle: sec.title || (isEn ? 'Redacted Section' : 'Скрытый раздел'),
+    summaryLine: isEn
+      ? `Original section contains ${itemCount} ${itemCount === 1 ? 'document' : 'documents'} retained exclusively in the Official (Full) submission package.`
+      : `Оригинальный раздел содержит ${itemCount} ${
+          itemCount === 1 ? 'файл' : itemCount >= 2 && itemCount <= 4 ? 'файла' : 'файлов'
+        } и включается только в полную (официальную) версию для направления в ведомство.`,
+    legalNotice: isEn
+      ? 'To protect signatories and third parties under applicable personal data protection laws (GDPR / Federal Law No. 152-FZ), names, residential addresses, contact details, and handwritten signatures are omitted from this review copy shared with supporters or the public.'
+      : 'В целях защиты персональных данных подписантов и третьих лиц (Федеральный закон № 152-ФЗ «О персональных данных» / GDPR) ФИО, адреса, телефоны, подписи и иные персональные сведения исключены из данной копии, предназначенной для ознакомления группы поддержки и открытого обсуждения.',
+    footnote: isEn
+      ? 'Compiled locally in Appeal PDF Compiler (Public / No-PII mode). No source files were uploaded to any server.'
+      : 'Собрано локально в Appeal PDF Compiler (режим «Публичная без ПДн»). Исходные файлы не передавались на сервер.',
+  };
+}
+
+/**
+ * Sanitizes an embedded APC1 project template before storing it inside a Public (No-PII) PDF:
+ * strips local OS base directory paths (which can contain OS usernames) and redacts filenames /
+ * inline text of PII-marked sections so hidden PDF Info-dict metadata cannot leak PII.
+ */
+export function sanitizeProjectTemplateForPublicPdf(
+  template: ProjectConfigExport,
+  locale: AppLocale = 'ru',
+): ProjectConfigExport {
+  const isEn = locale === 'en';
+  const redactedLabel = isEn
+    ? '[Redacted PII source — official build only]'
+    : '[Скрытый источник с ПДн — только в официальной сборке]';
+  const nextSettings: CompilerSettings = { ...template.settings };
+  delete nextSettings.projectBaseDir;
+
+  return {
+    ...template,
+    projectBaseDir: undefined,
+    projectFolderName: undefined,
+    settings: nextSettings,
+    sections: template.sections.map((sec) => {
+      const autoSig =
+        sec.containsPii === undefined &&
+        (isSignatureSheetName(sec.title) ||
+          (sec.sourcesMeta.length > 0 &&
+            sec.sourcesMeta.every((m) => isSignatureSheetName(m.fileName || m.relativePath || ''))));
+      const isPii = sec.containsPii === true || autoSig;
+      if (!isPii) {
+        return {
+          ...sec,
+          sourcesMeta: sec.sourcesMeta.map((m) => {
+            const copy = { ...m };
+            delete copy.absolutePath;
+            return copy;
+          }),
+        };
+      }
+      return {
+        ...sec,
+        containsPii: true,
+        bannerNote: undefined,
+        cloudLinks: [],
+        showCloudPanel: false,
+        sourcesMeta: [
+          {
+            kind: 'missing_file',
+            fileName: redactedLabel,
+            fileType: 'pdf',
+            mode: 'vector',
+            bwScan: false,
+            pageRange: '',
+            inlineHeading: '',
+            inlineText: '',
+            excluded: true,
+          },
+        ],
+      };
+    }),
+  };
+}
+
+function isAbsoluteOsPath(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  return (
+    /^[a-zA-Z]:[\\/]/.test(trimmed) ||
+    trimmed.startsWith('\\\\') ||
+    trimmed.startsWith('/')
+  );
+}
+
+/**
+ * Resolves the clearest available local path for a source item:
+ * 1. Explicit absolutePath (from desktop/MCP/JSON) or already-absolute relativePath.
+ * 2. Joins optional user-configured `projectBaseDir` (e.g. `C:\Appeals\2026` or `/home/user/Appeals`)
+ *    with `relativePath`, avoiding duplicate `projectFolderName` prefix and matching OS separator (`\` vs `/`).
+ * 3. Prefixes `projectFolderName` when browser sandbox only exposes folder-relative paths.
+ * 4. Falls back to `relativePath` or `fileName`.
+ */
+export function resolveSourceDisplayPath(
+  src: Pick<SourceItem, 'fileName' | 'relativePath' | 'absolutePath'>,
+  projectFolderName?: string,
+  projectBaseDir?: string,
+): { displayPath: string; isAbsolute: boolean } {
+  const absCandidate = (src.absolutePath || '').trim();
+  if (absCandidate && isAbsoluteOsPath(absCandidate)) {
+    return { displayPath: absCandidate, isAbsolute: true };
+  }
+
+  const rawRel = (src.relativePath || src.fileName || '').trim();
+  if (rawRel && isAbsoluteOsPath(rawRel)) {
+    return { displayPath: rawRel, isAbsolute: true };
+  }
+
+  const normRel = normalizeRelativePath(rawRel || src.fileName || '');
+  const cleanBase = (projectBaseDir || '').trim().replace(/[\\/]+$/, '');
+  const cleanFolder = (projectFolderName || '').trim().replace(/[\\/]+/g, '');
+
+  if (cleanBase) {
+    const useBackslash = /^[a-zA-Z]:\\/.test(cleanBase) || cleanBase.startsWith('\\\\') || (cleanBase.includes('\\') && !cleanBase.includes('/'));
+    const sep = useBackslash ? '\\' : '/';
+    const baseTail = cleanBase.split(/[\\/]/).filter(Boolean).pop() || '';
+    let relTail = normRel;
+    if (baseTail && relTail.toLowerCase().startsWith(`${baseTail.toLowerCase()}/`)) {
+      relTail = relTail.slice(baseTail.length + 1);
+    } else if (
+      cleanFolder &&
+      baseTail.toLowerCase() !== cleanFolder.toLowerCase() &&
+      !relTail.toLowerCase().startsWith(`${cleanFolder.toLowerCase()}/`)
+    ) {
+      relTail = `${cleanFolder}/${relTail}`;
+    }
+    const joinedTail = useBackslash ? relTail.replace(/\//g, '\\') : relTail;
+    const joined = joinedTail ? `${cleanBase}${sep}${joinedTail}` : cleanBase;
+    return { displayPath: joined, isAbsolute: isAbsoluteOsPath(cleanBase) };
+  }
+
+  if (cleanFolder && normRel) {
+    if (normRel.toLowerCase().startsWith(`${cleanFolder.toLowerCase()}/`)) {
+      return { displayPath: normRel, isAbsolute: false };
+    }
+    return { displayPath: `${cleanFolder}/${normRel}`, isAbsolute: false };
+  }
+
+  return { displayPath: normRel || src.fileName || '', isAbsolute: false };
 }
 
 /**
@@ -206,6 +435,7 @@ export function buildProjectFileName(
   extraTag?: string,
   timestamp?: Date | number,
   locale: AppLocale = 'ru',
+  buildAudience: BuildAudience = 'official',
 ): string {
   const cleaned = String(projectTitle || '')
     .trim()
@@ -213,6 +443,7 @@ export function buildProjectFileName(
     .replace(/\s+/g, '_')
     .slice(0, 72);
   const base = cleaned || (locale === 'en' ? 'Appeal_Project' : 'Проект_обращения');
+  const audienceTag = buildAudience === 'public_no_pii' ? '_PUBLIC_NO_PII' : '';
 
   if (kind === 'project_json') {
     const stamp = formatFileTimestamp(timestamp ?? Date.now());
@@ -221,9 +452,9 @@ export function buildProjectFileName(
   }
   if (kind === 'uncompressed_pdf') {
     const origTag = locale === 'en' ? 'ORIGINAL' : 'ОРИГИНАЛ';
-    return `${base}_${origTag}${extraTag ? `_${extraTag}` : ''}.pdf`;
+    return `${base}${audienceTag}_${origTag}${extraTag ? `_${extraTag}` : ''}.pdf`;
   }
-  return `${base}${extraTag ? `_${extraTag}` : ''}.pdf`;
+  return `${base}${audienceTag}${extraTag ? `_${extraTag}` : ''}.pdf`;
 }
 
 export const A4_PORTRAIT = { width: 595.28, height: 841.89 } as const;
@@ -1441,6 +1672,27 @@ export const COMFORT_AUTO_TUNE_QUALITY = 0.24;
 export const MAX_AUTO_TUNE_QUALITY = 0.9;
 export const AUTO_TUNE_MAX_ITERATIONS = 14;
 
+export interface AutoFitStartCeiling {
+  resPx: number;
+  jpegQual: number;
+}
+
+/**
+ * Computes a high-quality starting ceiling (width & JPEG quality) for auto-fit based on the
+ * selected portal size budget. Prevents builds from staying stuck at previously squeezed
+ * 2 MB settings (e.g. 800px / 0.24 -> 1.85 MB) when the user raises the target limit to 5 MB or 10 MB.
+ */
+export function getAutoFitCeilingForLimitKB(limitKB: number): AutoFitStartCeiling {
+  const safe = Math.max(150, Number.isFinite(limitKB) ? limitKB : 1945);
+  if (safe <= 2500) {
+    return { resPx: 1650, jpegQual: 0.72 };
+  }
+  if (safe <= 6000) {
+    return { resPx: 2050, jpegQual: 0.85 };
+  }
+  return { resPx: MAX_AUTO_TUNE_RES_PX, jpegQual: MAX_AUTO_TUNE_QUALITY };
+}
+
 export interface AutoTuneProbeMetrics {
   totalKB: number;
   vectorKB: number;
@@ -1752,21 +2004,51 @@ export function buildSummaryText(params: {
   totalKB: number;
   sha256Hex: string;
   locale?: AppLocale;
+  buildAudience?: BuildAudience;
+  redactedPiiSectionsCount?: number;
 }): string {
-  const { sections, totalPages, totalKB, sha256Hex, locale = 'ru' } = params;
+  const {
+    sections,
+    totalPages,
+    totalKB,
+    sha256Hex,
+    locale = 'ru',
+    buildAudience = 'official',
+    redactedPiiSectionsCount = 0,
+  } = params;
   const isEn = locale === 'en';
   const lines: string[] = [];
-  lines.push(
-    isEn
-      ? `Petition Attachment: Compiled Single PDF Package (${totalPages} pp., ${totalKB} KB, SHA-256 checksum: ${sha256Hex}).`
-      : `Приложение к обращению: Единый скомпилированный PDF-документ (${totalPages} л., ${totalKB} КБ, контрольная сумма SHA-256: ${sha256Hex}).`,
-  );
+  if (buildAudience === 'public_no_pii') {
+    lines.push(
+      isEn
+        ? `Public Review Copy (Personal Data Redacted): Compiled PDF Package (${totalPages} pp., ${totalKB} KB, SHA-256 checksum: ${sha256Hex}).`
+        : `Публичная копия для ознакомления (без ПДн): скомпилированный PDF-документ (${totalPages} л., ${totalKB} КБ, контрольная сумма SHA-256: ${sha256Hex}).`,
+    );
+    if (redactedPiiSectionsCount > 0) {
+      lines.push(
+        isEn
+          ? `Privacy notice: ${redactedPiiSectionsCount} PII-marked ${redactedPiiSectionsCount === 1 ? 'section' : 'sections'} (such as signature sheets) were excluded from this public review copy under GDPR / 152-FZ and remain only in the Official submission PDF.`
+          : `Защита ПДн: ${redactedPiiSectionsCount} ${
+              redactedPiiSectionsCount === 1
+                ? 'раздел с персональными данными'
+                : 'раздела(ов) с персональными данными'
+            } (в т.ч. подписные листы) исключены из публичной версии (ФЗ-152 / GDPR) и включены только в официальный пакет для ведомства.`,
+      );
+    }
+  } else {
+    lines.push(
+      isEn
+        ? `Petition Attachment: Compiled Single PDF Package (${totalPages} pp., ${totalKB} KB, SHA-256 checksum: ${sha256Hex}).`
+        : `Приложение к обращению: Единый скомпилированный PDF-документ (${totalPages} л., ${totalKB} КБ, контрольная сумма SHA-256: ${sha256Hex}).`,
+    );
+  }
 
   const secsWithLinks = sections.filter(
     (s) =>
       !s.excluded &&
+      !isSectionHiddenByAudience(s, buildAudience) &&
       s.sources.some((src) => isSourceCompilable(src)) &&
-      s.cloudLinks.some((l) => l.url && l.url.trim().length > 0),
+      (s.cloudLinks || []).some((l) => l.url && l.url.trim().length > 0),
   );
 
   if (secsWithLinks.length > 0) {
@@ -1811,15 +2093,19 @@ export function scanPrivacyRisks(
       ...includedSources.map((s) => `${s.fileName} ${s.relativePath || ''}`),
     ].join(' ');
 
-    if (signSheetRe.test(titleAndFiles)) {
+    if (sec.containsPii !== false && (sec.containsPii === true || signSheetRe.test(titleAndFiles))) {
       risks.push({
         sectionId: sec.id,
         sectionTitle: sec.title,
         severity: 'high',
         code: 'signature_sheet',
         message: isEn
-          ? 'This section appears to be a Signature Sheet. Before publishing to a public repository (GitHub / GitVerse), replace scanned names and signatures with an anonymized summary certificate.'
-          : 'Раздел похож на «Подписной лист». Перед публикацией в открытый репозиторий (GitHub / GitVerse) замените сканы с ФИО и подписями на обезличенную справку (ст. 10.1 ФЗ-152).',
+          ? sec.containsPii === true && !signSheetRe.test(titleAndFiles)
+            ? 'Section is marked as containing Personal Data (PII). Use "Public (No PII)" build mode before sharing with supporters or publishing online.'
+            : 'This section appears to be a Signature Sheet. Switch to "Public (No PII)" build mode when sharing with supporters or publishing online (GDPR / 152-FZ).'
+          : sec.containsPii === true && !signSheetRe.test(titleAndFiles)
+            ? 'Раздел помечен как содержащий ПДн. Для показа группе поддержки или публикации переключите сборку в режим «Публичная (без ПДн)».'
+            : 'Раздел похож на «Подписной лист». Для ознакомления группы поддержки или публикации используйте режим «Публичная (без ПДн)» (ст. 10.1 ФЗ-152 / GDPR).',
       });
     }
 
@@ -2487,6 +2773,7 @@ export function serializeProjectConfig(
       ? Math.trunc(timestamps.createdAtUnix)
       : savedAtUnix;
 
+  const cleanBaseDir = (settings.projectBaseDir || '').trim();
   return {
     format: PROJECT_CONFIG_FORMAT,
     version: 6,
@@ -2497,6 +2784,7 @@ export function serializeProjectConfig(
     projectTitle: projectTitle.trim() || getDefaultProjectTitle(locale),
     ...(projectTitleLocked ? { projectTitleLocked: true } : {}),
     ...(projectFolderName.trim() ? { projectFolderName: projectFolderName.trim() } : {}),
+    ...(cleanBaseDir ? { projectBaseDir: cleanBaseDir } : {}),
     settings: { ...settings },
     sections: sections.map((s) => ({
       ...(isChapterDivider(s) ? { sectionKind: 'chapter_divider' as const } : {}),
@@ -2515,10 +2803,14 @@ export function serializeProjectConfig(
       cloudIntro: s.cloudIntro,
       cloudLinks: s.cloudLinks.map((l) => ({ label: l.label, url: l.url })),
       ...(s.excluded ? { excluded: true } : {}),
+      ...(typeof s.containsPii === 'boolean' ? { containsPii: s.containsPii } : {}),
       sourcesMeta: s.sources.map((src) => ({
         kind: src.kind,
         fileName: src.fileName,
         ...(src.relativePath ? { relativePath: normalizeRelativePath(src.relativePath) } : {}),
+        ...(src.absolutePath && src.absolutePath.trim()
+          ? { absolutePath: src.absolutePath.trim() }
+          : {}),
         ...(typeof src.fileSizeBytes === 'number' && src.fileSizeBytes > 0
           ? { fileSizeBytes: src.fileSizeBytes }
           : {}),
@@ -2805,6 +3097,7 @@ function normalizeImportedSourceEntry(
 
   const lastModified = parseUnixMs(rawEntry.lastModified);
   const handleId = readFirstNonEmptyString(rawEntry, ['handleId']);
+  const absolutePath = readFirstNonEmptyString(rawEntry, ['absolutePath', 'fullPath']);
 
   return {
     source: {
@@ -2814,6 +3107,7 @@ function normalizeImportedSourceEntry(
       fileHandle: null,
       fileName,
       relativePath: normRel || fileName,
+      ...(absolutePath ? { absolutePath } : {}),
       fileSizeBytes: sizeBytes,
       lastModified,
       handleId,
@@ -2987,6 +3281,25 @@ export function mergeImportedProjectConfig(
     if (savedAutoFit !== undefined) {
       settingsPatch.autoFit = savedAutoFit;
     }
+
+    const rawAudience = readFirstString(st, ['buildAudience', 'audience'])?.trim().toLowerCase();
+    if (rawAudience === 'public_no_pii' || rawAudience === 'public' || rawAudience === 'supporters') {
+      settingsPatch.buildAudience = 'public_no_pii';
+    } else if (rawAudience === 'official' || rawAudience === 'full') {
+      settingsPatch.buildAudience = 'official';
+    }
+
+    const savedPlaceholders = parseBooleanLike(st.insertPiiPlaceholders);
+    if (savedPlaceholders !== undefined) {
+      settingsPatch.insertPiiPlaceholders = savedPlaceholders;
+    }
+
+    const savedBaseDir =
+      readFirstString(st, ['projectBaseDir'])?.trim() ||
+      (rootObj ? readFirstString(rootObj, ['projectBaseDir'])?.trim() : undefined);
+    if (savedBaseDir) {
+      settingsPatch.projectBaseDir = savedBaseDir;
+    }
   } else {
     defaultsAppliedCount += 1;
   }
@@ -3037,6 +3350,9 @@ export function mergeImportedProjectConfig(
         : rawSecIncluded !== undefined
           ? !rawSecIncluded
           : undefined;
+    const savedContainsPii = parseBooleanLike(
+      rawSaved.containsPii ?? rawSaved.hasPii ?? rawSaved.piiOnly,
+    );
 
     const match = savedTitle ? nextSections.find((s) => s.title === savedTitle) : undefined;
     if (match) {
@@ -3049,6 +3365,7 @@ export function mergeImportedProjectConfig(
       if (chapterSubtitle !== undefined) match.chapterSubtitle = chapterSubtitle;
       if (includeChapterToc !== undefined) match.includeChapterToc = includeChapterToc;
       if (savedExcluded !== undefined) match.excluded = savedExcluded || undefined;
+      if (savedContainsPii !== undefined) match.containsPii = savedContainsPii;
       if (savedShowCloud !== undefined) {
         match.showCloudPanel = savedShowCloud;
       } else if (cloudInfo.hasActiveUrl) {
@@ -3167,6 +3484,7 @@ export function mergeImportedProjectConfig(
       cloudLinks: restoredKind ? [] : cloudInfo.links,
       lastSectionKB: null,
       ...(savedExcluded ? { excluded: true } : {}),
+      ...(savedContainsPii !== undefined ? { containsPii: savedContainsPii } : {}),
       sources: restoredKind ? [] : restoredSources,
     });
   }

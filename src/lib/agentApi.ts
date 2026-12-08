@@ -16,13 +16,17 @@ import type {
 import type { AppLocale } from '../i18n/locale';
 import {
   countExcludedItems,
+  countPiiSections,
   getPortalPresets,
   isChapterDivider,
   isSectionCompilable,
   isSectionExcluded,
+  isSectionHiddenByAudience,
+  isSectionMarkedPii,
   isSourceExcluded,
   normalizePageRotation,
 } from './compilerLogic';
+import { buildPreflightReport, type PreflightReport } from './preflightCheck';
 
 export type StudioViewId = 'compiler' | 'templates' | 'methodology' | 'publish' | 'help';
 
@@ -50,6 +54,8 @@ export interface AgentSectionSummary {
   title: string;
   sectionKind: 'document' | 'chapter_divider';
   excluded: boolean;
+  containsPii: boolean;
+  hiddenByPublicMode: boolean;
   compilable: boolean;
   pageOrientation: SectionItem['pageOrientation'];
   headerMode: BannerMode;
@@ -76,6 +82,16 @@ export interface AgentStateSnapshot {
     excludedSources: number;
     includedSections: number;
   };
+  piiCounts: {
+    totalPii: number;
+    activePii: number;
+  };
+  history: {
+    canUndo: boolean;
+    canRedo: boolean;
+    undoDepth: number;
+    redoDepth: number;
+  };
   sections: AgentSectionSummary[];
   privacyRisks: Array<{
     sectionId: number;
@@ -83,12 +99,15 @@ export interface AgentStateSnapshot {
     severity: PrivacyRisk['severity'];
     message: string;
   }>;
+  preflight: PreflightReport;
   compilation: {
     totalKB: number;
     totalPages: number;
     vectorKB: number;
     rasterKB: number;
     isUncompressed: boolean;
+    buildAudience: 'official' | 'public_no_pii';
+    redactedPiiSectionsCount: number;
     sha256Hex: string;
     summaryText: string;
     isStale: boolean;
@@ -154,6 +173,7 @@ export interface AppealCompilerAgentApi {
   }) => { sectionId: number; index: number };
   updateSection: (sectionId: number, patch: Partial<SectionItem>) => boolean;
   setSectionExcluded: (sectionId: number, excluded: boolean) => boolean;
+  setSectionContainsPii: (sectionId: number, containsPii: boolean) => boolean;
   setSourceExcluded: (sectionId: number, sourceId: number, excluded: boolean) => boolean;
   enableAll: () => void;
   reorderSection: (fromIndex: number, toIndex: number) => boolean;
@@ -171,6 +191,8 @@ export interface AppealCompilerAgentApi {
   };
   compile: (options?: { mode?: CompileMode; autoFit?: boolean }) => Promise<AgentCompileResult>;
   downloadPdf: () => boolean;
+  undo: () => boolean;
+  redo: () => boolean;
 }
 
 export const AGENT_API_VERSION = '1.0.0';
@@ -244,6 +266,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'addChapterDivider({ title, subtitle?, includeToc? })',
       'updateSection(sectionId, patch)',
       'setSectionExcluded(sectionId, excluded)',
+      'setSectionContainsPii(sectionId, containsPii)',
       'setSourceExcluded(sectionId, sourceId, excluded)',
       'enableAll()',
       'reorderSection(fromIndex, toIndex)',
@@ -255,6 +278,8 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'importProjectJson(jsonOrObject)',
       'compile({ mode?, autoFit? })',
       'downloadPdf()',
+      'undo()',
+      'redo()',
     ],
   };
 }
@@ -273,6 +298,8 @@ export function buildAgentStateSnapshot(params: {
   compilation: CompilationResult | null;
   summaryText: string;
   isCompilationStale: boolean;
+  undoDepth?: number;
+  redoDepth?: number;
 }): AgentStateSnapshot {
   const {
     locale,
@@ -288,6 +315,8 @@ export function buildAgentStateSnapshot(params: {
     compilation,
     summaryText,
     isCompilationStale,
+    undoDepth = 0,
+    redoDepth = 0,
   } = params;
 
   return {
@@ -302,12 +331,21 @@ export function buildAgentStateSnapshot(params: {
     statusMessage,
     hasActiveSources: sections.some((s) => isSectionCompilable(s)),
     excludedCounts: countExcludedItems(sections),
+    piiCounts: countPiiSections(sections),
+    history: {
+      canUndo: undoDepth > 0,
+      canRedo: redoDepth > 0,
+      undoDepth,
+      redoDepth,
+    },
     sections: sections.map((sec, index) => ({
       index,
       id: sec.id,
       title: sec.title,
       sectionKind: isChapterDivider(sec) ? 'chapter_divider' : 'document',
       excluded: isSectionExcluded(sec),
+      containsPii: isSectionMarkedPii(sec),
+      hiddenByPublicMode: isSectionHiddenByAudience(sec, settings.buildAudience ?? 'official'),
       compilable: isSectionCompilable(sec),
       pageOrientation: sec.pageOrientation || 'auto',
       headerMode: sec.headerMode,
@@ -341,6 +379,13 @@ export function buildAgentStateSnapshot(params: {
       severity: r.severity,
       message: r.message,
     })),
+    preflight: buildPreflightReport({
+      sections,
+      settings,
+      compilation,
+      isCompilationStale,
+      locale,
+    }),
     compilation: compilation
       ? {
           totalKB: compilation.totalKB,
@@ -348,6 +393,8 @@ export function buildAgentStateSnapshot(params: {
           vectorKB: compilation.vectorKB,
           rasterKB: compilation.rasterKB,
           isUncompressed: Boolean(compilation.isUncompressed),
+          buildAudience: compilation.buildAudience ?? 'official',
+          redactedPiiSectionsCount: compilation.redactedPiiSectionsCount ?? 0,
           sha256Hex: compilation.sha256Hex,
           summaryText,
           isStale: isCompilationStale,

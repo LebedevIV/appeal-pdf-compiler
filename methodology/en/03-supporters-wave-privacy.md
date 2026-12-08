@@ -42,5 +42,24 @@ To give a collective petition maximum evidentiary weight and protect against adm
 * **100% Local Processing:** Appeal PDF Compiler runs entirely in your browser — raw scans, signatures, and personal data are never uploaded to third-party servers.
 * **Two-Edition Rule:**
   1. **Official Filing Edition (Private):** Sent exclusively to the authorized public authority, containing wet-ink signature sheets and full coordinator contact details.
-  2. **Public Open-Source Edition (Anonymized):** Published in GitHub/GitVerse Releases with signature scans, personal phone numbers, and street/apartment addresses completely removed or replaced by an anonymized summary certificate.
+  2. **Public Open-Source & Supporters Edition (Anonymized):** Shared with supporters, journalists, and published in GitHub/GitVerse Releases with signature scans, personal phone numbers, and street/apartment addresses completely removed or replaced by an anonymized redaction notice.
 * **Never commit raw personal data to Git.** Git history is permanent — always run the built-in Privacy Scanner before committing or publishing a release.
+
+---
+
+## 4. Sharing With Supporters Without Exposing Personal Data (Public Build Mode & Exclude Toggles)
+
+In real civic campaigns, your **supporters group, co-organizers, or community chat need to review the full petition text and evidentiary exhibits**, yet **must not receive raw signature sheets** or documents containing other citizens' personal data (full names, phone numbers, home addresses, wet-ink signatures — GDPR / FZ-152 data-minimization rules).
+
+**Appeal PDF Compiler** handles this directly inside the same workspace — **without duplicating project folders or deleting files**:
+
+1. **1-Click "Public (No PII)" Build Audience (Recommended):**
+   * Signature sheet sections are auto-detected and marked with the **`PII`** shield badge; you can also toggle **`PII`** on any other sensitive section (personal certificates, IDs, private correspondence).
+   * Switch the Build Audience control from **Official** to **Public (No PII)** and click **Compile Public PDF**:
+     * the exported filename automatically appends `_PUBLIC_NO_PII.pdf` so you can never mix up public and official copies;
+     * every `PII` section is replaced with a crisp 1-page vector redaction notice explaining that personal data was withheld for supporters/public review under GDPR / FZ-152 (or omitted entirely if you uncheck placeholder pages);
+     * private cloud links, PII filenames, and any local base folder paths are automatically stripped from the text inventory and embedded PDF metadata (`APC1:`).
+   * Switch back to **Official** whenever you are ready to compile the full filing for the government portal — none of your manual toggles or files are altered.
+2. **Per-Section & Per-Item Exclude Switches:**
+   * When you need fine-grained control (for instance, hiding one specific exhibit for a certain agency or temporarily excluding an unfinished attachment), click the exclude switch on any section card or individual file row — it turns shaded gray and is skipped during compilation without deleting the source.
+

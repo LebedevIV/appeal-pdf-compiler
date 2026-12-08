@@ -15,6 +15,7 @@ import type {
 import {
   DEFAULT_FOLDER_PROJECT_FILENAME,
   DEFAULT_SETTINGS,
+  countPiiSections,
   createEmptyCache,
   detectFileType,
   mergeImportedProjectConfig,
@@ -38,7 +39,7 @@ function isSupportedDocumentName(name: string): boolean {
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 export const MCP_SERVER_NAME = 'appeal-pdf-compiler-local';
-export const MCP_SERVER_VERSION = '5.4.0';
+export const MCP_SERVER_VERSION = '5.5.0';
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -138,6 +139,17 @@ export const MCP_TOOL_DEFINITIONS = [
         targetLimitKB: { type: 'number' },
         compileMode: { type: 'string', enum: ['compressed', 'uncompressed'], default: 'compressed' },
         autoFit: { type: 'boolean', default: true },
+        buildAudience: {
+          type: 'string',
+          enum: ['official', 'public_no_pii'],
+          default: 'official',
+          description: 'Use public_no_pii to automatically redact PII/signature-sheet sections for supporters review.',
+        },
+        insertPiiPlaceholders: { type: 'boolean', default: true },
+        projectBaseDir: {
+          type: 'string',
+          description: 'Optional local disk root directory for displaying full OS paths in the UI.',
+        },
         sections: {
           type: 'array',
           items: {
@@ -146,6 +158,10 @@ export const MCP_TOOL_DEFINITIONS = [
               title: { type: 'string' },
               sectionKind: { type: 'string', enum: ['document', 'chapter_divider'] },
               excluded: { type: 'boolean' },
+              containsPii: {
+                type: 'boolean',
+                description: 'Mark section as containing PII (auto-redacted in public_no_pii builds).',
+              },
               headerMode: { type: 'string', enum: ['top_banner', 'bottom_banner', 'cover_page', 'none'] },
               bannerNote: { type: 'string' },
               inlineHeading: { type: 'string' },
@@ -522,13 +538,22 @@ function executeToolCall(
             cloudLinks,
             lastSectionKB: null,
             ...(s.excluded ? { excluded: true } : {}),
+            ...(typeof s.containsPii === 'boolean' ? { containsPii: s.containsPii } : {}),
             sources,
           };
         });
 
       const projectTitle = String(args.projectTitle || 'Appeal Package');
+      const finalSettings: CompilerSettings = {
+        ...settings,
+        buildAudience: args.buildAudience === 'public_no_pii' ? 'public_no_pii' : 'official',
+        insertPiiPlaceholders: args.insertPiiPlaceholders !== false,
+        ...(typeof args.projectBaseDir === 'string' && args.projectBaseDir.trim()
+          ? { projectBaseDir: args.projectBaseDir.trim() }
+          : {}),
+      };
       const config = serializeProjectConfig(
-        settings,
+        finalSettings,
         sections,
         projectTitle,
         '',
@@ -574,9 +599,12 @@ function executeToolCall(
         locale,
       );
       const risks = scanPrivacyRisks(imported.sections, locale);
+      const piiCounts = countPiiSections(imported.sections);
       return {
         locale,
         sectionCount: imported.sections.length,
+        piiSectionCount: piiCounts.activePii,
+        recommendedPublicBuild: piiCounts.activePii > 0 ? 'public_no_pii' : 'official',
         riskCount: risks.length,
         hasHighRisk: risks.some((r) => r.severity === 'high'),
         risks,

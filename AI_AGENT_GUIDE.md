@@ -59,9 +59,11 @@ const state = api.getState();
 api.setLocale('en'); // or 'ru'
 api.setProjectTitle('Collective Petition on Urban Safety', true);
 api.setSettings({
-  preset: '1945',        // '1945' (2 MB), '4850' (5 MB), '9800' (10 MB), or custom
+  preset: '1945',              // '1945' (2 MB), '4850' (5 MB), '9800' (10 MB), or custom
   targetLimitKB: 1945,
-  compileMode: 'compressed', // or 'uncompressed' for Master PDF
+  compileMode: 'compressed',   // or 'uncompressed' for Master PDF
+  buildAudience: 'official',   // or 'public_no_pii' for supporters / public open-source review
+  insertPiiPlaceholders: true, // insert 1-page GDPR/FZ-152 notice for redacted PII sections
   autoFit: true,
   pageNumberPos: 'bottom_right',
 });
@@ -87,22 +89,26 @@ api.addChapterDivider({
   includeToc: true,
 });
 
-// 5. Temporarily exclude or re-enable any section or individual source without deleting it
+// 5. Mark PII sections (signature sheets are auto-detected) or exclude individual sections/sources
+api.setSectionContainsPii(appendixId, true);  // redacted automatically in 'public_no_pii' mode
 api.setSectionExcluded(appendixId, true);
 api.setSectionExcluded(appendixId, false);
 api.setSourceExcluded(sectionId, sourceId, true);
 api.enableAll();
 
-// 6. Reorder, auto-sort appendices (1,2,3 / A-Z / А-Я), or remove
+// 6. Reorder, auto-sort appendices (1,2,3 / A-Z / А-Я), remove, or undo/redo
 api.sortAppendices();
 api.reorderSection(2, 1);
 api.removeSection(appendixId);
+api.undo(); // restores removed section without detaching local file handles
+api.redo();
 
 // 7. Declarative project import/export (v6 JSON schema, backwards-compatible with v1-v5)
 const projectJson = api.exportProjectJson();
 api.importProjectJson(projectJson);
 
-// 8. Compile PDF and retrieve byte size, page count, SHA-256, and inventory text
+// 8. Check pre-flight readiness, compile PDF, and retrieve size, pages, SHA-256 & inventory
+const preflight = api.getState().preflight; // { status: 'ready'|'warn'|'blocker'|'empty', blockerCount, warnCount, issues }
 const result = await api.compile({ mode: 'compressed', autoFit: true });
 // -> { ok: true, totalKB: 412, totalPages: 18, vectorKB: 95, rasterKB: 317, sha256Hex: '...', summaryText: '...' }
 

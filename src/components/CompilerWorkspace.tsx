@@ -5,15 +5,14 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Bookmark,
   Check,
   ChevronDown,
   ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   Download,
-  ExternalLink,
-  FileArchive,
   FileCode2,
   FilePlus2,
   FileText,
@@ -25,20 +24,20 @@ import {
   Layers,
   Loader2,
   PanelLeft,
+  Redo2,
   RefreshCw,
-  ShieldAlert,
-  SlidersHorizontal,
+  Search,
   Sparkles,
   Trash2,
   Undo2,
   Upload,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import type {
+  BuildAudience,
   CompilationResult,
-  CompileMode,
   CompilerSettings,
-  PageNumberPosition,
   PrivacyRisk,
   ReorderAction,
   SectionItem,
@@ -47,32 +46,23 @@ import {
   DEFAULT_NAV_WIDTH,
   clampNavWidth,
   countExcludedItems,
-  formatSizeBadge,
   getChapterChildTitles,
-  getPortalPresets,
   isChapterDivider,
   isSectionCompilable,
 } from '../lib/compilerLogic';
 import { collectFilesFromDirectoryHandle } from '../lib/handleVault';
-import { groupPortalPresetsByRegion } from '../lib/portalPresets';
+import type { OptimizationActionKind } from '../lib/sizeBudget';
 import {
-  buildSizeBreakdown,
-  type BreakdownColorToken,
-  type OptimizationActionKind,
-} from '../lib/sizeBudget';
+  computeSectionFilterCounts,
+  filterSectionIndices,
+  type SectionQuickFilter,
+} from '../lib/sectionFilter';
+import { CompileControlRail } from './CompileControlRail';
+import { PagePreviewLightbox } from './PagePreviewLightbox';
 import { SectionCard } from './SectionCard';
 import { SectionNavDrawer } from './SectionNavDrawer';
 import { useLocale } from '../i18n/LocaleContext';
 import { getIntlLocaleTag } from '../i18n/locale';
-
-const BREAKDOWN_BAR_COLORS: Record<BreakdownColorToken, string> = {
-  navy: 'bg-[#0f2942]',
-  sky: 'bg-sky-600',
-  emerald: 'bg-emerald-600',
-  amber: 'bg-amber-500',
-  violet: 'bg-violet-600',
-  slate: 'bg-slate-400',
-};
 
 const NAV_WIDTH_STORAGE_KEY = 'appeal_compiler_nav_width_px';
 
@@ -150,6 +140,12 @@ interface CompilerWorkspaceProps {
   onExtractSourceToSection: (secIndex: number, srcIndex: number) => void;
   lastMergeUndoLabel: string | null;
   onUndoLastMerge: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  onUndo: () => void;
+  onRedo: () => void;
   onRemoveSection: (index: number) => void;
   onAddFilesToSection: (sectionId: number) => void;
   onDropFilesToSection: (
@@ -234,6 +230,12 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onExtractSourceToSection,
   lastMergeUndoLabel,
   onUndoLastMerge,
+  canUndo,
+  canRedo,
+  undoLabel,
+  redoLabel,
+  onUndo,
+  onRedo,
   onRemoveSection,
   onAddFilesToSection,
   onDropFilesToSection,
@@ -255,30 +257,62 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onOpenPrivacyView,
 }) => {
   const { locale, t } = useLocale();
-  const portalPresets = getPortalPresets(locale);
-  const portalPresetGroups = useMemo(
-    () => groupPortalPresetsByRegion(portalPresets),
-    [portalPresets],
-  );
-  const sizeBreakdown = useMemo(
-    () =>
-      buildSizeBreakdown(
-        sections,
-        compilation?.sectionSizes ?? null,
-        settings.targetLimitKB,
-        locale,
-      ),
-    [sections, compilation?.sectionSizes, settings.targetLimitKB, locale],
-  );
   const intlTag = getIntlLocaleTag(locale);
   const [isDragging, setIsDragging] = useState(false);
   const [selectedPreviewIdx, setSelectedPreviewIdx] = useState(0);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [isNavOpen, setIsNavOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
   );
   const [navWidth, setNavWidth] = useState<number>(() => loadSavedNavWidth());
   const [showIntroBanner, setShowIntroBanner] = useState(false);
+  const [sectionSearchQuery, setSectionSearchQuery] = useState('');
+  const [sectionQuickFilter, setSectionQuickFilter] = useState<SectionQuickFilter>('all');
+  const [collapsedSectionIds, setCollapsedSectionIds] = useState<Record<number, boolean>>({});
+
+  const sectionFilterCounts = useMemo(
+    () => computeSectionFilterCounts(sections),
+    [sections],
+  );
+  const visibleSectionIndices = useMemo(
+    () =>
+      filterSectionIndices(sections, {
+        query: sectionSearchQuery,
+        filter: sectionQuickFilter,
+        projectFolderName,
+        projectBaseDir: settings.projectBaseDir,
+      }),
+    [sections, sectionSearchQuery, sectionQuickFilter, projectFolderName, settings.projectBaseDir],
+  );
+  const collapsibleSections = useMemo(
+    () => sections.filter((s) => !isChapterDivider(s)),
+    [sections],
+  );
+  const allSectionsCollapsed =
+    collapsibleSections.length > 0 &&
+    collapsibleSections.every((s) => Boolean(collapsedSectionIds[s.id]));
+  const isFilterActive =
+    sectionSearchQuery.trim().length > 0 || sectionQuickFilter !== 'all';
+
+  const handleToggleSectionCollapse = (sectionId: number) => {
+    setCollapsedSectionIds((prev) => ({
+      ...prev,
+      [sectionId]: !prev[sectionId],
+    }));
+  };
+
+  const handleToggleCollapseAll = () => {
+    if (allSectionsCollapsed) {
+      setCollapsedSectionIds({});
+      return;
+    }
+    const next: Record<number, boolean> = {};
+    for (const s of collapsibleSections) {
+      next[s.id] = true;
+    }
+    setCollapsedSectionIds(next);
+  };
 
   const handleResizeNavWidth = (nextWidth: number) => {
     const clamped = clampNavWidth(
@@ -320,6 +354,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
 
   useEffect(() => {
     if (!scrollRequest) return;
+    setCollapsedSectionIds((prev) =>
+      prev[scrollRequest.sectionId] ? { ...prev, [scrollRequest.sectionId]: false } : prev,
+    );
     const rafId = window.requestAnimationFrame(() => {
       scrollCenterPaneToElement(document.getElementById(`sec-card-${scrollRequest.sectionId}`));
     });
@@ -328,7 +365,20 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
 
   const handleJumpToSection = (sectionId: number) => {
     onSelectSection(sectionId);
-    scrollCenterPaneToElement(document.getElementById(`sec-card-${sectionId}`));
+    setCollapsedSectionIds((prev) =>
+      prev[sectionId] ? { ...prev, [sectionId]: false } : prev,
+    );
+    const isHiddenByFilter =
+      isFilterActive && !visibleSectionIndices.some((idx) => sections[idx]?.id === sectionId);
+    if (isHiddenByFilter) {
+      setSectionSearchQuery('');
+      setSectionQuickFilter('all');
+      window.requestAnimationFrame(() => {
+        scrollCenterPaneToElement(document.getElementById(`sec-card-${sectionId}`));
+      });
+    } else {
+      scrollCenterPaneToElement(document.getElementById(`sec-card-${sectionId}`));
+    }
     onFlashSection(sectionId);
   };
 
@@ -493,14 +543,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
     }
   };
 
-  const totalKB = compilation ? compilation.totalKB : 0;
-  const limitKB = settings.targetLimitKB || 1945;
-  const compileMode: CompileMode = settings.compileMode ?? 'compressed';
-  const autoFitEnabled = settings.autoFit ?? true;
-  const isMasterModeSelected = compileMode === 'uncompressed';
-  const isCompiledMaster = Boolean(compilation?.isUncompressed);
-  const pct = compilation ? Math.min(100, Math.round((totalKB / limitKB) * 100)) : 0;
-  const isOverLimit = compilation !== null && !isCompiledMaster && totalKB > limitKB;
+  const buildAudience: BuildAudience = settings.buildAudience ?? 'official';
   const hasActiveSources = sections.some((s) => isSectionCompilable(s));
   const { excludedSections, excludedSources } = countExcludedItems(sections);
   const hasExcludedItems = excludedSections > 0 || excludedSources > 0;
@@ -590,6 +633,43 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                     ? t('Снять фиксацию названия проекта', 'Unlock project title')
                     : t('Зафиксировать название проекта', 'Lock project title')}
                 </span>
+              </button>
+            </div>
+
+            <div
+              className="inline-flex shrink-0 items-center rounded-md border border-slate-200 bg-slate-50 p-0.5"
+              role="group"
+              aria-label={t('История действий', 'Action history')}
+            >
+              <button
+                type="button"
+                onClick={onUndo}
+                disabled={!canUndo || isCompiling}
+                data-testid="undo-btn"
+                aria-label={t('Отменить последнее действие (Ctrl+Z)', 'Undo last action (Ctrl+Z)')}
+                title={
+                  undoLabel
+                    ? t(`Отменить (Ctrl+Z): ${undoLabel}`, `Undo (Ctrl+Z): ${undoLabel}`)
+                    : t('Отменить (Ctrl+Z)', 'Undo (Ctrl+Z)')
+                }
+                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={onRedo}
+                disabled={!canRedo || isCompiling}
+                data-testid="redo-btn"
+                aria-label={t('Повторить отменённое действие (Ctrl+Shift+Z)', 'Redo undone action (Ctrl+Shift+Z)')}
+                title={
+                  redoLabel
+                    ? t(`Повторить (Ctrl+Shift+Z): ${redoLabel}`, `Redo (Ctrl+Shift+Z): ${redoLabel}`)
+                    : t('Повторить (Ctrl+Shift+Z)', 'Redo (Ctrl+Shift+Z)')
+                }
+                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
 
@@ -763,6 +843,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           sections={sections}
           activeSectionId={selectedSectionId ?? highlightedSectionId}
           privacyRisks={privacyRisks}
+          buildAudience={buildAudience}
           onResizeWidth={handleResizeNavWidth}
           onResetWidth={() => handleResizeNavWidth(DEFAULT_NAV_WIDTH)}
           onClose={() => setIsNavOpen(false)}
@@ -1064,7 +1145,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                   data-testid="missing-relink-banner"
                   className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50/90 px-4 py-3 text-xs text-amber-950"
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-[min(100%,280px)] flex-1 basis-[280px]">
                     <div className="font-semibold text-amber-950">
                       {t(
                         `В проекте ожидают привязки локальные файлы (${missingFilesCount})`,
@@ -1074,14 +1155,14 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                         ? t(` · папка «${projectFolderName}»`, ` · folder "${projectFolderName}"`)
                         : ''}
                     </div>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-amber-900/90">
+                    <p className="mt-1 text-[11px] leading-relaxed text-amber-900/90">
                       {t(
                         'Песочница браузера не даёт сайту читать диск без подтверждения, но вы можете подключить папку проекта один раз — все совпадающие файлы по сохранённым путям прикрепятся автоматически.',
                         'Browser sandboxing prevents silent disk reads, but selecting the project folder once automatically reattaches all matching files by their stored relative paths.',
                       )}
                     </p>
                   </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {hasRestorableHandles && (
                       <button
                         type="button"
@@ -1110,9 +1191,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
               {folderAutoSaveState === 'needs_permission' && sections.length > 0 && (
                 <div
                   data-testid="folder-write-permission-banner"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/90 px-3.5 py-2.5 text-xs text-sky-950"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/90 px-3.5 py-2.5 text-xs text-sky-950"
                 >
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-[min(100%,260px)] flex-1 basis-[260px] leading-relaxed">
                     {locale === 'en' ? (
                       <>
                         Folder{projectFolderName ? ` "${projectFolderName}"` : ''} is open read-only
@@ -1146,11 +1227,11 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                   data-testid="folder-autosave-notice-banner"
                   className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-950"
                 >
-                  <div className="flex min-w-0 flex-1 items-start gap-2">
+                  <div className="flex min-w-[min(100%,260px)] flex-1 basis-[260px] items-start gap-2">
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
                     <span className="leading-relaxed">{folderAutoSaveNotice}</span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={onExportProject}
@@ -1174,9 +1255,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
               {pendingFolderFilesCount > 0 && (
                 <div
                   data-testid="pending-folder-files-banner"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/90 px-3.5 py-2.5 text-xs text-sky-950"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/90 px-3.5 py-2.5 text-xs text-sky-950"
                 >
-                  <span>
+                  <span className="min-w-[min(100%,240px)] flex-1 basis-[240px] leading-relaxed">
                     {locale === 'en' ? (
                       <>
                         Folder{projectFolderName ? ` "${projectFolderName}"` : ''} contains{' '}
@@ -1195,7 +1276,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                       </>
                     )}
                   </span>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={onAddPendingFolderFiles}
@@ -1222,7 +1303,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                   data-testid="merge-undo-banner"
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs text-sky-950"
                 >
-                  <span>{lastMergeUndoLabel}</span>
+                  <span className="min-w-[min(100%,240px)] flex-1 basis-[240px] leading-relaxed">
+                    {lastMergeUndoLabel}
+                  </span>
                   <button
                     type="button"
                     onClick={onUndoLastMerge}
@@ -1288,6 +1371,136 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                   </span>
                 </div>
 
+                {sections.length > 0 && (
+                  <div
+                    data-testid="section-filter-bar"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                  >
+                    <div className="relative flex min-w-[200px] flex-1 items-center">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400"
+                        aria-hidden="true"
+                      />
+                      <label htmlFor="section-search-input" className="sr-only">
+                        {t(
+                          'Поиск по разделам, файлам, путям и тексту',
+                          'Search sections, filenames, paths, and text',
+                        )}
+                      </label>
+                      <input
+                        id="section-search-input"
+                        data-testid="section-search-input"
+                        type="text"
+                        value={sectionSearchQuery}
+                        onChange={(e) => setSectionSearchQuery(e.target.value)}
+                        placeholder={t(
+                          'Поиск по разделам, файлам, путям, URL...',
+                          'Search sections, files, paths, URLs...',
+                        )}
+                        className="w-full rounded-md border border-slate-200 bg-slate-50/70 py-1 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0f2942] focus:bg-white focus:outline-none"
+                      />
+                      {sectionSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSectionSearchQuery('')}
+                          aria-label={t('Очистить поиск', 'Clear search')}
+                          data-testid="section-search-clear-btn"
+                          className="absolute right-1.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <div
+                        className="inline-flex flex-wrap items-center rounded-md border border-slate-200 bg-slate-50 p-0.5"
+                        role="group"
+                        aria-label={t('Фильтр разделов по статусу', 'Filter sections by status')}
+                      >
+                        {(
+                          [
+                            {
+                              key: 'all' as const,
+                              label: t('Все', 'All'),
+                              count: sectionFilterCounts.all,
+                              show: true,
+                            },
+                            {
+                              key: 'missing' as const,
+                              label: t('Не привязаны', 'Missing'),
+                              count: sectionFilterCounts.missing,
+                              show: sectionFilterCounts.missing > 0 || sectionQuickFilter === 'missing',
+                            },
+                            {
+                              key: 'pii' as const,
+                              label: t('ПДн', 'PII'),
+                              count: sectionFilterCounts.pii,
+                              show: sectionFilterCounts.pii > 0 || sectionQuickFilter === 'pii',
+                            },
+                            {
+                              key: 'excluded' as const,
+                              label: t('Исключены', 'Excluded'),
+                              count: sectionFilterCounts.excluded,
+                              show:
+                                sectionFilterCounts.excluded > 0 || sectionQuickFilter === 'excluded',
+                            },
+                          ] as const
+                        )
+                          .filter((item) => item.show)
+                          .map((item) => {
+                            const active = sectionQuickFilter === item.key;
+                            return (
+                              <button
+                                key={item.key}
+                                type="button"
+                                data-testid={`section-filter-${item.key}`}
+                                aria-pressed={active}
+                                onClick={() => setSectionQuickFilter(item.key)}
+                                className={`rounded px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors ${
+                                  active
+                                    ? 'bg-[#0f2942] text-white shadow-xs'
+                                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                                }`}
+                              >
+                                {item.label} ({item.count})
+                              </button>
+                            );
+                          })}
+                      </div>
+
+                      {collapsibleSections.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleToggleCollapseAll}
+                          data-testid="toggle-collapse-all-btn"
+                          title={
+                            allSectionsCollapsed
+                              ? t('Развернуть все карточки разделов', 'Expand all section cards')
+                              : t(
+                                  'Свернуть все карточки в компактный список заголовков',
+                                  'Collapse all cards to compact headers',
+                                )
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          {allSectionsCollapsed ? (
+                            <>
+                              <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t('Развернуть все', 'Expand all')}
+                            </>
+                          ) : (
+                            <>
+                              <ChevronsDownUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t('Свернуть все', 'Collapse all')}
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {sections.length === 0 ? (
                   <div className="rounded-lg border border-slate-200 bg-white px-6 py-8 text-center">
                     <p className="text-sm font-medium text-slate-900">
@@ -1300,40 +1513,71 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                       )}
                     </p>
                   </div>
+                ) : visibleSectionIndices.length === 0 ? (
+                  <div
+                    data-testid="sections-filter-empty"
+                    className="rounded-lg border border-dashed border-slate-300 bg-white px-6 py-6 text-center"
+                  >
+                    <p className="text-xs font-medium text-slate-700">
+                      {t(
+                        'Нет разделов, подходящих под текущий поиск или фильтр.',
+                        'No sections match the current search or filter.',
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="reset-section-filter-btn"
+                      onClick={() => {
+                        setSectionSearchQuery('');
+                        setSectionQuickFilter('all');
+                      }}
+                      className="mt-2.5 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                    >
+                      {t('Сбросить фильтр', 'Reset filter')}
+                    </button>
+                  </div>
                 ) : (
                   <div className="space-y-3" data-testid="sections-list">
-                    {sections.map((sec, idx) => (
-                      <SectionCard
-                        key={sec.id}
-                        section={sec}
-                        allSections={sections}
-                        portalPreset={settings.preset}
-                        index={idx}
-                        totalSections={sections.length}
-                        chapterChildCount={
-                          isChapterDivider(sec) ? getChapterChildTitles(sections, idx).length : 0
-                        }
-                        sectionRisks={privacyRisks.filter((r) => r.sectionId === sec.id)}
-                        isSelected={selectedSectionId === sec.id}
-                        isHighlighted={highlightedSectionId === sec.id}
-                        onSelectSection={onSelectSection}
-                        onOpenPrivacyView={onOpenPrivacyView}
-                        onUpdateSection={onUpdateSection}
-                        onMoveSection={onMoveSection}
-                        onRemoveSection={onRemoveSection}
-                        onAddFiles={onAddFilesToSection}
-                        onDropFiles={onDropFilesToSection}
-                        onAddWebDoc={onAddWebDocToSection}
-                        onAddInlineText={onAddInlineTextToSection}
-                        onDownloadSection={onDownloadSingleSection}
-                        onAttachMissingFile={onAttachMissingFile}
-                        onFetchWebDocNow={onFetchWebDocNow}
-                        onUpdateSource={onUpdateSource}
-                        onMoveSource={onMoveSource}
-                        onRemoveSource={onRemoveSource}
-                        onExtractSource={onExtractSourceToSection}
-                      />
-                    ))}
+                    {visibleSectionIndices.map((idx) => {
+                      const sec = sections[idx];
+                      return (
+                        <SectionCard
+                          key={sec.id}
+                          section={sec}
+                          allSections={sections}
+                          portalPreset={settings.preset}
+                          buildAudience={buildAudience}
+                          projectFolderName={projectFolderName}
+                          projectBaseDir={settings.projectBaseDir}
+                          index={idx}
+                          totalSections={sections.length}
+                          chapterChildCount={
+                            isChapterDivider(sec) ? getChapterChildTitles(sections, idx).length : 0
+                          }
+                          sectionRisks={privacyRisks.filter((r) => r.sectionId === sec.id)}
+                          isSelected={selectedSectionId === sec.id}
+                          isHighlighted={highlightedSectionId === sec.id}
+                          isCollapsed={Boolean(collapsedSectionIds[sec.id])}
+                          onToggleCollapse={handleToggleSectionCollapse}
+                          onSelectSection={onSelectSection}
+                          onOpenPrivacyView={onOpenPrivacyView}
+                          onUpdateSection={onUpdateSection}
+                          onMoveSection={onMoveSection}
+                          onRemoveSection={onRemoveSection}
+                          onAddFiles={onAddFilesToSection}
+                          onDropFiles={onDropFilesToSection}
+                          onAddWebDoc={onAddWebDocToSection}
+                          onAddInlineText={onAddInlineTextToSection}
+                          onDownloadSection={onDownloadSingleSection}
+                          onAttachMissingFile={onAttachMissingFile}
+                          onFetchWebDocNow={onFetchWebDocNow}
+                          onUpdateSource={onUpdateSource}
+                          onMoveSource={onMoveSource}
+                          onRemoveSource={onRemoveSource}
+                          onExtractSource={onExtractSourceToSection}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -1406,30 +1650,46 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                     >
                       {t('Визуальный контроль растровых страниц:', 'Visual check of rasterized pages:')}
                     </label>
-                    <select
-                      id="preview-select"
-                      value={previews.length > 0 ? String(safePreviewIndex) : ''}
-                      onChange={(e) => setSelectedPreviewIdx(Number(e.target.value))}
-                      disabled={previews.length === 0}
-                      className="max-w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
-                    >
-                      {previews.length === 0 ? (
-                        <option value="">
-                          {compilation
-                            ? t(
-                                'Все страницы сохранены в чистом векторном качестве',
-                                'All pages preserved in pure vector quality',
-                              )
-                            : t('Сначала выполните компиляцию', 'Compile first to preview')}
-                        </option>
-                      ) : (
-                        previews.map((p, idx) => (
-                          <option key={idx} value={String(idx)}>
-                            {p.label}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        id="preview-select"
+                        value={previews.length > 0 ? String(safePreviewIndex) : ''}
+                        onChange={(e) => setSelectedPreviewIdx(Number(e.target.value))}
+                        disabled={previews.length === 0}
+                        className="max-w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
+                      >
+                        {previews.length === 0 ? (
+                          <option value="">
+                            {compilation
+                              ? t(
+                                  'Все страницы сохранены в чистом векторном качестве',
+                                  'All pages preserved in pure vector quality',
+                                )
+                              : t('Сначала выполните компиляцию', 'Compile first to preview')}
                           </option>
-                        ))
-                      )}
-                    </select>
+                        ) : (
+                          previews.map((p, idx) => (
+                            <option key={idx} value={String(idx)}>
+                              {p.label}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setIsLightboxOpen(true)}
+                        disabled={previews.length === 0}
+                        data-testid="open-preview-lightbox-btn"
+                        title={t(
+                          'Открыть страницу на весь экран для проверки печатей и подписей (Esc — закрыть)',
+                          'Open full-screen page inspection lightbox for stamps and signatures (Esc to close)',
+                        )}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t('Увеличить', 'Zoom')}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="paper-preview mt-2.5 flex min-h-[110px] max-h-[440px] items-center justify-center overflow-auto rounded-md border border-slate-200 bg-slate-100 p-3">
@@ -1437,7 +1697,12 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                       <img
                         src={previews[safePreviewIndex].dataUrl}
                         alt={previews[safePreviewIndex].label}
-                        className="max-w-full bg-white shadow-sm"
+                        onClick={() => setIsLightboxOpen(true)}
+                        title={t(
+                          'Нажмите, чтобы увеличить страницу на весь экран',
+                          'Click to open full-screen zoom view',
+                        )}
+                        className="max-w-full cursor-zoom-in bg-white shadow-sm transition-transform hover:ring-2 hover:ring-sky-400"
                       />
                     ) : (
                       <p className="text-xs text-slate-500">
@@ -1470,707 +1735,36 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* PANE 3 (RIGHT): Pinned Top Action Dock + Independently Scrollable Settings, Telemetry & Privacy */}
-        <aside
-          aria-label={t(
-            'Панель лимита приёмной, компиляции и проверки приватности',
-            'Portal size budget, compilation, and privacy check panel',
-          )}
-          data-testid="right-pane"
-          className="relative flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:h-full lg:w-[375px] lg:overflow-hidden lg:border-l lg:border-t-0 xl:w-[405px]"
-        >
-          {/* STATIC ALWAYS-VISIBLE ACTION DOCK */}
-          <div
-            data-testid="compile-action-dock"
-            className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50/70 p-3.5"
-          >
-            {/* Row 1: 2-Mode Segmented Compile Switch */}
-            <div
-              role="group"
-              aria-label={t('Режим сборки PDF', 'PDF compilation mode')}
-              className="grid grid-cols-2 gap-0.5 rounded-md border border-slate-300/90 bg-slate-200/70 p-0.5"
-            >
-              <button
-                type="button"
-                data-testid="compile-mode-compressed"
-                aria-pressed={!isMasterModeSelected}
-                disabled={isCompiling}
-                onClick={() => onChangeSettings({ compileMode: 'compressed' })}
-                title={t(
-                  `Сжатие фото и сканов под лимит приёмной ${limitKB} КБ (векторный текст остаётся текстом)`,
-                  `Compress photos & scans to fit the ${limitKB} KB portal limit (vector text stays selectable)`,
-                )}
-                className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
-                  !isMasterModeSelected
-                    ? 'bg-white text-[#0f2942] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span className="truncate tabular-nums">
-                  {t(`Сжатие ≤ ${limitKB} КБ`, `Fit ≤ ${limitKB} KB`)}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="compile-mode-uncompressed"
-                aria-pressed={isMasterModeSelected}
-                disabled={isCompiling}
-                onClick={() => onChangeSettings({ compileMode: 'uncompressed' })}
-                title={t(
-                  'Сборка эталонного PDF БЕЗ СЖАТИЯ (100% оригиналы для облачного архива)',
-                  'Compile UNCOMPRESSED Master PDF (100% originals for cloud archive)',
-                )}
-                className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
-                  isMasterModeSelected
-                    ? 'bg-white text-[#0f2942] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <FileArchive className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  {t('Без сжатия (эталон)', 'Master (100%)')}
-                </span>
-              </button>
-            </div>
-
-            {/* Row 2: Single Dominant Primary Compile CTA + Cancel */}
-            <div className="flex items-stretch gap-1.5">
-              <button
-                type="button"
-                onClick={onCompile}
-                disabled={isCompiling || !hasActiveSources}
-                data-testid="compile-pdf-btn"
-                title={t(
-                  'Обновить источники и скомпилировать PDF в выбранном режиме (Ctrl+Enter)',
-                  'Refresh sources & compile PDF in the selected mode (Ctrl+Enter)',
-                )}
-                className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-md bg-[#0f2942] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#193d60] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f2942] disabled:bg-slate-300"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 shrink-0 ${isCompiling ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span className="truncate">
-                  {isCompiling
-                    ? t('Идёт компиляция...', 'Compiling...')
-                    : t('Скомпилировать PDF', 'Compile PDF')}
-                </span>
-                {!isCompiling && (
-                  <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-white/85 sm:inline">
-                    Ctrl+Enter
-                  </span>
-                )}
-              </button>
-              {isCompiling && (
-                <button
-                  type="button"
-                  onClick={onCancelCompile}
-                  data-testid="cancel-compile-btn"
-                  title={t('Прервать текущую сборку PDF', 'Cancel current PDF compilation')}
-                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('Отменить', 'Cancel')}
-                </button>
-              )}
-            </div>
-
-            {/* Row 2b: Auto-fit toggle (in compressed mode) or Master mode caption */}
-            {!isMasterModeSelected ? (
-              <label
-                className="flex cursor-pointer items-center justify-between gap-2 rounded px-0.5 text-[11px] text-slate-700"
-                title={t(
-                  `Если первая сборка превысит ${limitKB} КБ, автоматически подберёт ширину и JPEG для попадания в лимит`,
-                  `If pass 1 exceeds ${limitKB} KB, automatically tunes width & JPEG quality to fit under the limit`,
-                )}
-              >
-                <span className="inline-flex min-w-0 items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    data-testid="autofit-checkbox"
-                    checked={autoFitEnabled}
-                    disabled={isCompiling}
-                    onChange={(e) => onChangeSettings({ autoFit: e.target.checked })}
-                    className="h-3.5 w-3.5 rounded border-slate-300 accent-[#0f2942]"
-                  />
-                  <span className="truncate font-medium tabular-nums">
-                    {t(`Автоподгон под лимит ${limitKB} КБ`, `Auto-fit to ${limitKB} KB limit`)}
-                  </span>
-                </span>
-                <span className="shrink-0 font-mono text-[10px] text-slate-400">
-                  {autoFitEnabled ? t('авто', 'auto') : t('вручную', 'manual')}
-                </span>
-              </label>
-            ) : (
-              <p className="px-0.5 text-[11px] text-slate-600">
-                {t(
-                  'Эталон 100%: оригиналы фото и вектор без сжатия.',
-                  '100% Master: original photos & vector without compression.',
-                )}
-              </p>
-            )}
-
-            {/* Row 3: Two Equal Output Actions (Download PDF + Open PDF) */}
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={onDownloadPdf}
-                disabled={!compilation || isCompiling}
-                data-testid="download-pdf-btn"
-                title={
-                  !compilation
-                    ? t('Активируется после компиляции PDF', 'Enabled after PDF compilation')
-                    : isCompilationStale
-                      ? t(
-                          'Состав пакета изменился после последней сборки — рекомендуется перекомпилировать',
-                          'Package changed since last build — recompile recommended',
-                        )
-                      : isCompiledMaster
-                        ? t('Скачать эталонный PDF (без сжатия)', 'Download Master PDF (uncompressed)')
-                        : t('Скачать скомпилированный PDF', 'Download compiled PDF')
-                }
-                className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
-                  compilation && !isCompiling
-                    ? isCompilationStale
-                      ? 'border border-amber-400 bg-emerald-700 text-white hover:bg-emerald-800'
-                      : 'bg-emerald-700 text-white hover:bg-emerald-800'
-                    : 'border border-slate-200 bg-slate-100 text-slate-400'
-                }`}
-              >
-                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate tabular-nums">
-                  {t('Скачать PDF', 'Download PDF')}
-                </span>
-              </button>
-
-              {compiledPdfUrl && !isCompiling ? (
-                <a
-                  href={compiledPdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="open-pdf-new-tab-btn"
-                  title={t(
-                    'Открыть скомпилированный PDF в новой вкладке браузера для просмотра',
-                    'Open compiled PDF in a new browser tab for viewing',
-                  )}
-                  className="inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-700/45 bg-emerald-50/80 px-2.5 py-2 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100/90"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
-                </a>
-              ) : (
-                <span
-                  aria-disabled="true"
-                  data-testid="open-pdf-new-tab-btn"
-                  title={t(
-                    'Открыть PDF в новой вкладке (активируется после компиляции)',
-                    'Open PDF in new tab (enabled after compilation)',
-                  )}
-                  className="inline-flex min-w-0 cursor-not-allowed items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-400"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
-                </span>
-              )}
-            </div>
-
-            {/* Live Compact Size Budget Strip (always visible even while scrolled) */}
-            <div data-testid="dock-budget-strip" className="pt-0.5">
-              <div className="mb-1 flex items-center justify-between gap-2 text-[11px] tabular-nums">
-                <span className="truncate text-slate-600">
-                  {compilation ? (
-                    isCompiledMaster ? (
-                      <>
-                        <strong className="font-mono text-[#0f2942]">
-                          {formatSizeBadge(compilation.totalKB, locale)}
-                        </strong>
-                        <span className="text-slate-400"> · </span>
-                        <span className="font-medium text-slate-700">
-                          {t('Эталон 100%', 'Master 100%')}
-                        </span>
-                        <span className="text-slate-400"> · </span>
-                        <span className="font-mono text-slate-700">
-                          {compilation.totalPages} {t('стр.', 'pp.')}
-                        </span>
-                        {isCompilationStale && (
-                          <span
-                            className="ml-1.5 font-semibold text-amber-700"
-                            title={t(
-                              'Состав изменён после последней сборки',
-                              'Changed since last compile',
-                            )}
-                          >
-                            • {t('обновить', 'stale')}
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <strong
-                          className={`font-mono ${
-                            isOverLimit ? 'text-red-700' : 'text-emerald-700'
-                          }`}
-                        >
-                          {formatSizeBadge(compilation.totalKB, locale)}
-                        </strong>
-                        <span className="text-slate-400"> / {limitKB} {t('КБ', 'KB')}</span>
-                        <span className="text-slate-400"> · </span>
-                        <span className="font-mono text-slate-700">
-                          {compilation.totalPages} {t('стр.', 'pp.')}
-                        </span>
-                        {isCompilationStale && (
-                          <span
-                            className="ml-1.5 font-semibold text-amber-700"
-                            title={t(
-                              'Состав изменён после последней сборки',
-                              'Changed since last compile',
-                            )}
-                          >
-                            • {t('обновить', 'stale')}
-                          </span>
-                        )}
-                      </>
-                    )
-                  ) : isMasterModeSelected ? (
-                    <span>
-                      {t('Режим эталона (без лимита) · не собрано', 'Master mode (no limit) · not built')}
-                    </span>
-                  ) : (
-                    <span>
-                      {t(`Лимит: ${limitKB} КБ · не собрано`, `Limit: ${limitKB} KB · not built`)}
-                    </span>
-                  )}
-                </span>
-                <span className="shrink-0 font-mono text-slate-500">
-                  {isCompiledMaster ? '100%' : isMasterModeSelected && !compilation ? '—' : `${pct}%`}
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                <div
-                  className={`h-full transition-all ${
-                    isCompiledMaster
-                      ? 'bg-[#0f2942]'
-                      : isOverLimit
-                        ? 'bg-red-600'
-                        : 'bg-emerald-600'
-                  }`}
-                  style={{ width: `${isCompiledMaster ? 100 : pct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* SCROLLABLE SETTINGS, TELEMETRY & PRIVACY AREA */}
-          <div
-            data-testid="right-scroll-pane"
-            className="pane-scroll flex-1 lg:overflow-y-auto"
-          >
-            <div className="space-y-4 p-4">
-              <section aria-label={t('Параметры лимита и компиляция', 'Size budget & compilation')}>
-                <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
-                  <div className="flex items-center gap-2">
-                    <SlidersHorizontal className="h-4 w-4 text-slate-700" aria-hidden="true" />
-                    <h2 className="text-sm font-semibold text-slate-900">
-                      {t('2. Лимит приёмной и параметры', '2. Size Budget & Settings')}
-                    </h2>
-                  </div>
-                </div>
-
-                <div className="mt-3 space-y-3 text-xs">
-                  <div>
-                    <label
-                      htmlFor="portal-preset"
-                      className="mb-1 block font-medium text-slate-700"
-                    >
-                      {t('Целевая электронная приёмная', 'Target portal / upload limit')}
-                    </label>
-                    <select
-                      id="portal-preset"
-                      value={settings.preset}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const found = portalPresets.find((p) => p.id === val);
-                        onChangeSettings({
-                          preset: val,
-                          ...(val !== 'custom' && found ? { targetLimitKB: found.limitKB } : {}),
-                        });
-                      }}
-                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
-                    >
-                      {portalPresetGroups.map((group) => (
-                        <optgroup key={group.regionLabel} label={group.regionLabel}>
-                          {group.presets.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.shortLabel}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="target-limit-kb"
-                        className="mb-1 block font-medium text-slate-700"
-                      >
-                        {t('Лимит (КБ)', 'Limit (KB)')}
-                      </label>
-                      <input
-                        id="target-limit-kb"
-                        type="number"
-                        min={150}
-                        max={100000}
-                        value={settings.targetLimitKB}
-                        onChange={(e) =>
-                          onChangeSettings({
-                            preset: 'custom',
-                            targetLimitKB: Math.max(150, parseInt(e.target.value, 10) || 1945),
-                          })
-                        }
-                        className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-900 tabular-nums"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="page-num-pos"
-                        className="mb-1 block font-medium text-slate-700"
-                      >
-                        {t('Нумерация листов', 'Page numbering')}
-                      </label>
-                      <select
-                        id="page-num-pos"
-                        value={settings.pageNumberPos}
-                        onChange={(e) =>
-                          onChangeSettings({
-                            pageNumberPos: e.target.value as PageNumberPosition,
-                          })
-                        }
-                        className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900"
-                      >
-                        <option value="bottom_right">{t('Внизу справа', 'Bottom right')}</option>
-                        <option value="top_right">{t('Вверху справа', 'Top right')}</option>
-                        <option value="bottom_center">{t('Внизу по центру', 'Bottom center')}</option>
-                        <option value="none">{t('Без номеров', 'No page numbers')}</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className={isMasterModeSelected ? 'opacity-55' : ''}>
-                    <div className="mb-1 flex items-center justify-between">
-                      <label htmlFor="res-slider" className="font-medium text-slate-700">
-                        {t('Ширина фото/сканов', 'Scan / photo width')}
-                      </label>
-                      <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {settings.resPx} px
-                      </span>
-                    </div>
-                    <input
-                      id="res-slider"
-                      type="range"
-                      min={600}
-                      max={2400}
-                      step={25}
-                      value={settings.resPx}
-                      onChange={(e) =>
-                        onChangeSettings({
-                          resPx: parseInt(e.target.value, 10),
-                          autoFit: false,
-                        })
-                      }
-                      className="w-full accent-[#0f2942]"
-                    />
-                  </div>
-
-                  <div className={isMasterModeSelected ? 'opacity-55' : ''}>
-                    <div className="mb-1 flex items-center justify-between">
-                      <label htmlFor="qual-slider" className="font-medium text-slate-700">
-                        {t('Качество JPEG', 'JPEG quality')}
-                      </label>
-                      <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {settings.jpegQual.toFixed(2)}
-                      </span>
-                    </div>
-                    <input
-                      id="qual-slider"
-                      type="range"
-                      min={0.15}
-                      max={0.95}
-                      step={0.01}
-                      value={settings.jpegQual}
-                      onChange={(e) =>
-                        onChangeSettings({
-                          jpegQual: parseFloat(e.target.value),
-                          autoFit: false,
-                        })
-                      }
-                      className="w-full accent-[#0f2942]"
-                    />
-                    {isMasterModeSelected && (
-                      <p className="mt-1 text-[10px] text-slate-500">
-                        {t(
-                          'В режиме «Без сжатия (эталон)» ползунки сжатия не применяются.',
-                          'Compression sliders are bypassed in Master (100%) mode.',
-                        )}
-                      </p>
-                    )}
-                  </div>
-
-                  <label className="flex cursor-pointer items-start gap-2 rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[11px] leading-snug text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={settings.embedTemplateInPdf}
-                      onChange={(e) =>
-                        onChangeSettings({ embedTemplateInPdf: e.target.checked })
-                      }
-                      className="mt-0.5 rounded border-slate-300 text-[#0f2942]"
-                    />
-                    <span>
-                      <strong className="text-slate-900">
-                        {t(
-                          'Вшить невидимый шаблон проекта в PDF',
-                          'Embed invisible project template in PDF',
-                        )}
-                      </strong>{' '}
-                      {t(
-                        '— позволит позже открыть PDF как проект с ссылками на оригиналы',
-                        '— lets you reopen the compiled PDF later to restore structure and mirror links',
-                      )}
-                    </span>
-                  </label>
-                </div>
-
-                {/* Size Budget Breakdown & Status */}
-                <div className="mt-4 border-t border-slate-200 pt-3.5">
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-                    <div>
-                      <div className="text-slate-500">
-                        {t('Вектор (текст/табл.)', 'Vector (text/tables)')}
-                      </div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                        {compilation ? `${compilation.vectorKB} ${t('КБ', 'KB')}` : '—'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500">
-                        {t('Растр (фото/сканы)', 'Raster (photos/scans)')}
-                      </div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                        {compilation ? `${compilation.rasterKB} ${t('КБ', 'KB')}` : '—'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500">{t('Всего листов', 'Total pages')}</div>
-                      <div
-                        data-testid="metric-total-pages"
-                        className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums"
-                      >
-                        {compilation
-                          ? `${compilation.totalPages} ${t('стр.', 'pp.')}`
-                          : t('0 стр.', '0 pp.')}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500">{t('Итоговый PDF', 'Compiled PDF')}</div>
-                      <div
-                        data-testid="metric-total-kb"
-                        className={`mt-0.5 font-mono text-sm font-bold tabular-nums ${
-                          isOverLimit
-                            ? 'text-red-700'
-                            : compilation
-                              ? 'text-emerald-700'
-                              : 'text-slate-900'
-                        }`}
-                      >
-                        {compilation ? formatSizeBadge(compilation.totalKB, locale) : '—'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Size Budget Breakdown Bar ("Карта бюджета мегабайт") */}
-                  {compilation && sizeBreakdown.segments.length > 0 && (
-                    <div
-                      data-testid="size-breakdown-panel"
-                      className="mt-3 rounded-md border border-slate-200 bg-slate-50/80 p-2.5 text-[11px]"
-                    >
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-700">
-                          {t('Карта веса по разделам', 'Size breakdown by section')}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-500 tabular-nums">
-                          {sizeBreakdown.segments.length}{' '}
-                          {t('разд.', 'sec.')}
-                        </span>
-                      </div>
-                      <div
-                        className="flex h-2 w-full overflow-hidden rounded-full bg-slate-200"
-                        role="img"
-                        aria-label={t(
-                          'Распределение объёма PDF по разделам',
-                          'Distribution of compiled PDF size across sections',
-                        )}
-                      >
-                        {sizeBreakdown.segments.map((seg) => (
-                          <div
-                            key={seg.sectionId}
-                            className={`${BREAKDOWN_BAR_COLORS[seg.color]} h-full transition-all`}
-                            style={{ width: `${Math.max(2, seg.percentOfTotal)}%` }}
-                            title={`${seg.title}: ${seg.sizeKB} ${t('КБ', 'KB')} (${seg.percentOfTotal}%)`}
-                          />
-                        ))}
-                      </div>
-                      <ul className="mt-2 space-y-1">
-                        {sizeBreakdown.segments.slice(0, 4).map((seg) => (
-                          <li
-                            key={seg.sectionId}
-                            className="flex items-center justify-between gap-2 text-[11px]"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleJumpToSection(seg.sectionId)}
-                              className="flex min-w-0 items-center gap-1.5 text-left text-slate-700 hover:text-slate-950 hover:underline"
-                              title={seg.title}
-                            >
-                              <span
-                                className={`h-2 w-2 shrink-0 rounded-full ${BREAKDOWN_BAR_COLORS[seg.color]}`}
-                                aria-hidden="true"
-                              />
-                              <span className="truncate">{seg.title}</span>
-                            </button>
-                            <span className="shrink-0 font-mono text-[10px] font-medium text-slate-600 tabular-nums">
-                              {seg.sizeKB} {t('КБ', 'KB')} ({seg.percentOfTotal}%)
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                      {sizeBreakdown.topHints.length > 0 && (
-                        <div className="mt-2 space-y-1.5 border-t border-slate-200 pt-2">
-                          {sizeBreakdown.topHints.map((hint) => (
-                            <div
-                              key={`${hint.sectionId}-${hint.action}`}
-                              className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-amber-200 bg-amber-50/80 px-2 py-1.5 text-[10px] text-amber-950"
-                            >
-                              <span className="min-w-0 flex-1 leading-snug">
-                                <strong className="font-semibold">{hint.sectionTitle}:</strong>{' '}
-                                {hint.reason}
-                              </span>
-                              <button
-                                type="button"
-                                data-testid={`apply-opt-${hint.sectionId}`}
-                                onClick={() =>
-                                  onApplySectionOptimization(hint.sectionId, hint.action)
-                                }
-                                className="shrink-0 rounded bg-[#0f2942] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#193d60]"
-                              >
-                                {hint.label}
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    data-testid="status-banner"
-                    className={`mt-3 break-words rounded-md border px-3 py-2 text-xs leading-relaxed [overflow-wrap:anywhere] ${
-                      statusTone === 'ok'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                        : statusTone === 'warn'
-                          ? 'border-red-200 bg-red-50 text-red-900'
-                          : 'border-slate-200 bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    {statusMessage}
-                    {compilation?.hasEmbeddedTemplate && statusTone === 'ok' && (
-                      <div className="mt-1 flex items-center gap-1 text-[11px] text-emerald-800">
-                        <FileCode2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>
-                          {t(
-                            'Структура проекта вшита в невидимые метаданные PDF',
-                            'Project structure embedded in invisible PDF metadata',
-                          )}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {compilation && isCompilationStale && (
-                    <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
-                      {t(
-                        'Состав или настройки изменены после последней сборки — перекомпилируйте перед скачиванием.',
-                        'Sections or settings changed after the last build — recompile before downloading.',
-                      )}
-                    </div>
-                  )}
-                </div>
-              </section>
-
-            {/* Privacy / PII Automated Advisory */}
-            <section
-              aria-label={t(
-                'Проверка приватности перед публикацией',
-                'Privacy & PII check before publishing',
-              )}
-              data-testid="privacy-advisory"
-              className={`rounded-lg border p-3.5 text-xs ${
-                privacyRisks.length > 0
-                  ? 'border-amber-300 bg-amber-50/70 text-amber-950'
-                  : 'border-slate-200 bg-slate-50/60 text-slate-700'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 font-semibold">
-                  {privacyRisks.length > 0 ? (
-                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-                  ) : (
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                  )}
-                  <span>
-                    {privacyRisks.length > 0
-                      ? t(
-                          `Проверка ФЗ-152: рисков — ${privacyRisks.length}`,
-                          `Privacy Check: ${privacyRisks.length} alert(s)`,
-                        )
-                      : t('Проверка ФЗ-152 для Open Source', 'Open-Source Privacy Check')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenPrivacyView}
-                  className="shrink-0 whitespace-nowrap font-semibold underline hover:text-slate-950"
-                >
-                  {t('Чек-лист', 'Checklist')}
-                </button>
-              </div>
-
-              {privacyRisks.length === 0 ? (
-                <p className="mt-1.5 leading-relaxed text-slate-600">
-                  {t(
-                    'В названиях разделов и текстовых блоках персональные данные не обнаружены. При публикации в GitHub / GitVerse дополнительно проверяйте сканы и фото на наличие ФИО и подписей.',
-                    'No personal data detected in section titles or inline text blocks. Before publishing to GitHub/GitLab, manually verify scanned images for names, addresses, or signatures.',
-                  )}
-                </p>
-              ) : (
-                <ul className="mt-2 space-y-1.5">
-                  {privacyRisks.map((risk, idx) => (
-                    <li key={`${risk.sectionId}-${risk.code}-${idx}`} className="leading-relaxed">
-                      <strong>{risk.sectionTitle}:</strong> {risk.message}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-            </div>
-          </div>
-        </aside>
+        {/* PANE 3 (RIGHT): Extracted CompileControlRail with Pre-Flight Check & Smart KB/MB Limit */}
+        <CompileControlRail
+          sections={sections}
+          settings={settings}
+          compilation={compilation}
+          compiledPdfUrl={compiledPdfUrl}
+          isCompilationStale={isCompilationStale}
+          isCompiling={isCompiling}
+          hasActiveSources={hasActiveSources}
+          statusMessage={statusMessage}
+          statusTone={statusTone}
+          privacyRisks={privacyRisks}
+          onChangeSettings={onChangeSettings}
+          onCompile={onCompile}
+          onCancelCompile={onCancelCompile}
+          onDownloadPdf={onDownloadPdf}
+          onApplySectionOptimization={onApplySectionOptimization}
+          onJumpToSection={handleJumpToSection}
+          onOpenPrivacyView={onOpenPrivacyView}
+        />
       </div>
+
+      {isLightboxOpen && previews.length > 0 && (
+        <PagePreviewLightbox
+          previews={previews}
+          currentIndex={safePreviewIndex}
+          onChangeIndex={setSelectedPreviewIdx}
+          onClose={() => setIsLightboxOpen(false)}
+        />
+      )}
     </div>
   );
 };

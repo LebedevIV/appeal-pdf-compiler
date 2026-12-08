@@ -9,6 +9,56 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [5.7.0] - 2026-12-08
+
+### Added
+- **Smart Free-Form KB/MB Portal Limit Input (`src/lib/limitInput.ts`)**:
+  - Switched the manual portal limit input (`#target-limit-kb`) to a free-form `type="text" inputMode="decimal"` field with local draft editing so users can clear the field or type digits freely (e.g. `3` → `3500`) without mid-keystroke clamping, and eliminates accidental mouse-wheel changes.
+  - Supports both KB and MB units in Russian and English (`3500`, `4 850 кб`, `3.5 мб`, `2,5 MB`), updates live once valid (`≥ 150 KB`), shows a live `≈ X.XX MB` / `МБ` conversion hint and inline floor/ceiling guidance (`150 KB–102,400 KB`), commits/clamps cleanly on `blur`, `Enter`, or `Compile`, and reverts on `Escape`.
+- **Pre-Flight Portal Readiness Check (`src/lib/preflightCheck.ts`)**:
+  - Added a live Pre-Flight Readiness panel at the top of the right rail surfacing blockers (`missing_files`, `web_doc_errors`, `over_limit`), warnings (`empty_sections`, `stale_build`), and info (`not_compiled`, `public_no_pii_unmarked`) — automatically ignoring excluded sections and PII-redacted sections in Public mode — with 1-click **Jump** buttons that expand collapsed cards and clear active filters to reveal the offending section.
+  - Exposed live `preflight` readiness diagnostics in `window.__APPEAL_COMPILER_API__.getState().preflight`.
+- **Full-Screen Page Preview Lightbox (`src/components/PagePreviewLightbox.tsx`)**:
+  - Clicking any rasterized page preview (or the explicit **Zoom** button) in Section 3 opens a full-screen inspection lightbox with `Fit / 100% / 150%` zoom cycling, `← / →` page navigation, and `Esc` close to verify compressed stamps and wet-ink signatures without downloading the PDF.
+
+### Changed
+- **Modularized Right Control Rail (`src/components/CompileControlRail.tsx`)**:
+  - Extracted the ~840-line compile action dock, portal budget settings, size breakdown bar, pre-flight panel, and privacy advisory out of `CompilerWorkspace.tsx` into a dedicated `CompileControlRail.tsx` component while preserving 100% of `data-testid` contracts and layout geometry.
+
+## [5.6.0] - 2026-12-08
+
+### Added
+- **Zero-Copy Undo / Redo History Engine (`src/lib/historyStack.ts`)**:
+  - Added a 40-step in-memory undo/redo stack covering all structural edits (section/source deletions, reorders, moves, merges, extracts, appendix sorting, exclude & PII toggles, optimizations, clear-all, and section creation) while preserving live `File`, `FileSystemFileHandle`, and `SourceCache` references so local files never detach.
+  - Added compact **Undo / Redo** buttons (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`) with action-label tooltips in the project toolbar; keyboard shortcuts automatically yield to native text undo when focused inside `<input>` / `<textarea>` controls.
+  - Extended `window.__APPEAL_COMPILER_API__` with `undo()`, `redo()`, and `getState().history` (`canUndo`, `canRedo`, `undoDepth`, `redoDepth`).
+- **Instant Section Search, Quick Status Filters & Collapsible Section Cards (`src/lib/sectionFilter.ts`)**:
+  - Added a compact search & filter bar directly above the package list supporting multi-token search across section titles, subtitles, dossier notes, cloud links, filenames, resolved OS disk paths, URLs, and inline text, paired with instant status filter buttons (`All`, `Missing`, `PII`, `Excluded`) showing live counts.
+  - Added a per-card collapse/expand chevron on every document section card plus a toolbar **Collapse all / Expand all** button; clicking any section in `SectionNavDrawer` automatically expands the card (and resets active filters if the target section was filtered out).
+
+### Fixed
+- **Relink & Notice Banner Narrow-Column Text Squishing**:
+  - Fixed a CSS Flexbox wrapping defect on `missing-relink-banner`, `folder-write-permission-banner`, `folder-autosave-notice-banner`, `pending-folder-files-banner`, and `merge-undo-banner` where `min-w-0 flex-1` alongside wide action buttons crushed the banner explanation text into a narrow left column (~60 px) and allowed buttons to overlap text on 3-pane desktop layouts. Switching text blocks to `min-w-[min(100%,280px)] flex-1 basis-[280px]` ensures readable text width and clean automatic button wrapping onto a second row at any viewport width.
+
+## [5.5.0] - 2026-12-07
+
+### Added
+- **1-Click Public Build Mode without PII (`buildAudience: 'public_no_pii'`)**:
+  - Added a 2-mode Build Audience switch (**Official** vs **Public (No PII)**) in the compile action dock so citizens can safely share petitions and exhibits with supporter groups, chats, journalists, or open-source repositories without exposing personal data (signature sheets, phone numbers, home addresses — FZ-152 / GDPR).
+  - Signature sheet sections are auto-detected as PII (`isSectionAutoDetectedPii`), and every section card includes a manual **`PII` / `ПДн`** shield toggle (`containsPii?: boolean`) with amber redacted styling in both `SectionCard` and `SectionNavDrawer` when Public mode is active.
+  - Public builds automatically append `_PUBLIC_NO_PII` to the output PDF filename, optionally insert a crisp 1-page vector redaction notice (`insertPiiPlaceholders?: boolean`) per redacted section, omit private cloud mirror URLs of redacted sections from the SHA-256 inventory, and sanitize embedded `APC1:` PDF metadata (`sanitizeProjectTemplateForPublicPdf`) so PII filenames and local disk paths never leak.
+  - Extended `window.__APPEAL_COMPILER_API__` (`setSectionContainsPii`, `piiCounts`, `hiddenByPublicMode`, `compilation.buildAudience`) and the local `stdio` MCP server (`build_project_json`, `audit_project_privacy`).
+  - Documented the supporters-review privacy workflow in both Russian and English across Methodology Ch. 03, Help Guide, Privacy Checklist, `README.md`, `README.ru.md`, `AI_AGENT_GUIDE.md`, and `public/llms.txt`.
+- **Full Source File Paths with 1-Click Copy & Optional Disk Base Path**:
+  - Every `file` and `missing_file` item in `SectionCard` now displays its full source path (tagged `Abs.` / `Folder` / `Rel.`) with a 1-click copy button.
+  - Added an optional **Base disk folder path** setting (`settings.projectBaseDir`, e.g. `D:\Appeals\2026` or `/Users/name/Appeals`) that cleanly joins with `relativePath` using native OS separators without duplicating the project folder name — persisted in local `appeal-project.json` while strictly stripped from Public PDFs.
+
+### Fixed
+- **Target Compression Ceiling When Raising Portal Limit (2 MB → 5 MB / 10 MB)**:
+  - Previously, after an adaptive 2 MB auto-fit squeezed `resPx` / `jpegQual` down (e.g. `800 px / 0.24`), raising the portal limit to 5 MB (`4850 KB`) or 10 MB left the sliders stuck at low values, causing the compiled PDF to stay compressed around ~1.85 MB instead of using the larger 5 MB visual quality budget.
+  - Added `getAutoFitCeilingForLimitKB(limitKB)` (`≤2500 KB → 1650 px / 0.72`, `≤6000 KB → 2050 px / 0.85`, `>6000 KB → 2400 px / 0.90`). When `Auto-fit` is enabled, changing the portal preset or custom KB limit immediately lifts `resPx` / `jpegQual` to the new ceiling, and compilation starts Pass 1 from that ceiling so 5 MB / 10 MB builds achieve full visual sharpness while strictly honoring manual sliders when `Auto-fit` is disabled.
+- **Vite 8 Dev Server Compatibility**: Replaced deprecated `__dirname` in `vite.config.ts` with `fileURLToPath(import.meta.url)` and attached Vite HMR middleware cleanly to a shared `http.createServer(app)` instance in `server.ts`.
+
 ## [5.4.0] - 2026-12-07
 
 ### Added

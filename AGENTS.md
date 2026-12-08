@@ -51,9 +51,13 @@ npm run check
 | Path | Responsibility |
 | :--- | :--- |
 | `src/App.tsx` | Top-level application state, folder/JSON/PDF project lifecycle, compilation orchestration, keyboard shortcuts (`Ctrl+Enter`). |
-| `src/components/` | React UI components (`TopNav`, `CompilerWorkspace`, `SectionNavDrawer`, `SectionCard`, `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
+| `src/components/` | React UI components (`TopNav`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `SectionNavDrawer`, `SectionCard`, `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
 | `src/i18n/` | Locale detection (`?lang=en\|ru` → `localStorage` → `navigator.languages` → `'en'`), `LocaleProvider`, `useLocale()`. |
 | `src/lib/compilerLogic.ts` | Pure, DOM-free domain logic: appendix ordinal sorting (RU/EN), folder auto-grouping, signature sheet detection, JSON project serialization & backwards-compatible legacy migration (v1–v6), privacy scanner, auto-tune math, SHA-256 inventory builder. |
+| `src/lib/historyStack.ts` | Pure zero-copy 40-step structural Undo/Redo stack preserving live `File` and `FileSystemFileHandle` references. |
+| `src/lib/sectionFilter.ts` | Pure multi-token search and quick status filter (`all` / `missing` / `pii` / `excluded`) over project sections. |
+| `src/lib/limitInput.ts` | Pure free-form KB/MB portal limit parser, validator, and blur/Enter clamper (`150 KB–102,400 KB`). |
+| `src/lib/preflightCheck.ts` | Pure pre-flight portal readiness diagnostics (`missing_files`, `web_doc_errors`, `empty_sections`, `over_limit`, `stale_build`, `public_no_pii_unmarked`). |
 | `src/lib/portalPresets.ts` | Pure loader and regional grouper (`RU/EU/US/UK/KZ/GLOBAL`) for the open community catalog in `src/data/portalPresets.json`. |
 | `src/lib/sizeBudget.ts` | Pure per-section KB breakdown calculator & 1-click optimization hints (`enable_bw_1bit`, `enable_smart_images`). |
 | `src/lib/scanHeuristic.ts` | Pure pixel classifier detecting paper document scans and blue rubber stamps for 1-click 1-bit B&W recommendations. |

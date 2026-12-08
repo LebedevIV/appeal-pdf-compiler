@@ -1,0 +1,1213 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+ */
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  ExternalLink,
+  FileArchive,
+  FileCode2,
+  HardDrive,
+  Info,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type {
+  BuildAudience,
+  CompilationResult,
+  CompileMode,
+  CompilerSettings,
+  PageNumberPosition,
+  PrivacyRisk,
+  SectionItem,
+} from '../types/compiler';
+import {
+  countPiiSections,
+  formatSizeBadge,
+  getPortalPresets,
+} from '../lib/compilerLogic';
+import { groupPortalPresetsByRegion } from '../lib/portalPresets';
+import {
+  buildSizeBreakdown,
+  type BreakdownColorToken,
+  type OptimizationActionKind,
+} from '../lib/sizeBudget';
+import {
+  MAX_TARGET_LIMIT_KB,
+  MIN_TARGET_LIMIT_KB,
+  commitTargetLimitInput,
+  formatLimitMBHint,
+  parseTargetLimitInput,
+} from '../lib/limitInput';
+import { buildPreflightReport } from '../lib/preflightCheck';
+import { useLocale } from '../i18n/LocaleContext';
+
+const BREAKDOWN_BAR_COLORS: Record<BreakdownColorToken, string> = {
+  navy: 'bg-[#0f2942]',
+  sky: 'bg-sky-600',
+  emerald: 'bg-emerald-600',
+  amber: 'bg-amber-500',
+  violet: 'bg-violet-600',
+  slate: 'bg-slate-400',
+};
+
+interface CompileControlRailProps {
+  sections: SectionItem[];
+  settings: CompilerSettings;
+  compilation: CompilationResult | null;
+  compiledPdfUrl: string | null;
+  isCompilationStale: boolean;
+  isCompiling: boolean;
+  hasActiveSources: boolean;
+  statusMessage: string;
+  statusTone: 'neutral' | 'ok' | 'warn';
+  privacyRisks: PrivacyRisk[];
+  onChangeSettings: (patch: Partial<CompilerSettings>) => void;
+  onCompile: () => void;
+  onCancelCompile: () => void;
+  onDownloadPdf: () => void;
+  onApplySectionOptimization: (sectionId: number, action: OptimizationActionKind) => void;
+  onJumpToSection: (sectionId: number) => void;
+  onOpenPrivacyView: () => void;
+}
+
+export const CompileControlRail: React.FC<CompileControlRailProps> = ({
+  sections,
+  settings,
+  compilation,
+  compiledPdfUrl,
+  isCompilationStale,
+  isCompiling,
+  hasActiveSources,
+  statusMessage,
+  statusTone,
+  privacyRisks,
+  onChangeSettings,
+  onCompile,
+  onCancelCompile,
+  onDownloadPdf,
+  onApplySectionOptimization,
+  onJumpToSection,
+  onOpenPrivacyView,
+}) => {
+  const { locale, t } = useLocale();
+  const portalPresets = getPortalPresets(locale);
+  const portalPresetGroups = useMemo(
+    () => groupPortalPresetsByRegion(portalPresets),
+    [portalPresets],
+  );
+  const sizeBreakdown = useMemo(
+    () =>
+      buildSizeBreakdown(
+        sections,
+        compilation?.sectionSizes ?? null,
+        settings.targetLimitKB,
+        locale,
+      ),
+    [sections, compilation?.sectionSizes, settings.targetLimitKB, locale],
+  );
+  const preflight = useMemo(
+    () =>
+      buildPreflightReport({
+        sections,
+        settings,
+        compilation,
+        isCompilationStale,
+        locale,
+      }),
+    [sections, settings, compilation, isCompilationStale, locale],
+  );
+
+  // Free-form draft state for Target Limit input (allows clearing/typing "3" -> "3500" or "3.5 мб" without mid-keystroke clamping)
+  const [limitDraft, setLimitDraft] = useState<string>(() => String(settings.targetLimitKB || 1945));
+  const [isEditingLimit, setIsEditingLimit] = useState(false);
+  const limitSessionRef = useRef<{
+    prevKB: number;
+    prevPreset: string;
+    skipNextBlur: boolean;
+  }>({
+    prevKB: settings.targetLimitKB || 1945,
+    prevPreset: settings.preset,
+    skipNextBlur: false,
+  });
+  const [preflightExpanded, setPreflightExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isEditingLimit) {
+      setLimitDraft(String(settings.targetLimitKB || 1945));
+    }
+  }, [settings.targetLimitKB, isEditingLimit]);
+
+  const parsedDraft = useMemo(() => parseTargetLimitInput(limitDraft), [limitDraft]);
+  const limitKB = settings.targetLimitKB || 1945;
+  const totalKB = compilation?.totalKB ?? 0;
+  const compileMode: CompileMode = settings.compileMode ?? 'compressed';
+  const autoFitEnabled = settings.autoFit ?? true;
+  const isMasterModeSelected = compileMode === 'uncompressed';
+  const isCompiledMaster = Boolean(compilation?.isUncompressed);
+  const buildAudience: BuildAudience = settings.buildAudience ?? 'official';
+  const isPublicNoPii = buildAudience === 'public_no_pii';
+  const insertPiiPlaceholders = settings.insertPiiPlaceholders ?? true;
+  const { activePii } = countPiiSections(sections);
+  const pct = compilation ? Math.min(100, Math.round((totalKB / limitKB) * 100)) : 0;
+  const isOverLimit = compilation !== null && !isCompiledMaster && totalKB > limitKB;
+
+  const commitLimitDraft = () => {
+    setIsEditingLimit(false);
+    const committed = commitTargetLimitInput(limitDraft, settings.targetLimitKB || 1945);
+    setLimitDraft(String(committed.valueKB));
+    if (committed.valueKB !== settings.targetLimitKB) {
+      onChangeSettings({
+        preset: 'custom',
+        targetLimitKB: committed.valueKB,
+      });
+    }
+  };
+
+  const handleCompileWithCommittedLimit = () => {
+    if (isEditingLimit) {
+      limitSessionRef.current.skipNextBlur = true;
+      commitLimitDraft();
+    }
+    onCompile();
+  };
+
+  const showPreflightDetails =
+    preflightExpanded || (preflight.blockerCount > 0 && preflight.issues.length <= 3);
+
+  return (
+    <aside
+      aria-label={t(
+        'Панель лимита приёмной, компиляции и проверки приватности',
+        'Portal size budget, compilation, and privacy check panel',
+      )}
+      data-testid="right-pane"
+      className="relative flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:h-full lg:w-[375px] lg:overflow-hidden lg:border-l lg:border-t-0 xl:w-[405px]"
+    >
+      {/* STATIC ALWAYS-VISIBLE ACTION DOCK */}
+      <div
+        data-testid="compile-action-dock"
+        className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50/70 p-3.5"
+      >
+        {/* Row 1: 2-Mode Segmented Compile Switch */}
+        <div
+          role="group"
+          aria-label={t('Режим сборки PDF', 'PDF compilation mode')}
+          className="grid grid-cols-2 gap-0.5 rounded-md border border-slate-300/90 bg-slate-200/70 p-0.5"
+        >
+          <button
+            type="button"
+            data-testid="compile-mode-compressed"
+            aria-pressed={!isMasterModeSelected}
+            disabled={isCompiling}
+            onClick={() => onChangeSettings({ compileMode: 'compressed' })}
+            title={t(
+              `Сжатие фото и сканов под лимит приёмной ${limitKB} КБ (векторный текст остаётся текстом)`,
+              `Compress photos & scans to fit the ${limitKB} KB portal limit (vector text stays selectable)`,
+            )}
+            className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
+              !isMasterModeSelected
+                ? 'bg-white text-[#0f2942] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate tabular-nums">
+              {t(`Сжатие ≤ ${limitKB} КБ`, `Fit ≤ ${limitKB} KB`)}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="compile-mode-uncompressed"
+            aria-pressed={isMasterModeSelected}
+            disabled={isCompiling}
+            onClick={() => onChangeSettings({ compileMode: 'uncompressed' })}
+            title={t(
+              'Сборка эталонного PDF БЕЗ СЖАТИЯ (100% оригиналы для облачного архива)',
+              'Compile UNCOMPRESSED Master PDF (100% originals for cloud archive)',
+            )}
+            className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
+              isMasterModeSelected
+                ? 'bg-white text-[#0f2942] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileArchive className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              {t('Без сжатия (эталон)', 'Master (100%)')}
+            </span>
+          </button>
+        </div>
+
+        {/* Row 1b: Build Audience Switch (Official Full vs Public / Supporters No-PII) */}
+        <div
+          role="group"
+          data-testid="build-audience-switch"
+          aria-label={t(
+            'Назначение сборки (официальная или публичная без ПДн)',
+            'Build audience (Official full or Public without PII)',
+          )}
+          className="grid grid-cols-2 gap-0.5 rounded-md border border-slate-300/90 bg-slate-200/70 p-0.5"
+        >
+          <button
+            type="button"
+            data-testid="audience-official-btn"
+            aria-pressed={!isPublicNoPii}
+            disabled={isCompiling}
+            onClick={() => onChangeSettings({ buildAudience: 'official' })}
+            title={t(
+              'Полный пакет для отправки в ведомство (включает подписные листы и все включённые разделы)',
+              'Full submission package for authorities (includes signature sheets and all enabled sections)',
+            )}
+            className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
+              !isPublicNoPii
+                ? 'bg-white text-[#0f2942] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t('Для ведомства', 'Official (Full)')}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="audience-public-btn"
+            aria-pressed={isPublicNoPii}
+            disabled={isCompiling}
+            onClick={() => onChangeSettings({ buildAudience: 'public_no_pii' })}
+            title={t(
+              'Публичная копия для группы поддержки и обсуждения: автоматически скрывает разделы с ПДн (подписные листы), не трогая ваши выключатели',
+              'Public review copy for supporters & sharing: automatically redacts PII sections (signature sheets) without changing your manual toggles',
+            )}
+            className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
+              isPublicNoPii
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t('Публичная (без ПДн)', 'Public (No PII)')}</span>
+            {activePii > 0 && (
+              <span
+                className={`shrink-0 rounded px-1 py-0 font-mono text-[9px] tabular-nums ${
+                  isPublicNoPii
+                    ? 'bg-white/20 text-white'
+                    : 'bg-amber-100 text-amber-900'
+                }`}
+              >
+                −{activePii}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {isPublicNoPii && (
+          <div
+            data-testid="public-mode-banner"
+            className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50/90 px-2.5 py-2 text-[11px] text-amber-950"
+          >
+            <p className="leading-snug">
+              {activePii > 0
+                ? t(
+                    `Режим для группы поддержки: разделов с ПДн будет скрыто — ${activePii}. Имя файла получит суффикс _PUBLIC_NO_PII.pdf.`,
+                    `Supporters review mode: ${activePii} PII section(s) will be redacted. Filename adds _PUBLIC_NO_PII.pdf.`,
+                  )
+                : t(
+                    'Режим без ПДн активен (_PUBLIC_NO_PII.pdf). Пометьте нужные разделы кнопкой «ПДн», чтобы скрыть их.',
+                    'Public No-PII mode active (_PUBLIC_NO_PII.pdf). Click "Mark PII" on any sensitive section to redact it.',
+                  )}
+            </p>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-amber-950">
+              <input
+                type="checkbox"
+                data-testid="pii-placeholders-checkbox"
+                checked={insertPiiPlaceholders}
+                disabled={isCompiling}
+                onChange={(e) =>
+                  onChangeSettings({ insertPiiPlaceholders: e.target.checked })
+                }
+                className="h-3.5 w-3.5 rounded border-amber-400 accent-amber-700"
+              />
+              <span>
+                {t(
+                  'Вставлять лист-заглушку (ФЗ-152 / GDPR)',
+                  'Insert redaction notice page (GDPR / 152-FZ)',
+                )}
+              </span>
+            </label>
+          </div>
+        )}
+
+        {/* Row 2: Single Dominant Primary Compile CTA + Cancel */}
+        <div className="flex items-stretch gap-1.5">
+          <button
+            type="button"
+            onClick={handleCompileWithCommittedLimit}
+            disabled={isCompiling || !hasActiveSources}
+            data-testid="compile-pdf-btn"
+            title={t(
+              'Обновить источники и скомпилировать PDF в выбранном режиме (Ctrl+Enter)',
+              'Refresh sources & compile PDF in the selected mode (Ctrl+Enter)',
+            )}
+            className={`flex min-w-0 flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-slate-300 ${
+              isPublicNoPii
+                ? 'bg-amber-700 hover:bg-amber-800 focus-visible:outline-amber-700'
+                : 'bg-[#0f2942] hover:bg-[#193d60] focus-visible:outline-[#0f2942]'
+            }`}
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 shrink-0 ${isCompiling ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              {isCompiling
+                ? t('Идёт компиляция...', 'Compiling...')
+                : isPublicNoPii
+                  ? t('Собрать публичный PDF', 'Compile Public PDF')
+                  : t('Скомпилировать PDF', 'Compile PDF')}
+            </span>
+            {!isCompiling && (
+              <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-white/85 sm:inline">
+                Ctrl+Enter
+              </span>
+            )}
+          </button>
+          {isCompiling && (
+            <button
+              type="button"
+              onClick={onCancelCompile}
+              data-testid="cancel-compile-btn"
+              title={t('Прервать текущую сборку PDF', 'Cancel current PDF compilation')}
+              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('Отменить', 'Cancel')}
+            </button>
+          )}
+        </div>
+
+        {/* Row 2b: Auto-fit toggle (in compressed mode) or Master mode caption */}
+        {!isMasterModeSelected ? (
+          <label
+            className="flex cursor-pointer items-center justify-between gap-2 rounded px-0.5 text-[11px] text-slate-700"
+            title={t(
+              `Если первая сборка превысит ${limitKB} КБ, автоматически подберёт ширину и JPEG для попадания в лимит`,
+              `If pass 1 exceeds ${limitKB} KB, automatically tunes width & JPEG quality to fit under the limit`,
+            )}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <input
+                type="checkbox"
+                data-testid="autofit-checkbox"
+                checked={autoFitEnabled}
+                disabled={isCompiling}
+                onChange={(e) => onChangeSettings({ autoFit: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-[#0f2942]"
+              />
+              <span className="truncate font-medium tabular-nums">
+                {t(`Автоподгон под лимит ${limitKB} КБ`, `Auto-fit to ${limitKB} KB limit`)}
+              </span>
+            </span>
+            <span className="shrink-0 font-mono text-[10px] text-slate-400">
+              {autoFitEnabled ? t('авто', 'auto') : t('вручную', 'manual')}
+            </span>
+          </label>
+        ) : (
+          <p className="px-0.5 text-[11px] text-slate-600">
+            {t(
+              'Эталон 100%: оригиналы фото и вектор без сжатия.',
+              '100% Master: original photos & vector without compression.',
+            )}
+          </p>
+        )}
+
+        {/* Row 3: Two Equal Output Actions (Download PDF + Open PDF) */}
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onDownloadPdf}
+            disabled={!compilation || isCompiling}
+            data-testid="download-pdf-btn"
+            title={
+              !compilation
+                ? t('Активируется после компиляции PDF', 'Enabled after PDF compilation')
+                : isCompilationStale
+                  ? t(
+                      'Состав пакета изменился после последней сборки — рекомендуется перекомпилировать',
+                      'Package changed since last build — recompile recommended',
+                    )
+                  : isCompiledMaster
+                    ? t('Скачать эталонный PDF (без сжатия)', 'Download Master PDF (uncompressed)')
+                    : t('Скачать скомпилированный PDF', 'Download compiled PDF')
+            }
+            className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+              compilation && !isCompiling
+                ? isCompilationStale
+                  ? 'border border-amber-400 bg-emerald-700 text-white hover:bg-emerald-800'
+                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                : 'border border-slate-200 bg-slate-100 text-slate-400'
+            }`}
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate tabular-nums">
+              {t('Скачать PDF', 'Download PDF')}
+            </span>
+          </button>
+
+          {compiledPdfUrl && !isCompiling ? (
+            <a
+              href={compiledPdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="open-pdf-new-tab-btn"
+              title={t(
+                'Открыть скомпилированный PDF в новой вкладке браузера для просмотра',
+                'Open compiled PDF in a new browser tab for viewing',
+              )}
+              className="inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-700/45 bg-emerald-50/80 px-2.5 py-2 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100/90"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
+            </a>
+          ) : (
+            <span
+              aria-disabled="true"
+              data-testid="open-pdf-new-tab-btn"
+              title={t(
+                'Открыть PDF в новой вкладке (активируется после компиляции)',
+                'Open PDF in new tab (enabled after compilation)',
+              )}
+              className="inline-flex min-w-0 cursor-not-allowed items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-400"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
+            </span>
+          )}
+        </div>
+
+        {/* Live Compact Size Budget Strip (always visible even while scrolled) */}
+        <div data-testid="dock-budget-strip" className="pt-0.5">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+            <span className="truncate text-slate-600">
+              {compilation ? (
+                isCompiledMaster ? (
+                  <>
+                    <strong className="font-mono text-[#0f2942]">
+                      {formatSizeBadge(compilation.totalKB, locale)}
+                    </strong>
+                    <span className="text-slate-400"> · </span>
+                    <span className="font-medium text-slate-700">
+                      {t('Эталон 100%', 'Master 100%')}
+                    </span>
+                    <span className="text-slate-400"> · </span>
+                    <span className="font-mono text-slate-700">
+                      {compilation.totalPages} {t('стр.', 'pp.')}
+                    </span>
+                    {isCompilationStale && (
+                      <span
+                        className="ml-1.5 font-semibold text-amber-700"
+                        title={t(
+                          'Состав изменён после последней сборки',
+                          'Changed since last compile',
+                        )}
+                      >
+                        • {t('обновить', 'stale')}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <strong
+                      className={`font-mono ${
+                        isOverLimit ? 'text-red-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatSizeBadge(compilation.totalKB, locale)}
+                    </strong>
+                    <span className="text-slate-400"> / {limitKB} {t('КБ', 'KB')}</span>
+                    <span className="text-slate-400"> · </span>
+                    <span className="font-mono text-slate-700">
+                      {compilation.totalPages} {t('стр.', 'pp.')}
+                    </span>
+                    {isCompilationStale && (
+                      <span
+                        className="ml-1.5 font-semibold text-amber-700"
+                        title={t(
+                          'Состав изменён после последней сборки',
+                          'Changed since last compile',
+                        )}
+                      >
+                        • {t('обновить', 'stale')}
+                      </span>
+                    )}
+                  </>
+                )
+              ) : isMasterModeSelected ? (
+                <span>
+                  {t('Режим эталона (без лимита) · не собрано', 'Master mode (no limit) · not built')}
+                </span>
+              ) : (
+                <span>
+                  {t(`Лимит: ${limitKB} КБ · не собрано`, `Limit: ${limitKB} KB · not built`)}
+                </span>
+              )}
+            </span>
+            <span className="shrink-0 font-mono text-slate-500">
+              {isCompiledMaster ? '100%' : isMasterModeSelected && !compilation ? '—' : `${pct}%`}
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+            <div
+              className={`h-full transition-all ${
+                isCompiledMaster
+                  ? 'bg-[#0f2942]'
+                  : isOverLimit
+                    ? 'bg-red-600'
+                    : 'bg-emerald-600'
+              }`}
+              style={{ width: `${isCompiledMaster ? 100 : pct}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* SCROLLABLE SETTINGS, PRE-FLIGHT, TELEMETRY & PRIVACY AREA */}
+      <div
+        data-testid="right-scroll-pane"
+        className="pane-scroll flex-1 lg:overflow-y-auto"
+      >
+        <div className="space-y-4 p-4">
+          {/* Pre-Flight Portal Readiness Panel */}
+          {preflight.status !== 'empty' && (
+            <section
+              data-testid="preflight-panel"
+              data-preflight-status={preflight.status}
+              aria-label={t('Предполётная проверка пакета', 'Pre-flight portal readiness check')}
+              className={`rounded-lg border px-3 py-2 text-[11px] ${
+                preflight.status === 'blocker'
+                  ? 'border-red-200 bg-red-50/75 text-red-950'
+                  : preflight.status === 'warn'
+                    ? 'border-amber-200 bg-amber-50/75 text-amber-950'
+                    : preflight.issues.length === 0
+                      ? 'border-emerald-200 bg-emerald-50/75 text-emerald-950'
+                      : 'border-slate-200 bg-slate-50/80 text-slate-800'
+              }`}
+            >
+              <button
+                type="button"
+                data-testid="preflight-toggle-btn"
+                aria-expanded={showPreflightDetails}
+                onClick={() => setPreflightExpanded((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 text-left font-semibold"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  {preflight.status === 'blocker' ? (
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-600" aria-hidden="true" />
+                  ) : preflight.status === 'warn' ? (
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                  ) : preflight.issues.length === 0 ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                  ) : (
+                    <Info className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
+                  )}
+                  <span className="truncate">
+                    {preflight.status === 'blocker'
+                      ? t(
+                          `Предполётная проверка: блокеры (${preflight.blockerCount})`,
+                          `Pre-flight check: ${preflight.blockerCount} blocker(s)`,
+                        )
+                      : preflight.status === 'warn'
+                        ? t(
+                            `Предполётная проверка: замечания (${preflight.warnCount})`,
+                            `Pre-flight check: ${preflight.warnCount} warning(s)`,
+                          )
+                        : preflight.issues.length === 0
+                          ? t('Готово к отправке в приёмную', 'Ready for portal submission')
+                          : t('Предполётная проверка: готово к сборке', 'Pre-flight check: ready to compile')}
+                  </span>
+                </span>
+                {preflight.issues.length > 0 &&
+                  (showPreflightDetails ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                  ))}
+              </button>
+
+              {preflight.issues.length > 0 && showPreflightDetails && (
+                <ul className="mt-2 space-y-1.5 border-t border-current/10 pt-2">
+                  {preflight.issues.map((issue) => (
+                    <li key={issue.code} className="leading-snug">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold">{issue.title}</span>
+                        {issue.sectionId !== undefined && (
+                          <button
+                            type="button"
+                            data-testid={`preflight-jump-${issue.code}`}
+                            onClick={() => onJumpToSection(issue.sectionId!)}
+                            className="shrink-0 font-semibold underline hover:opacity-80"
+                          >
+                            {t('Перейти', 'Jump')}
+                          </button>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[10px] opacity-85">{issue.detail}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          <section aria-label={t('Параметры лимита и компиляция', 'Size budget & compilation')}>
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-slate-700" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-slate-900">
+                  {t('2. Лимит приёмной и параметры', '2. Size Budget & Settings')}
+                </h2>
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-3 text-xs">
+              <div>
+                <label
+                  htmlFor="portal-preset"
+                  className="mb-1 block font-medium text-slate-700"
+                >
+                  {t('Целевая электронная приёмная', 'Target portal / upload limit')}
+                </label>
+                <select
+                  id="portal-preset"
+                  value={settings.preset}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const found = portalPresets.find((p) => p.id === val);
+                    if (val !== 'custom' && found) {
+                      setIsEditingLimit(false);
+                      setLimitDraft(String(found.limitKB));
+                    }
+                    onChangeSettings({
+                      preset: val,
+                      ...(val !== 'custom' && found ? { targetLimitKB: found.limitKB } : {}),
+                    });
+                  }}
+                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                >
+                  {portalPresetGroups.map((group) => (
+                    <optgroup key={group.regionLabel} label={group.regionLabel}>
+                      {group.presets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.shortLabel}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-1">
+                    <label
+                      htmlFor="target-limit-kb"
+                      className="font-medium text-slate-700"
+                    >
+                      {t('Лимит (КБ)', 'Limit (KB)')}
+                    </label>
+                    <span
+                      data-testid="limit-mb-hint"
+                      className="font-mono text-[10px] text-slate-400 tabular-nums"
+                    >
+                      {formatLimitMBHint(
+                        parsedDraft.status === 'valid' && parsedDraft.clampedKB !== null
+                          ? parsedDraft.clampedKB
+                          : limitKB,
+                        locale,
+                      )}
+                    </span>
+                  </div>
+                  <input
+                    id="target-limit-kb"
+                    data-testid="target-limit-kb-input"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={limitDraft}
+                    onFocus={() => {
+                      limitSessionRef.current = {
+                        prevKB: settings.targetLimitKB || 1945,
+                        prevPreset: settings.preset,
+                        skipNextBlur: false,
+                      };
+                      setIsEditingLimit(true);
+                    }}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setLimitDraft(raw);
+                      const parsed = parseTargetLimitInput(raw);
+                      if (parsed.status === 'valid' && parsed.clampedKB !== null) {
+                        onChangeSettings({
+                          preset: 'custom',
+                          targetLimitKB: parsed.clampedKB,
+                        });
+                      }
+                    }}
+                    onBlur={() => {
+                      if (limitSessionRef.current.skipNextBlur) {
+                        limitSessionRef.current.skipNextBlur = false;
+                        return;
+                      }
+                      commitLimitDraft();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        limitSessionRef.current.skipNextBlur = true;
+                        commitLimitDraft();
+                        (e.currentTarget as HTMLInputElement).blur();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        const { prevKB, prevPreset } = limitSessionRef.current;
+                        limitSessionRef.current.skipNextBlur = true;
+                        setIsEditingLimit(false);
+                        setLimitDraft(String(prevKB));
+                        if (
+                          prevKB !== settings.targetLimitKB ||
+                          prevPreset !== settings.preset
+                        ) {
+                          onChangeSettings({
+                            preset: prevPreset,
+                            targetLimitKB: prevKB,
+                          });
+                        }
+                        (e.currentTarget as HTMLInputElement).blur();
+                      }
+                    }}
+                    placeholder={t('напр. 4850 или 5 мб', 'e.g. 4850 or 5 MB')}
+                    title={t(
+                      'Введите лимит в килобайтах (например, 3500) или мегабайтах (например, 3.5 мб). Минимум 150 КБ применится при выходе из поля.',
+                      'Enter size cap in KB (e.g. 3500) or MB (e.g. 3.5 MB). Minimum 150 KB applies when leaving the field.',
+                    )}
+                    className={`w-full rounded-md border px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-900 tabular-nums focus:outline-none ${
+                      isEditingLimit &&
+                      (parsedDraft.status === 'below_min' ||
+                        parsedDraft.status === 'above_max' ||
+                        parsedDraft.status === 'invalid')
+                        ? 'border-amber-400 bg-amber-50/40 focus:border-amber-500'
+                        : 'border-slate-300 bg-white focus:border-[#0f2942]'
+                    }`}
+                  />
+                  {isEditingLimit && parsedDraft.status === 'below_min' && (
+                    <p
+                      data-testid="limit-min-hint"
+                      className="mt-1 text-[10px] leading-tight text-amber-700"
+                    >
+                      {t(
+                        `Минимум ${MIN_TARGET_LIMIT_KB} КБ (выровняется при выходе)`,
+                        `Min ${MIN_TARGET_LIMIT_KB} KB (applied on blur)`,
+                      )}
+                    </p>
+                  )}
+                  {isEditingLimit && parsedDraft.status === 'above_max' && (
+                    <p className="mt-1 text-[10px] leading-tight text-amber-700">
+                      {t(
+                        `Максимум ${MAX_TARGET_LIMIT_KB} КБ (выровняется при выходе)`,
+                        `Max ${MAX_TARGET_LIMIT_KB} KB (applied on blur)`,
+                      )}
+                    </p>
+                  )}
+                  {isEditingLimit && parsedDraft.status === 'valid' && parsedDraft.unit === 'mb' && (
+                    <p
+                      data-testid="limit-mb-parsed-hint"
+                      className="mt-1 font-mono text-[10px] leading-tight text-emerald-700"
+                    >
+                      {t(`= ${parsedDraft.clampedKB} КБ`, `= ${parsedDraft.clampedKB} KB`)}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="page-num-pos"
+                    className="mb-1 block font-medium text-slate-700"
+                  >
+                    {t('Нумерация листов', 'Page numbering')}
+                  </label>
+                  <select
+                    id="page-num-pos"
+                    value={settings.pageNumberPos}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        pageNumberPos: e.target.value as PageNumberPosition,
+                      })
+                    }
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  >
+                    <option value="bottom_right">{t('Внизу справа', 'Bottom right')}</option>
+                    <option value="top_right">{t('Вверху справа', 'Top right')}</option>
+                    <option value="bottom_center">{t('Внизу по центру', 'Bottom center')}</option>
+                    <option value="none">{t('Без номеров', 'No page numbers')}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className={isMasterModeSelected ? 'opacity-55' : ''}>
+                <div className="mb-1 flex items-center justify-between">
+                  <label htmlFor="res-slider" className="font-medium text-slate-700">
+                    {t('Ширина фото/сканов', 'Scan / photo width')}
+                  </label>
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {settings.resPx} px
+                  </span>
+                </div>
+                <input
+                  id="res-slider"
+                  type="range"
+                  min={600}
+                  max={2400}
+                  step={25}
+                  value={settings.resPx}
+                  onChange={(e) =>
+                    onChangeSettings({
+                      resPx: parseInt(e.target.value, 10),
+                      autoFit: false,
+                    })
+                  }
+                  className="w-full accent-[#0f2942]"
+                />
+              </div>
+
+              <div className={isMasterModeSelected ? 'opacity-55' : ''}>
+                <div className="mb-1 flex items-center justify-between">
+                  <label htmlFor="qual-slider" className="font-medium text-slate-700">
+                    {t('Качество JPEG', 'JPEG quality')}
+                  </label>
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {settings.jpegQual.toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  id="qual-slider"
+                  type="range"
+                  min={0.15}
+                  max={0.95}
+                  step={0.01}
+                  value={settings.jpegQual}
+                  onChange={(e) =>
+                    onChangeSettings({
+                      jpegQual: parseFloat(e.target.value),
+                      autoFit: false,
+                    })
+                  }
+                  className="w-full accent-[#0f2942]"
+                />
+                {isMasterModeSelected && (
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    {t(
+                      'В режиме «Без сжатия (эталон)» ползунки сжатия не применяются.',
+                      'Compression sliders are bypassed in Master (100%) mode.',
+                    )}
+                  </p>
+                )}
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-2 rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[11px] leading-snug text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={settings.embedTemplateInPdf}
+                  onChange={(e) =>
+                    onChangeSettings({ embedTemplateInPdf: e.target.checked })
+                  }
+                  className="mt-0.5 rounded border-slate-300 text-[#0f2942]"
+                />
+                <span>
+                  <strong className="text-slate-900">
+                    {t(
+                      'Вшить невидимый шаблон проекта в PDF',
+                      'Embed invisible project template in PDF',
+                    )}
+                  </strong>{' '}
+                  {t(
+                    '— позволит позже открыть PDF как проект с ссылками на оригиналы',
+                    '— lets you reopen the compiled PDF later to restore structure and mirror links',
+                  )}
+                </span>
+              </label>
+
+              <div className="rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+                <label
+                  htmlFor="project-base-dir"
+                  className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-800"
+                >
+                  <HardDrive className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                  <span>
+                    {t(
+                      'Базовый путь папки на диске (опц.)',
+                      'Base disk folder path (optional)',
+                    )}
+                  </span>
+                </label>
+                <input
+                  id="project-base-dir"
+                  data-testid="project-base-dir-input"
+                  type="text"
+                  value={settings.projectBaseDir ?? ''}
+                  onChange={(e) =>
+                    onChangeSettings({ projectBaseDir: e.target.value })
+                  }
+                  placeholder={t(
+                    'Например: D:\\Обращения\\2026 или /Users/name/Appeals',
+                    'e.g. C:\\Appeals\\2026 or /Users/name/Appeals',
+                  )}
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-[#0f2942] focus:outline-none"
+                />
+                <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                  {t(
+                    'Браузеры скрывают букву диска из соображений безопасности. Укажите путь один раз — в каждом разделе отобразятся полные пути файлов с копированием (в публичный PDF этот путь не попадает).',
+                    'Browsers hide OS drive paths for security. Set your folder path once to display & copy full absolute paths in every section (never embedded into Public PDFs).',
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {/* Size Budget Breakdown & Status */}
+            <div className="mt-4 border-t border-slate-200 pt-3.5">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+                <div>
+                  <div className="text-slate-500">
+                    {t('Вектор (текст/табл.)', 'Vector (text/tables)')}
+                  </div>
+                  <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    {compilation ? `${compilation.vectorKB} ${t('КБ', 'KB')}` : '—'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">
+                    {t('Растр (фото/сканы)', 'Raster (photos/scans)')}
+                  </div>
+                  <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    {compilation ? `${compilation.rasterKB} ${t('КБ', 'KB')}` : '—'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">{t('Всего листов', 'Total pages')}</div>
+                  <div
+                    data-testid="metric-total-pages"
+                    className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                  >
+                    {compilation
+                      ? `${compilation.totalPages} ${t('стр.', 'pp.')}`
+                      : t('0 стр.', '0 pp.')}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">{t('Итоговый PDF', 'Compiled PDF')}</div>
+                  <div
+                    data-testid="metric-total-kb"
+                    className={`mt-0.5 font-mono text-sm font-bold tabular-nums ${
+                      isOverLimit
+                        ? 'text-red-700'
+                        : compilation
+                          ? 'text-emerald-700'
+                          : 'text-slate-900'
+                    }`}
+                  >
+                    {compilation ? formatSizeBadge(compilation.totalKB, locale) : '—'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Size Budget Breakdown Bar ("Карта бюджета мегабайт") */}
+              {compilation && sizeBreakdown.segments.length > 0 && (
+                <div
+                  data-testid="size-breakdown-panel"
+                  className="mt-3 rounded-md border border-slate-200 bg-slate-50/80 p-2.5 text-[11px]"
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-700">
+                      {t('Карта веса по разделам', 'Size breakdown by section')}
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+                      {sizeBreakdown.segments.length} {t('разд.', 'sec.')}
+                    </span>
+                  </div>
+                  <div
+                    className="flex h-2 w-full overflow-hidden rounded-full bg-slate-200"
+                    role="img"
+                    aria-label={t(
+                      'Распределение объёма PDF по разделам',
+                      'Distribution of compiled PDF size across sections',
+                    )}
+                  >
+                    {sizeBreakdown.segments.map((seg) => (
+                      <div
+                        key={seg.sectionId}
+                        className={`${BREAKDOWN_BAR_COLORS[seg.color]} h-full transition-all`}
+                        style={{ width: `${Math.max(2, seg.percentOfTotal)}%` }}
+                        title={`${seg.title}: ${seg.sizeKB} ${t('КБ', 'KB')} (${seg.percentOfTotal}%)`}
+                      />
+                    ))}
+                  </div>
+                  <ul className="mt-2 space-y-1">
+                    {sizeBreakdown.segments.slice(0, 4).map((seg) => (
+                      <li
+                        key={seg.sectionId}
+                        className="flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onJumpToSection(seg.sectionId)}
+                          className="flex min-w-0 items-center gap-1.5 text-left text-slate-700 hover:text-slate-950 hover:underline"
+                          title={seg.title}
+                        >
+                          <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${BREAKDOWN_BAR_COLORS[seg.color]}`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{seg.title}</span>
+                        </button>
+                        <span className="shrink-0 font-mono text-[10px] font-medium text-slate-600 tabular-nums">
+                          {seg.sizeKB} {t('КБ', 'KB')} ({seg.percentOfTotal}%)
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {sizeBreakdown.topHints.length > 0 && (
+                    <div className="mt-2 space-y-1.5 border-t border-slate-200 pt-2">
+                      {sizeBreakdown.topHints.map((hint) => (
+                        <div
+                          key={`${hint.sectionId}-${hint.action}`}
+                          className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-amber-200 bg-amber-50/80 px-2 py-1.5 text-[10px] text-amber-950"
+                        >
+                          <span className="min-w-0 flex-1 leading-snug">
+                            <strong className="font-semibold">{hint.sectionTitle}:</strong>{' '}
+                            {hint.reason}
+                          </span>
+                          <button
+                            type="button"
+                            data-testid={`apply-opt-${hint.sectionId}`}
+                            onClick={() =>
+                              onApplySectionOptimization(hint.sectionId, hint.action)
+                            }
+                            className="shrink-0 rounded bg-[#0f2942] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#193d60]"
+                          >
+                            {hint.label}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="status-banner"
+                className={`mt-3 break-words rounded-md border px-3 py-2 text-xs leading-relaxed [overflow-wrap:anywhere] ${
+                  statusTone === 'ok'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : statusTone === 'warn'
+                      ? 'border-red-200 bg-red-50 text-red-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                }`}
+              >
+                {statusMessage}
+                {compilation?.hasEmbeddedTemplate && statusTone === 'ok' && (
+                  <div className="mt-1 flex items-center gap-1 text-[11px] text-emerald-800">
+                    <FileCode2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>
+                      {t(
+                        'Структура проекта вшита в невидимые метаданные PDF',
+                        'Project structure embedded in invisible PDF metadata',
+                      )}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {compilation && isCompilationStale && (
+                <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                  {t(
+                    'Состав или настройки изменены после последней сборки — перекомпилируйте перед скачиванием.',
+                    'Sections or settings changed after the last build — recompile before downloading.',
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Privacy / PII Automated Advisory */}
+          <section
+            aria-label={t(
+              'Проверка приватности перед публикацией',
+              'Privacy & PII check before publishing',
+            )}
+            data-testid="privacy-advisory"
+            className={`rounded-lg border p-3.5 text-xs ${
+              privacyRisks.length > 0
+                ? 'border-amber-300 bg-amber-50/70 text-amber-950'
+                : 'border-slate-200 bg-slate-50/60 text-slate-700'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                {privacyRisks.length > 0 ? (
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                )}
+                <span>
+                  {privacyRisks.length > 0
+                    ? t(
+                        `Проверка ФЗ-152: рисков — ${privacyRisks.length}`,
+                        `Privacy Check: ${privacyRisks.length} alert(s)`,
+                      )
+                    : t('Проверка ФЗ-152 для Open Source', 'Open-Source Privacy Check')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenPrivacyView}
+                className="shrink-0 whitespace-nowrap font-semibold underline hover:text-slate-950"
+              >
+                {t('Чек-лист', 'Checklist')}
+              </button>
+            </div>
+
+            {privacyRisks.length === 0 ? (
+              <p className="mt-1.5 leading-relaxed text-slate-600">
+                {t(
+                  'В названиях разделов и текстовых блоках персональные данные не обнаружены. При публикации в GitHub / GitVerse дополнительно проверяйте сканы и фото на наличие ФИО и подписей.',
+                  'No personal data detected in section titles or inline text blocks. Before publishing to GitHub/GitLab, manually verify scanned images for names, addresses, or signatures.',
+                )}
+              </p>
+            ) : (
+              <ul className="mt-2 space-y-1.5">
+                {privacyRisks.map((risk, idx) => (
+                  <li key={`${risk.sectionId}-${risk.code}-${idx}`} className="leading-relaxed">
+                    <strong>{risk.sectionTitle}:</strong> {risk.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </aside>
+  );
+};

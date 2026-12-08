@@ -37,6 +37,8 @@ export type PageRotationDegrees = 0 | 90 | 180 | 270;
 
 export type CompileMode = 'compressed' | 'uncompressed';
 
+export type BuildAudience = 'official' | 'public_no_pii';
+
 export type DetectedOrientation = 'portrait' | 'landscape' | 'mixed';
 
 export interface CloudLink {
@@ -85,6 +87,8 @@ export interface SourceItem {
   fileHandle: FileSystemFileHandle | null;
   fileName: string;
   relativePath?: string;
+  /** Optional absolute OS path when provided via local desktop/MCP/JSON metadata */
+  absolutePath?: string;
   fileSizeBytes?: number;
   lastModified?: number;
   handleId?: string;
@@ -136,6 +140,13 @@ export interface SectionItem {
   lastSectionKB: number | null;
   /** When true, the entire section is temporarily excluded from PDF compilation */
   excluded?: boolean;
+  /**
+   * Explicit PII flag for Public/Supporters build mode:
+   * - true: marked as containing PII (e.g. signatures, passports, personal addresses)
+   * - false: explicitly cleared by user even if filename looks like a signature sheet
+   * - undefined: auto-detected via isSignatureSection()
+   */
+  containsPii?: boolean;
   sources: SourceItem[];
 }
 
@@ -150,6 +161,12 @@ export interface CompilerSettings {
   compileMode?: CompileMode;
   /** Automatically run adaptive auto-fit when compressed build exceeds targetLimitKB */
   autoFit?: boolean;
+  /** 'official' (full package for authorities) or 'public_no_pii' (redacted for supporters review) */
+  buildAudience?: BuildAudience;
+  /** When buildAudience is 'public_no_pii', insert a 1-page vector legal notice per redacted PII section */
+  insertPiiPlaceholders?: boolean;
+  /** Optional local OS base folder path (e.g. C:\\Appeals\\2026) used only to display/copy full paths locally */
+  projectBaseDir?: string;
 }
 
 export interface PreviewItem {
@@ -168,6 +185,8 @@ export interface CompilationResult {
   sectionSizes: Record<number, number>;
   hasEmbeddedTemplate: boolean;
   isUncompressed?: boolean;
+  buildAudience?: BuildAudience;
+  redactedPiiSectionsCount?: number;
 }
 
 export interface PrivacyRisk {
@@ -182,6 +201,7 @@ export interface SerializedSourceMeta {
   kind: 'file' | 'inline_text' | 'missing_file' | 'web_doc';
   fileName: string;
   relativePath?: string;
+  absolutePath?: string;
   fileSizeBytes?: number;
   lastModified?: number;
   handleId?: string;
@@ -216,6 +236,7 @@ export interface SerializedSection {
   cloudIntro: string;
   cloudLinks: CloudLink[];
   excluded?: boolean;
+  containsPii?: boolean;
   sourcesMeta: SerializedSourceMeta[];
 }
 
@@ -229,6 +250,7 @@ export interface ProjectConfigExport {
   projectTitle?: string;
   projectTitleLocked?: boolean;
   projectFolderName?: string;
+  projectBaseDir?: string;
   settings: CompilerSettings;
   sections: SerializedSection[];
 }

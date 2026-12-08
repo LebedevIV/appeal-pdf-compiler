@@ -29,8 +29,8 @@ export const PrivacyReleaseChecklist: React.FC<PrivacyReleaseChecklistProps> = (
       {
         id: 'no-signatures',
         label: t(
-          'Сканы подписных листов с ФИО, телефонами и подписями граждан исключены из публичного PDF и Git-коммитов (ст. 10.1 ФЗ № 152-ФЗ).',
-          'Scanned signature sheets containing full names, phone numbers, and signatures are excluded from the public PDF and Git commits (GDPR / PII / data minimization).',
+          'Сканы подписных листов с ФИО, телефонами и подписями граждан исключены из публичного PDF и Git-коммитов — используйте режим «Публичная (без ПДн)» или выключатели разделов (ст. 10.1 ФЗ № 152-ФЗ; безопасно для группы поддержки).',
+          'Scanned signature sheets containing full names, phone numbers, and signatures are excluded from the public PDF and Git commits — use "Public (No PII)" build mode or per-section exclude switches (GDPR / FZ-152; safe for supporter review).',
         ),
       },
       {

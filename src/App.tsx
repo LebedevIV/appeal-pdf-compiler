@@ -28,6 +28,7 @@ import {
   extractSourceToSection,
   findExistingSignatureSheetSectionIndex,
   findUnreferencedFolderFiles,
+  getAutoFitCeilingForLimitKB,
   getChapterChildTitles,
   groupIncomingFileEntries,
   insertSectionsWithAppendixOrder,
@@ -85,6 +86,13 @@ import {
   buildAgentStateSnapshot,
   type AppealCompilerAgentApi,
 } from './lib/agentApi';
+import {
+  createEmptyHistoryState,
+  pushHistoryEntry,
+  stepRedoHistory,
+  stepUndoHistory,
+  type WorkspaceHistoryState,
+} from './lib/historyStack';
 import { TopNav, type AppView } from './components/TopNav';
 import { CompilerWorkspace } from './components/CompilerWorkspace';
 import { TemplatesStudio } from './components/TemplatesStudio';
@@ -199,6 +207,9 @@ export default function App() {
     previousSections: SectionItem[];
     label: string;
   } | null>(null);
+  const [historyState, setHistoryState] = useState<WorkspaceHistoryState>(() =>
+    createEmptyHistoryState(),
+  );
 
   const nextSecIdRef = useRef(1);
   const nextSrcIdRef = useRef(1);
@@ -210,6 +221,12 @@ export default function App() {
   const actionToastTimerRef = useRef<number | null>(null);
   const sectionsRef = useRef<SectionItem[]>(sections);
   sectionsRef.current = sections;
+  const projectTitleRef = useRef(projectTitle);
+  projectTitleRef.current = projectTitle;
+  const isProjectTitleLockedRef = useRef(isProjectTitleLocked);
+  isProjectTitleLockedRef.current = isProjectTitleLocked;
+  const historyRef = useRef<WorkspaceHistoryState>(historyState);
+  historyRef.current = historyState;
   const activeProjectDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
   const folderFallbackReasonRef = useRef<
     'iframe_sandbox' | 'file_protocol' | 'unsupported_browser' | null
@@ -1240,7 +1257,67 @@ export default function App() {
     }
   };
 
+  const recordHistory = (label: string) => {
+    const nextHistory = pushHistoryEntry(historyRef.current, {
+      sections: sectionsRef.current,
+      projectTitle: projectTitleRef.current,
+      isProjectTitleLocked: isProjectTitleLockedRef.current,
+      label,
+    });
+    historyRef.current = nextHistory;
+    setHistoryState(nextHistory);
+  };
+
+  const handleUndo = (): boolean => {
+    const { history: next, restored } = stepUndoHistory(historyRef.current, {
+      sections: sectionsRef.current,
+      projectTitle: projectTitleRef.current,
+      isProjectTitleLocked: isProjectTitleLockedRef.current,
+    });
+    if (!restored) return false;
+    historyRef.current = next;
+    setHistoryState(next);
+    sectionsRef.current = restored.sections;
+    setSections(restored.sections);
+    setProjectTitle(restored.projectTitle);
+    setIsProjectTitleLocked(restored.isProjectTitleLocked);
+    setLastMergeUndo(null);
+    markStaleIfCompiled();
+    const msg = t(`Отменено: ${restored.label}`, `Undone: ${restored.label}`);
+    showActionToast('neutral', msg);
+    if (!isCompilingRef.current) {
+      setStatusTone('neutral');
+      setStatusMessage(msg);
+    }
+    return true;
+  };
+
+  const handleRedo = (): boolean => {
+    const { history: next, restored } = stepRedoHistory(historyRef.current, {
+      sections: sectionsRef.current,
+      projectTitle: projectTitleRef.current,
+      isProjectTitleLocked: isProjectTitleLockedRef.current,
+    });
+    if (!restored) return false;
+    historyRef.current = next;
+    setHistoryState(next);
+    sectionsRef.current = restored.sections;
+    setSections(restored.sections);
+    setProjectTitle(restored.projectTitle);
+    setIsProjectTitleLocked(restored.isProjectTitleLocked);
+    setLastMergeUndo(null);
+    markStaleIfCompiled();
+    const msg = t(`Повторено: ${restored.label}`, `Redone: ${restored.label}`);
+    showActionToast('neutral', msg);
+    if (!isCompilingRef.current) {
+      setStatusTone('neutral');
+      setStatusMessage(msg);
+    }
+    return true;
+  };
+
   const handleCreateCompositeSection = (defaultTitle: string) => {
+    recordHistory(t(`Создание раздела «${defaultTitle}»`, `Create section "${defaultTitle}"`));
     const secId = allocateSecId();
     const newSec: SectionItem = {
       id: secId,
@@ -1256,13 +1333,15 @@ export default function App() {
       lastSectionKB: null,
       sources: [],
     };
-    setSections((prev) => insertSectionsWithAppendixOrder(prev, [newSec]).sections);
+    const next = insertSectionsWithAppendixOrder(sectionsRef.current, [newSec]).sections;
+    sectionsRef.current = next;
+    setSections(next);
     markStaleIfCompiled();
     focusAndScrollSection(secId);
   };
 
   const handleCreateChapterDivider = (defaultTitle: string) => {
-    const existingDividers = sections.filter((s) => isChapterDivider(s)).length;
+    const existingDividers = sectionsRef.current.filter((s) => isChapterDivider(s)).length;
     const secId = allocateSecId();
     const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][
       existingDividers
@@ -1274,6 +1353,7 @@ export default function App() {
             `Раздел ${roman || existingDividers + 1}. Материалы и приложения`,
             `Part ${roman || existingDividers + 1}. Exhibits & Appendices`,
           );
+    recordHistory(t(`Добавление разделителя «${title}»`, `Add chapter divider "${title}"`));
     const newDivider: SectionItem = {
       id: secId,
       sectionKind: 'chapter_divider',
@@ -1288,7 +1368,9 @@ export default function App() {
       lastSectionKB: null,
       sources: [],
     };
-    setSections((prev) => [...prev, newDivider]);
+    const next = [...sectionsRef.current, newDivider];
+    sectionsRef.current = next;
+    setSections(next);
     markStaleIfCompiled();
     focusAndScrollSection(secId);
     setStatusTone('ok');
@@ -1301,6 +1383,7 @@ export default function App() {
   };
 
   const handleCreateWebDocSection = (defaultTitle: string) => {
+    recordHistory(t(`Добавление веб-документа «${defaultTitle}»`, `Add web doc "${defaultTitle}"`));
     const secId = allocateSecId();
     const newSec: SectionItem = {
       id: secId,
@@ -1333,12 +1416,15 @@ export default function App() {
         },
       ],
     };
-    setSections((prev) => [...prev, newSec]);
+    const next = [...sectionsRef.current, newSec];
+    sectionsRef.current = next;
+    setSections(next);
     markStaleIfCompiled();
     focusAndScrollSection(secId);
   };
 
   const handleCreateTextSection = (defaultTitle: string) => {
+    recordHistory(t(`Добавление текстового раздела «${defaultTitle}»`, `Add text section "${defaultTitle}"`));
     const secId = allocateSecId();
     const newSec: SectionItem = {
       id: secId,
@@ -1367,12 +1453,17 @@ export default function App() {
         },
       ],
     };
-    setSections((prev) => [...prev, newSec]);
+    const next = [...sectionsRef.current, newSec];
+    sectionsRef.current = next;
+    setSections(next);
     markStaleIfCompiled();
     focusAndScrollSection(secId);
   };
 
   const handleLoadDemoPackage = () => {
+    if (sectionsRef.current.length > 0) {
+      recordHistory(t('Загрузка демо-пакета', 'Load demo package'));
+    }
     const demo = createDemoSections(allocateSecId, allocateSrcId, locale);
     sectionsRef.current = demo;
     setSections(demo);
@@ -1390,6 +1481,9 @@ export default function App() {
   };
 
   const handleClearAll = () => {
+    if (sectionsRef.current.length > 0) {
+      recordHistory(t('Очистка всех разделов', 'Clear all sections'));
+    }
     sectionsRef.current = [];
     setSections([]);
     setSelectedSectionId(null);
@@ -1726,6 +1820,15 @@ export default function App() {
   };
 
   const handleUpdateSection = (sectionId: number, patch: Partial<SectionItem>) => {
+    if ('excluded' in patch || 'containsPii' in patch) {
+      const cur = sectionsRef.current.find((s) => s.id === sectionId);
+      const secTitle = cur?.title || `#${sectionId}`;
+      recordHistory(
+        'excluded' in patch
+          ? t(`Переключение раздела «${secTitle}»`, `Toggle section "${secTitle}"`)
+          : t(`Метка ПДн для «${secTitle}»`, `Toggle PII flag for "${secTitle}"`),
+      );
+    }
     const next = sectionsRef.current.map((s) => (s.id === sectionId ? { ...s, ...patch } : s));
     sectionsRef.current = next;
     setSections(next);
@@ -1733,8 +1836,16 @@ export default function App() {
   };
 
   const handleMoveSection = (index: number, action: ReorderAction) => {
-    const movedId = sectionsRef.current[index]?.id;
+    const movedSec = sectionsRef.current[index];
+    const movedId = movedSec?.id;
     const { next } = reorderArray(sectionsRef.current, index, action);
+    if (next === sectionsRef.current) return;
+    recordHistory(
+      t(
+        `Перемещение раздела «${movedSec?.title || `#${index + 1}`}»`,
+        `Move section "${movedSec?.title || `#${index + 1}`}"`,
+      ),
+    );
     sectionsRef.current = next;
     if (movedId !== undefined) flashSection(movedId);
     setSections(next);
@@ -1743,8 +1854,15 @@ export default function App() {
 
   const handleReorderSection = (fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex) return;
+    const movedSec = sectionsRef.current[fromIndex];
+    recordHistory(
+      t(
+        `Порядок раздела «${movedSec?.title || `#${fromIndex + 1}`}»`,
+        `Reorder section "${movedSec?.title || `#${fromIndex + 1}`}"`,
+      ),
+    );
     setLastMergeUndo(null);
-    const movedId = sectionsRef.current[fromIndex]?.id;
+    const movedId = movedSec?.id;
     const next = moveArrayItem(sectionsRef.current, fromIndex, toIndex);
     sectionsRef.current = next;
     if (movedId !== undefined) flashSection(movedId);
@@ -1754,13 +1872,15 @@ export default function App() {
 
   const handleMergeSectionInto = (sourceIndex: number, targetIndex: number) => {
     if (sourceIndex === targetIndex) return;
-    const res = mergeSections(sections, sourceIndex, targetIndex);
+    const res = mergeSections(sectionsRef.current, sourceIndex, targetIndex);
     if (res.mergedTargetId === null) return;
     const label = t(
       `Раздел «${res.mergedSourceTitle || `#${sourceIndex + 1}`}» вложен в составной раздел «${res.mergedTargetTitle || `#${targetIndex + 1}`}» (+${res.movedSourcesCount} эл.).`,
       `Merged "${res.mergedSourceTitle || `#${sourceIndex + 1}`}" into composite section "${res.mergedTargetTitle || `#${targetIndex + 1}`}" (+${res.movedSourcesCount} item(s)).`,
     );
-    setLastMergeUndo({ previousSections: sections, label });
+    recordHistory(t('Объединение разделов', 'Merge sections'));
+    setLastMergeUndo({ previousSections: sectionsRef.current, label });
+    sectionsRef.current = res.next;
     setSections(res.next);
     flashSection(res.mergedTargetId);
     markStaleIfCompiled();
@@ -1770,6 +1890,7 @@ export default function App() {
 
   const handleUndoLastMerge = () => {
     if (!lastMergeUndo) return;
+    sectionsRef.current = lastMergeUndo.previousSections;
     setSections(lastMergeUndo.previousSections);
     setLastMergeUndo(null);
     markStaleIfCompiled();
@@ -1784,8 +1905,10 @@ export default function App() {
 
   const handleExtractSourceToSection = (secIndex: number, srcIndex: number) => {
     setLastMergeUndo(null);
-    const res = extractSourceToSection(sections, secIndex, srcIndex, allocateSecId, locale);
+    const res = extractSourceToSection(sectionsRef.current, secIndex, srcIndex, allocateSecId, locale);
     if (res.createdSectionId === null) return;
+    recordHistory(t('Вынос элемента в отдельный раздел', 'Extract item to new section'));
+    sectionsRef.current = res.next;
     setSections(res.next);
     focusAndScrollSection(res.createdSectionId);
     markStaleIfCompiled();
@@ -1799,13 +1922,19 @@ export default function App() {
   };
 
   const handleRemoveSection = (index: number) => {
-    const removedId = sectionsRef.current[index]?.id;
+    const removedSec = sectionsRef.current[index];
+    if (!removedSec) return;
+    recordHistory(
+      t(
+        `Удаление раздела «${removedSec.title || `#${index + 1}`}»`,
+        `Remove section "${removedSec.title || `#${index + 1}`}"`,
+      ),
+    );
+    const removedId = removedSec.id;
     const next = sectionsRef.current.filter((_, idx) => idx !== index);
     sectionsRef.current = next;
     setSections(next);
-    if (removedId !== undefined) {
-      setSelectedSectionId((cur) => (cur === removedId ? null : cur));
-    }
+    setSelectedSectionId((cur) => (cur === removedId ? null : cur));
     markStaleIfCompiled();
   };
 
@@ -1814,6 +1943,16 @@ export default function App() {
     sourceId: number,
     patch: Partial<SourceItem>,
   ) => {
+    if ('excluded' in patch) {
+      const sec = sectionsRef.current.find((s) => s.id === sectionId);
+      const src = sec?.sources.find((item) => item.id === sourceId);
+      recordHistory(
+        t(
+          `Переключение элемента «${src?.fileName || `#${sourceId}`}»`,
+          `Toggle item "${src?.fileName || `#${sourceId}`}"`,
+        ),
+      );
+    }
     const next = sectionsRef.current.map((s) =>
       s.id === sectionId
         ? {
@@ -1830,6 +1969,7 @@ export default function App() {
   };
 
   const handleMoveSource = (secIndex: number, srcIndex: number, action: ReorderAction) => {
+    recordHistory(t('Перемещение элемента внутри раздела', 'Reorder item in section'));
     const next = sectionsRef.current.map((s, idx) =>
       idx === secIndex ? { ...s, sources: reorderArray(s.sources, srcIndex, action).next } : s,
     );
@@ -1839,6 +1979,13 @@ export default function App() {
   };
 
   const handleRemoveSource = (secIndex: number, srcIndex: number) => {
+    const src = sectionsRef.current[secIndex]?.sources[srcIndex];
+    recordHistory(
+      t(
+        `Удаление элемента «${src?.fileName || `#${srcIndex + 1}`}»`,
+        `Remove item "${src?.fileName || `#${srcIndex + 1}`}"`,
+      ),
+    );
     const next = sectionsRef.current.map((s, idx) =>
       idx === secIndex
         ? { ...s, sources: s.sources.filter((_, j) => j !== srcIndex) }
@@ -1850,6 +1997,7 @@ export default function App() {
   };
 
   const handleEnableAllItems = () => {
+    recordHistory(t('Включение всех разделов и элементов', 'Enable all sections and items'));
     const next = sectionsRef.current.map((s) => ({
       ...s,
       excluded: undefined,
@@ -1877,6 +2025,12 @@ export default function App() {
   ) => {
     const targetSec = sectionsRef.current.find((s) => s.id === sectionId);
     if (!targetSec) return;
+    recordHistory(
+      t(
+        `Оптимизация раздела «${targetSec.title}»`,
+        `Optimize section "${targetSec.title}"`,
+      ),
+    );
     const next: SectionItem[] = sectionsRef.current.map((s) => {
       if (s.id !== sectionId) return s;
       return {
@@ -1940,6 +2094,7 @@ export default function App() {
       }
       return;
     }
+    recordHistory(t('Сортировка приложений', 'Sort appendices'));
     sectionsRef.current = res.sections;
     setSections(res.sections);
     markStaleIfCompiled();
@@ -2265,6 +2420,9 @@ export default function App() {
           )
         : null;
 
+      const activeAudience = activeSettings.buildAudience ?? 'official';
+      const activePlaceholders = activeSettings.insertPiiPlaceholders ?? true;
+
       const result = await compilePackagePdf({
         sections: sectionsSnapshot,
         targetWidth: uncompressedMode ? 2200 : activeSettings.resPx,
@@ -2272,6 +2430,8 @@ export default function App() {
         pageNumberPos: activeSettings.pageNumberPos,
         uncompressedMode,
         skipDiskRefresh,
+        buildAudience: activeAudience,
+        insertPiiPlaceholders: activePlaceholders,
         projectTemplate: templatePayload,
         projectTitle,
         locale,
@@ -2297,16 +2457,25 @@ export default function App() {
         totalKB: result.totalKB,
         sha256Hex: result.sha256Hex,
         locale,
+        buildAudience: activeAudience,
+        redactedPiiSectionsCount: result.redactedPiiSectionsCount ?? 0,
       });
       setSummaryText(summary);
 
+      const publicTag =
+        activeAudience === 'public_no_pii'
+          ? t(
+              ` [Публичная без ПДн · скрыто разделов: ${result.redactedPiiSectionsCount ?? 0}]`,
+              ` [Public · No PII · ${result.redactedPiiSectionsCount ?? 0} redacted]`,
+            )
+          : '';
       const totalMB = (result.pdfBytes.byteLength / (1024 * 1024)).toFixed(2);
       if (uncompressedMode) {
         setStatusTone('ok');
         setStatusMessage(
           t(
-            `Эталонный PDF БЕЗ СЖАТИЯ собран: ${result.totalKB} КБ (${totalMB} МБ, ${result.totalPages} стр.). Вы можете открыть его в браузере или скачать.`,
-            `Uncompressed Master PDF compiled: ${result.totalKB} KB (${totalMB} MB, ${result.totalPages} pp.). You can now open or download it.`,
+            `Эталонный PDF БЕЗ СЖАТИЯ собран${publicTag}: ${result.totalKB} КБ (${totalMB} МБ, ${result.totalPages} стр.). Вы можете открыть его в браузере или скачать.`,
+            `Uncompressed Master PDF compiled${publicTag}: ${result.totalKB} KB (${totalMB} MB, ${result.totalPages} pp.). You can now open or download it.`,
           ),
         );
       } else {
@@ -2316,16 +2485,16 @@ export default function App() {
           setStatusTone('ok');
           setStatusMessage(
             t(
-              `Успешно скомпилировано: ${result.totalKB} КБ (${totalMB3} МБ, ${result.totalPages} стр.). Запас до лимита (${limitKB} КБ): ${limitKB - result.totalKB} КБ.`,
-              `Compiled successfully: ${result.totalKB} KB (${totalMB3} MB, ${result.totalPages} pp.). Margin below ${limitKB} KB limit: ${limitKB - result.totalKB} KB.`,
+              `Успешно скомпилировано${publicTag}: ${result.totalKB} КБ (${totalMB3} МБ, ${result.totalPages} стр.). Запас до лимита (${limitKB} КБ): ${limitKB - result.totalKB} КБ.`,
+              `Compiled successfully${publicTag}: ${result.totalKB} KB (${totalMB3} MB, ${result.totalPages} pp.). Margin below ${limitKB} KB limit: ${limitKB - result.totalKB} KB.`,
             ),
           );
         } else {
           setStatusTone('warn');
           setStatusMessage(
             t(
-              `Превышение лимита (${limitKB} КБ) на ${result.totalKB - limitKB} КБ (итого ${result.totalKB} КБ). Включите «Автоподгон» или уменьшите ширину/качество JPEG.`,
-              `Exceeds ${limitKB} KB limit by ${result.totalKB - limitKB} KB (total ${result.totalKB} KB). Enable "Auto-fit" or lower width/JPEG quality.`,
+              `Превышение лимита (${limitKB} КБ) на ${result.totalKB - limitKB} КБ (итого ${result.totalKB} КБ)${publicTag}. Включите «Автоподгон» или уменьшите ширину/качество JPEG.`,
+              `Exceeds ${limitKB} KB limit by ${result.totalKB - limitKB} KB (total ${result.totalKB} KB)${publicTag}. Enable "Auto-fit" or lower width/JPEG quality.`,
             ),
           );
         }
@@ -2353,13 +2522,19 @@ export default function App() {
     }
   };
 
-  const runAdaptiveAutoFit = async (skipInitialDiskRefresh: boolean) => {
+  const runAdaptiveAutoFit = async (
+    skipInitialDiskRefresh: boolean,
+    baseSettingsOverride?: CompilerSettings,
+  ) => {
     if (!hasActiveSources) return;
+    const baseSettings = baseSettingsOverride || settings;
+    const activeAudience = baseSettings.buildAudience ?? 'official';
+    const activePlaceholders = baseSettings.insertPiiPlaceholders ?? true;
     const controller = new AbortController();
     compileAbortControllerRef.current = controller;
     setIsCompiling(true);
     setStatusTone('neutral');
-    const limitKB = settings.targetLimitKB;
+    const limitKB = baseSettings.targetLimitKB;
     const sectionsSnapshot = sectionsRef.current;
 
     try {
@@ -2377,7 +2552,7 @@ export default function App() {
       }
 
       const tuneResult = await runAdaptiveAutoTune({
-        initialResPx: settings.resPx,
+        initialResPx: baseSettings.resPx,
         limitKB,
         minResPx: MIN_AUTO_TUNE_RES_PX,
         minQuality: MIN_AUTO_TUNE_QUALITY,
@@ -2404,9 +2579,11 @@ export default function App() {
             sections: sectionsSnapshot,
             targetWidth: resPx,
             jpegQuality: jpegQual,
-            pageNumberPos: settings.pageNumberPos,
+            pageNumberPos: baseSettings.pageNumberPos,
             uncompressedMode: false,
             skipDiskRefresh: true,
+            buildAudience: activeAudience,
+            insertPiiPlaceholders: activePlaceholders,
             projectTitle,
             locale,
             signal: controller.signal,
@@ -2420,7 +2597,7 @@ export default function App() {
       });
 
       const tunedSettings: CompilerSettings = {
-        ...settings,
+        ...baseSettings,
         resPx: tuneResult.resPx,
         jpegQual: tuneResult.jpegQual,
       };
@@ -2469,24 +2646,59 @@ export default function App() {
       await runCompile(settings, false, true);
       return;
     }
-    const { result, aborted } = await runCompile(settings, false, false);
-    if (
-      !aborted &&
-      result &&
-      (settings.autoFit ?? true) &&
-      result.totalKB > settings.targetLimitKB
-    ) {
-      await runAdaptiveAutoFit(true);
+    const autoFitOn = settings.autoFit ?? true;
+    let pass1Settings = settings;
+    if (autoFitOn) {
+      const ceiling = getAutoFitCeilingForLimitKB(settings.targetLimitKB);
+      if (settings.resPx !== ceiling.resPx || settings.jpegQual !== ceiling.jpegQual) {
+        pass1Settings = {
+          ...settings,
+          resPx: ceiling.resPx,
+          jpegQual: ceiling.jpegQual,
+        };
+      }
+    }
+    const { result, aborted } = await runCompile(pass1Settings, false, false);
+    if (aborted || !result) return;
+    if (autoFitOn && result.totalKB > pass1Settings.targetLimitKB) {
+      await runAdaptiveAutoFit(true, pass1Settings);
+    } else if (autoFitOn && pass1Settings !== settings) {
+      setSettings(pass1Settings);
     }
   };
 
-  // Keyboard shortcut: Ctrl+Enter / Cmd+Enter triggers compilation from compiler view
+  // Keyboard shortcuts: Ctrl+Enter compiles; Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo & redo workspace structure
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (e.key === 'Enter') {
         if (activeView === 'compiler' && hasActiveSources && !isCompiling) {
           e.preventDefault();
           void handlePrimaryCompile();
+        }
+        return;
+      }
+      if (activeView !== 'compiler' || isCompiling) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName?.toUpperCase() || '';
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        activeEl?.isContentEditable
+      ) {
+        return;
+      }
+      const lower = e.key.toLowerCase();
+      if (lower === 'z' && !e.shiftKey && !e.altKey) {
+        if (historyRef.current.past.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if ((lower === 'z' && e.shiftKey && !e.altKey) || (lower === 'y' && !e.shiftKey && !e.altKey)) {
+        if (historyRef.current.future.length > 0) {
+          e.preventDefault();
+          handleRedo();
         }
       }
     };
@@ -2496,6 +2708,7 @@ export default function App() {
 
   const handleDownloadPdf = () => {
     if (!compilation) return;
+    const audience = compilation.buildAudience ?? 'official';
     if (compilation.isUncompressed) {
       const sizeMB = (compilation.pdfBytes.byteLength / (1024 * 1024)).toFixed(2);
       const fileName = buildProjectFileName(
@@ -2504,6 +2717,7 @@ export default function App() {
         `${sizeMB}MB`,
         undefined,
         locale,
+        audience,
       );
       triggerBlobDownload(new Uint8Array(compilation.pdfBytes), fileName, 'application/pdf');
       return;
@@ -2514,6 +2728,7 @@ export default function App() {
       `${compilation.totalKB}KB`,
       undefined,
       locale,
+      audience,
     );
     triggerBlobDownload(new Uint8Array(compilation.pdfBytes), fileName, 'application/pdf');
   };
@@ -2608,6 +2823,8 @@ export default function App() {
         compilation,
         summaryText,
         isCompilationStale,
+        undoDepth: historyRef.current.past.length,
+        redoDepth: historyRef.current.future.length,
       }),
     setLocale: (next) => {
       if (next === 'en' || next === 'ru') setLocale(next);
@@ -2638,6 +2855,7 @@ export default function App() {
       markStaleIfCompiled();
     },
     addTextSection: ({ title, heading, text, headerMode, bannerNote }) => {
+      recordHistory(t(`Добавление раздела «${title || 'Текстовый раздел'}»`, `Add text section "${title || 'Text section'}"`));
       const secId = allocateSecId();
       const srcId = allocateSrcId();
       const newSec: SectionItem = {
@@ -2675,6 +2893,7 @@ export default function App() {
       return { sectionId: secId, index: nextList.length - 1 };
     },
     addWebDocSection: ({ title, url, exportFormat }) => {
+      recordHistory(t(`Добавление веб-документа «${title || 'Веб-документ'}»`, `Add web doc "${title || 'Web document'}"`));
       const secId = allocateSecId();
       const srcId = allocateSrcId();
       const newSec: SectionItem = {
@@ -2714,6 +2933,7 @@ export default function App() {
       return { sectionId: secId, index: nextList.length - 1 };
     },
     addChapterDivider: ({ title, subtitle, includeToc }) => {
+      recordHistory(t(`Добавление разделителя «${title || 'Раздел'}»`, `Add chapter divider "${title || 'Part'}"`));
       const secId = allocateSecId();
       const newSec: SectionItem = {
         id: secId,
@@ -2747,6 +2967,12 @@ export default function App() {
       handleUpdateSection(sectionId, { excluded: excluded ? true : undefined });
       return true;
     },
+    setSectionContainsPii: (sectionId, containsPii) => {
+      const exists = sectionsRef.current.some((s) => s.id === sectionId);
+      if (!exists) return false;
+      handleUpdateSection(sectionId, { containsPii });
+      return true;
+    },
     setSourceExcluded: (sectionId, sourceId, excluded) => {
       const sec = sectionsRef.current.find((s) => s.id === sectionId);
       if (!sec || !sec.sources.some((src) => src.id === sourceId)) return false;
@@ -2769,6 +2995,8 @@ export default function App() {
     sortAppendices: () => handleSortAppendices(),
     loadDemoPackage: () => handleLoadDemoPackage(),
     clearAll: () => handleClearAll(),
+    undo: () => handleUndo(),
+    redo: () => handleRedo(),
     exportProjectJson: () =>
       serializeProjectConfig(
         settings,
@@ -2789,6 +3017,9 @@ export default function App() {
           allocateSrcId,
           locale,
         );
+        if (sectionsRef.current.length > 0) {
+          recordHistory(t('Импорт проекта JSON', 'Import project JSON'));
+        }
         sectionsRef.current = imported.sections;
         setSections(imported.sections);
         setSettings(imported.settings);
@@ -2870,6 +3101,7 @@ export default function App() {
       addChapterDivider: (input) => agentBridgeRef.current!.addChapterDivider(input),
       updateSection: (id, patch) => agentBridgeRef.current!.updateSection(id, patch),
       setSectionExcluded: (id, excl) => agentBridgeRef.current!.setSectionExcluded(id, excl),
+      setSectionContainsPii: (id, pii) => agentBridgeRef.current!.setSectionContainsPii(id, pii),
       setSourceExcluded: (secId, srcId, excl) =>
         agentBridgeRef.current!.setSourceExcluded(secId, srcId, excl),
       enableAll: () => agentBridgeRef.current!.enableAll(),
@@ -2878,6 +3110,8 @@ export default function App() {
       sortAppendices: () => agentBridgeRef.current!.sortAppendices(),
       loadDemoPackage: () => agentBridgeRef.current!.loadDemoPackage(),
       clearAll: () => agentBridgeRef.current!.clearAll(),
+      undo: () => agentBridgeRef.current!.undo(),
+      redo: () => agentBridgeRef.current!.redo(),
       exportProjectJson: () => agentBridgeRef.current!.exportProjectJson(),
       importProjectJson: (payload) => agentBridgeRef.current!.importProjectJson(payload),
       compile: (opts) => agentBridgeRef.current!.compile(opts),
@@ -3078,7 +3312,20 @@ export default function App() {
             onToggleProjectTitleLock={handleToggleProjectTitleLock}
             onSelectSection={setSelectedSectionId}
             onChangeSettings={(patch) => {
-              setSettings((prev) => ({ ...prev, ...patch }));
+              setSettings((prev) => {
+                const next: CompilerSettings = { ...prev, ...patch };
+                const autoFitActive = next.autoFit ?? true;
+                const limitChanged =
+                  patch.targetLimitKB !== undefined && patch.targetLimitKB !== prev.targetLimitKB;
+                const manualQualityUntouched =
+                  patch.resPx === undefined && patch.jpegQual === undefined;
+                if (autoFitActive && limitChanged && manualQualityUntouched) {
+                  const ceiling = getAutoFitCeilingForLimitKB(next.targetLimitKB);
+                  next.resPx = ceiling.resPx;
+                  next.jpegQual = ceiling.jpegQual;
+                }
+                return next;
+              });
               markStaleIfCompiled();
             }}
             onQuickAddFiles={handleQuickAddFiles}
@@ -3111,6 +3358,12 @@ export default function App() {
             onExtractSourceToSection={handleExtractSourceToSection}
             lastMergeUndoLabel={lastMergeUndo?.label ?? null}
             onUndoLastMerge={handleUndoLastMerge}
+            canUndo={historyState.past.length > 0}
+            canRedo={historyState.future.length > 0}
+            undoLabel={historyState.past[historyState.past.length - 1]?.label ?? null}
+            redoLabel={historyState.future[historyState.future.length - 1]?.label ?? null}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
             onRemoveSection={handleRemoveSection}
             onAddFilesToSection={handleAddFilesToSection}
             onDropFilesToSection={handleDropFilesToSection}

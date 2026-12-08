@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import type { SectionItem } from '../types/compiler';
+import type { SectionItem, SourceItem } from '../types/compiler';
 import {
   A4_LANDSCAPE,
   A4_PORTRAIT,
@@ -20,6 +20,7 @@ import {
   applyRotationToDims,
   buildDossierHeaderFromSections,
   buildProjectFileName,
+  buildPublicPiiPlaceholderInfo,
   buildSummaryText,
   calculateAutoTuneStep,
   clampNavWidth,
@@ -29,6 +30,7 @@ import {
   computeRotatedEmbedPlacement,
   computeSha256HexFallback,
   countExcludedItems,
+  countPiiSections,
   createDemoSections,
   defaultModeForFile,
   deriveAutoProjectTitle,
@@ -40,6 +42,7 @@ import {
   findUnreferencedFolderFiles,
   formatFileTimestamp,
   formatSizeBadge,
+  getAutoFitCeilingForLimitKB,
   getChapterChildTitles,
   getCloudMirrorUrlPlaceholder,
   getSectionCategoryLabel,
@@ -49,8 +52,11 @@ import {
   insertSectionsWithAppendixOrder,
   isChapterDivider,
   isGenericSignatureSheetTitle,
+  isSectionAutoDetectedPii,
   isSectionCompilable,
   isSectionExcluded,
+  isSectionHiddenByAudience,
+  isSectionMarkedPii,
   isSignatureSheetName,
   isSourceCompilable,
   isSourceExcluded,
@@ -63,6 +69,8 @@ import {
   normalizeRelativePath,
   parseAppendixOrderKey,
   parseAppealProjectJsonCandidate,
+  resolveSourceDisplayPath,
+  sanitizeProjectTemplateForPublicPdf,
   parseFileNameTimestamp,
   parsePageRange,
   reorderArray,
@@ -2739,6 +2747,295 @@ test('per-section and per-source exclusion helpers, compilation guards, summary/
   assert.equal(importedAliased.sections[0].sources[0].excluded, true);
   assert.equal(Boolean(importedAliased.sections[0].sources[1].excluded), false);
 });
+
+test('Public (No-PII) build mode auto-detects signature sheets, respects manual containsPii overrides, appends _PUBLIC_NO_PII, and strips PII/local paths from embedded metadata', () => {
+  const emptyCache = (): SourceItem['cache'] => ({
+    rawBuffer: null,
+    pdfJsDoc: null,
+    extractedText: null,
+    renderedWidth: 0,
+    renderedBw: null,
+    canvases: {},
+    viewports: {},
+  });
+  const baseSrcFields = {
+    file: null,
+    fileHandle: null,
+    fileSizeKB: 0,
+    pageRange: '',
+    inlineHeading: '',
+    inlineText: '',
+  };
+  const baseSecFields = {
+    printTitleInBanner: false,
+    headerMode: 'none' as const,
+    showCloudPanel: false,
+    cloudIntro: '',
+    cloudLinks: [] as Array<{ label: string; url: string }>,
+    lastSectionKB: null,
+  };
+  const secPetition: SectionItem = {
+    ...baseSecFields,
+    id: 1,
+    title: 'Текст обращения',
+    sources: [
+      {
+        ...baseSrcFields,
+        id: 11,
+        kind: 'inline_text',
+        fileName: 'Обращение',
+        fileType: 'inline_text',
+        mode: 'vector_text',
+        bwScan: false,
+        inlineHeading: 'Обращение',
+        inlineText: 'Просим принять меры.',
+        cache: emptyCache(),
+      },
+    ],
+  };
+  const secSignatures: SectionItem = {
+    ...baseSecFields,
+    id: 2,
+    title: 'Приложение Г — Подписные листы',
+    cloudLinks: [{ label: 'Облако', url: 'https://disk.yandex.ru/d/private-signatures' }],
+    sources: [
+      {
+        ...baseSrcFields,
+        id: 21,
+        kind: 'missing_file',
+        fileName: 'Подписи_Иванова.pdf',
+        fileType: 'pdf',
+        relativePath: 'Подписи/Подписи_Иванова.pdf',
+        mode: 'compress_all',
+        bwScan: true,
+        cache: emptyCache(),
+      },
+    ],
+  };
+  const secPersonalId: SectionItem = {
+    ...baseSecFields,
+    id: 3,
+    title: 'Приложение Д — Справка жильца',
+    containsPii: true,
+    cloudLinks: [{ label: 'Облако', url: 'https://disk.yandex.ru/d/private-id' }],
+    sources: [
+      {
+        ...baseSrcFields,
+        id: 31,
+        kind: 'missing_file',
+        fileName: 'Справка_ПДн.pdf',
+        fileType: 'pdf',
+        mode: 'vector',
+        bwScan: false,
+        cache: emptyCache(),
+      },
+    ],
+  };
+  const secExplicitSafeSignatureTemplate: SectionItem = {
+    ...baseSecFields,
+    id: 4,
+    title: 'Приложение Е — Подписной лист (пустой бланк)',
+    containsPii: false,
+    sources: [
+      {
+        ...baseSrcFields,
+        id: 41,
+        kind: 'inline_text',
+        fileName: 'Пустой бланк',
+        fileType: 'inline_text',
+        mode: 'vector_text',
+        bwScan: false,
+        inlineHeading: 'Пустой бланк',
+        inlineText: 'Образец без заполненных данных.',
+        cache: emptyCache(),
+      },
+    ],
+  };
+
+  const all = [secPetition, secSignatures, secPersonalId, secExplicitSafeSignatureTemplate];
+
+  // Auto-detection & explicit overrides
+  assert.equal(isSectionAutoDetectedPii(secSignatures), true);
+  assert.equal(isSectionMarkedPii(secSignatures), true);
+  assert.equal(isSectionMarkedPii(secPersonalId), true);
+  assert.equal(isSectionAutoDetectedPii(secExplicitSafeSignatureTemplate), false);
+  assert.equal(isSectionMarkedPii(secExplicitSafeSignatureTemplate), false);
+  assert.equal(isSectionMarkedPii(secPetition), false);
+
+  // Audience hiding
+  assert.equal(isSectionHiddenByAudience(secSignatures, 'official'), false);
+  assert.equal(isSectionHiddenByAudience(secSignatures, 'public_no_pii'), true);
+  assert.equal(isSectionHiddenByAudience(secPersonalId, 'public_no_pii'), true);
+  assert.equal(isSectionHiddenByAudience(secExplicitSafeSignatureTemplate, 'public_no_pii'), false);
+
+  assert.deepEqual(countPiiSections(all), { totalPii: 2, activePii: 2 });
+
+  // Filename suffix
+  const officialName = buildProjectFileName('Коллективное обращение', 'compressed_pdf', undefined, undefined, 'ru', 'official');
+  const publicName = buildProjectFileName('Коллективное обращение', 'compressed_pdf', undefined, undefined, 'ru', 'public_no_pii');
+  assert.equal(officialName.includes('_PUBLIC_NO_PII'), false);
+  assert.equal(publicName.endsWith('_PUBLIC_NO_PII.pdf'), true);
+
+  // Placeholder notice info in RU and EN
+  const infoRu = buildPublicPiiPlaceholderInfo(secSignatures, 'ru');
+  assert.ok(infoRu.badge.includes('ПЕРСОНАЛЬНЫЕ ДАННЫЕ'));
+  assert.ok(infoRu.legalNotice.includes('152-ФЗ'));
+  assert.ok(infoRu.legalNotice.includes('группы поддержки'));
+
+  const infoEn = buildPublicPiiPlaceholderInfo(secSignatures, 'en');
+  assert.ok(infoEn.badge.includes('PERSONAL DATA'));
+  assert.ok(infoEn.legalNotice.includes('GDPR'));
+  assert.ok(infoEn.legalNotice.includes('supporters'));
+
+  // Summary omits private cloud links of PII-redacted sections in public mode
+  const summaryPublic = buildSummaryText({
+    totalPages: 4,
+    totalKB: 420,
+    sections: all,
+    sha256Hex: 'deadbeef',
+    locale: 'ru',
+    buildAudience: 'public_no_pii',
+    redactedPiiSectionsCount: 2,
+  });
+  assert.ok(summaryPublic.includes('Публичная копия'));
+  assert.ok(summaryPublic.includes('Защита ПДн'));
+  assert.equal(summaryPublic.includes('private-signatures'), false);
+  assert.equal(summaryPublic.includes('private-id'), false);
+
+  // Sanitized embedded PDF template must strip projectBaseDir, projectFolderName, PII filenames & private URLs
+  const exported = serializeProjectConfig(
+    { ...DEFAULT_SETTINGS, buildAudience: 'public_no_pii', projectBaseDir: 'D:\\Secret\\Appeals' },
+    all,
+    'Обращение',
+    'Appeals',
+    false,
+    undefined,
+    'ru',
+  );
+  assert.equal(exported.projectBaseDir, 'D:\\Secret\\Appeals');
+  assert.equal(exported.sections[2].containsPii, true);
+  assert.equal(exported.sections[3].containsPii, false);
+
+  const sanitized = sanitizeProjectTemplateForPublicPdf(exported, 'ru');
+  const serializedSanitized = JSON.stringify(sanitized);
+  assert.equal(sanitized.projectBaseDir, undefined);
+  assert.equal(sanitized.projectFolderName, undefined);
+  assert.equal(serializedSanitized.includes('D:\\\\Secret'), false);
+  assert.equal(serializedSanitized.includes('Подписи_Иванова'), false);
+  assert.equal(serializedSanitized.includes('Справка_ПДн'), false);
+  assert.equal(serializedSanitized.includes('private-signatures'), false);
+  assert.equal(sanitized.sections[1].sourcesMeta.length, 1);
+  assert.ok(sanitized.sections[1].sourcesMeta[0].fileName?.includes('ПДн'));
+  assert.equal(sanitized.sections[2].sourcesMeta.length, 1);
+
+  // Round-trip import preserves containsPii (both true & false), buildAudience, and projectBaseDir
+  let nextSec = 500;
+  let nextSrc = 500;
+  const imported = mergeImportedProjectConfig(
+    JSON.stringify(exported),
+    [],
+    () => nextSec++,
+    () => nextSrc++,
+    'ru',
+  );
+  assert.equal(imported.settings.buildAudience, 'public_no_pii');
+  assert.equal(imported.settings.projectBaseDir, 'D:\\Secret\\Appeals');
+  assert.equal(imported.sections[2].containsPii, true);
+  assert.equal(imported.sections[3].containsPii, false);
+});
+
+test('resolveSourceDisplayPath joins base disk path with relativePath cleanly across Windows & POSIX and deduplicates folder names', () => {
+  const fileSrc: SourceItem = {
+    id: 1,
+    kind: 'missing_file',
+    file: null,
+    fileHandle: null,
+    fileName: 'Скан_01.pdf',
+    fileSizeKB: 0,
+    fileType: 'pdf',
+    relativePath: 'Обращение_2026/Приложение_А/Скан_01.pdf',
+    mode: 'vector',
+    bwScan: false,
+    pageRange: '',
+    inlineHeading: '',
+    inlineText: '',
+    cache: {
+      rawBuffer: null,
+      pdfJsDoc: null,
+      extractedText: null,
+      renderedWidth: 0,
+      renderedBw: null,
+      canvases: {},
+      viewports: {},
+    },
+  };
+
+  // Windows base dir ending in project folder name (should not duplicate)
+  const winDedupe = resolveSourceDisplayPath(fileSrc, 'Обращение_2026', 'D:\\Docs\\Обращение_2026\\');
+  assert.equal(winDedupe.isAbsolute, true);
+  assert.equal(winDedupe.displayPath, 'D:\\Docs\\Обращение_2026\\Приложение_А\\Скан_01.pdf');
+
+  // Windows parent base dir (should preserve relative folder)
+  const winParent = resolveSourceDisplayPath(fileSrc, 'Обращение_2026', 'D:\\Docs');
+  assert.equal(winParent.isAbsolute, true);
+  assert.equal(winParent.displayPath, 'D:\\Docs\\Обращение_2026\\Приложение_А\\Скан_01.pdf');
+
+  // POSIX base dir
+  const posixRes = resolveSourceDisplayPath(fileSrc, 'Обращение_2026', '/Users/citizen/Appeals');
+  assert.equal(posixRes.isAbsolute, true);
+  assert.equal(posixRes.displayPath, '/Users/citizen/Appeals/Обращение_2026/Приложение_А/Скан_01.pdf');
+
+  // Without base dir -> relative path
+  const relOnly = resolveSourceDisplayPath(fileSrc, 'Обращение_2026', '');
+  assert.equal(relOnly.isAbsolute, false);
+  assert.equal(relOnly.displayPath, 'Обращение_2026/Приложение_А/Скан_01.pdf');
+
+  // Explicit absolutePath takes precedence
+  const explicitAbs = resolveSourceDisplayPath(
+    { ...fileSrc, absolutePath: 'E:\\Archive\\Exact.pdf' },
+    'Обращение_2026',
+    'D:\\Docs',
+  );
+  assert.equal(explicitAbs.isAbsolute, true);
+  assert.equal(explicitAbs.displayPath, 'E:\\Archive\\Exact.pdf');
+});
+
+test('getAutoFitCeilingForLimitKB lifts resolution & quality for 5 MB / 10 MB limits so switching up from 2 MB uses the full budget instead of staying stuck at ~1.85 MB', async () => {
+  const ceil2mb = getAutoFitCeilingForLimitKB(1945);
+  const ceil5mb = getAutoFitCeilingForLimitKB(4850);
+  const ceil10mb = getAutoFitCeilingForLimitKB(9800);
+
+  assert.ok(ceil5mb.resPx > ceil2mb.resPx);
+  assert.ok(ceil5mb.jpegQual > ceil2mb.jpegQual);
+  assert.ok(ceil10mb.resPx >= ceil5mb.resPx);
+  assert.ok(ceil10mb.jpegQual >= ceil5mb.jpegQual);
+
+  // Synthetic photo-heavy PDF whose size scales linearly with pixel area * JPEG quality:
+  // At 2050px / 0.85 -> ~6400 KB (exceeds 4850 KB, so auto-tune steps down cleanly to ~4.4-4.85 MB)
+  // Previously, if started from a leftover 2 MB setting (800px / 0.24 -> ~1100 KB), it never scaled up!
+  const fakeEvaluate = async (resPx: number, jpegQual: number) => {
+    const areaFactor = (resPx / 2050) * (resPx / 2050);
+    const qualFactor = jpegQual / 0.85;
+    const vectorKB = 350;
+    const rasterKB = Math.round(6050 * areaFactor * qualFactor);
+    return { totalKB: vectorKB + rasterKB, vectorKB, rasterKB };
+  };
+
+  const tuned5mb = await runAdaptiveAutoTune({
+    limitKB: 4850,
+    initialResPx: ceil5mb.resPx,
+    maxQuality: ceil5mb.jpegQual,
+    evaluate: fakeEvaluate,
+  });
+
+  assert.equal(tuned5mb.reachedLimit, true);
+  assert.ok(tuned5mb.totalKB <= 4850, `Expected <= 4850 KB, got ${tuned5mb.totalKB}`);
+  assert.ok(
+    tuned5mb.totalKB >= 3500,
+    `Expected 5 MB auto-fit to use generous quality (>= 3500 KB), not collapse to ~1.85 MB; got ${tuned5mb.totalKB} KB`,
+  );
+});
+
 
 
 

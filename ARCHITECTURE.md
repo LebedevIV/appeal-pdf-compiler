@@ -28,7 +28,9 @@ This document describes the technical architecture, data flows, key modules, and
 |  |    navigator -> EN)   |    |  - CompilerWorkspace (3-pane split)       |  |
 |  +-----------------------+    |    * SectionNavDrawer (resizable + DnD)   |  |
 |                               |    * Pinned Dropzone + SectionCard list   |  |
-|                               |    * Size Budget / Compile / Privacy Rail |  |
+|                               |    * CompileControlRail (Pre-Flight,      |  |
+|                               |      Smart KB/MB Limit, Size Budget, PII) |  |
+|                               |    * PagePreviewLightbox (Full-screen zoom)| |
 |                               |  - TemplatesStudio (live HTML preview)    |  |
 |                               |  - MethodologyReader (RU / EN Markdown)   |  |
 |                               |  - PrivacyReleaseChecklist                |  |
@@ -38,6 +40,10 @@ This document describes the technical architecture, data flows, key modules, and
 |  +--------------------------------------------------+---------------------+  |
 |  | Pure Domain & Codec Layer (Node.js + Browser, unit-tested)             |  |
 |  |  - compilerLogic.ts      (grouping, ordinal sort, JSON v1-v6, SHA-256) |  |
+|  |  - historyStack.ts       (zero-copy 40-step structural undo/redo)      |  |
+|  |  - sectionFilter.ts      (instant multi-token search + status filters) |  |
+|  |  - limitInput.ts         (free-form KB/MB portal limit parser/clamp)   |  |
+|  |  - preflightCheck.ts     (portal readiness blockers/warnings report)   |  |
 |  |  - portalPresets.ts      (community RU/EU/US/UK/KZ JSON preset loader) |  |
 |  |  - sizeBudget.ts         (per-section KB shares + 1-click hints)       |  |
 |  |  - scanHeuristic.ts      (paper scan & blue ink stamp classifier)      |  |

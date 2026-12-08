@@ -271,6 +271,14 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 sortable <code className="font-mono">YYYY-MM-DD_HH-MM-SS</code> timestamp.
               </li>
               <li>
+                <strong className="text-slate-900">Source File Paths &amp; Optional Disk Base Path</strong>{' '}
+                — every attached or missing file row shows its full project-relative path with
+                1-click copy. Because web browsers restrict access to OS drive paths for security,
+                you can optionally paste your local base folder path in Settings (e.g.,{' '}
+                <code className="font-mono">D:\Appeals\2026</code>) to display full absolute paths
+                locally; it is automatically stripped from Public PDFs.
+              </li>
+              <li>
                 <strong className="text-slate-900">Invisible PDF Metadata &amp; Legacy Recovery</strong>{' '}
                 — compiled PDFs store the full v6 project structure invisibly (and older PDFs without
                 embedded JSON are recovered via bookmarks, page orientations, and mirror URIs).
@@ -289,6 +297,14 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 — в Chromium при доступе на запись изменения автоматически сохраняются в{' '}
                 <code className="font-mono">appeal-project.json</code>; при ручном экспорте к имени
                 JSON добавляется дата и время <code className="font-mono">ГГГГ-ММ-ДД_ЧЧ-ММ-СС</code>.
+              </li>
+              <li>
+                <strong className="text-slate-900">Полные пути к файлам-источникам</strong> — в
+                каждой строке файла отображается путь внутри папки проекта с копированием в 1 клик.
+                Поскольку браузеры по соображениям безопасности скрывают имя диска/корня ОС, в
+                настройках можно опционально указать <em>Базовый путь папки на диске</em> (например,{' '}
+                <code className="font-mono">D:\Appeals\2026</code>), чтобы видеть и копировать
+                полные абсолютные пути (в публичный PDF этот путь никогда не попадает).
               </li>
               <li>
                 <strong className="text-slate-900">Невидимая структура внутри PDF</strong> — при
@@ -373,28 +389,77 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
             <FileCode2 className="h-4 w-4 text-sky-700" aria-hidden="true" />
             <h2>
               {t(
-                'Локальный HTML без сервера и горячие клавиши',
-                'Offline Standalone HTML & Keyboard Shortcuts',
+                'Публичная сборка без ПДн, локальный HTML и горячие клавиши',
+                'Public Build (No PII), Offline HTML & Keyboard Shortcuts',
               )}
             </h2>
           </div>
           {isEn ? (
             <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-600">
               <li>
+                <strong className="text-slate-900">Public Build (No PII) for Supporters &amp; Open Releases</strong>{' '}
+                — when a supporters group or community chat needs to review your petition without
+                seeing personal data (signature sheets, phone numbers, home addresses), switch Build
+                Audience to <em>Public (No PII)</em>. Auto-detected signature sheets and any section
+                marked <code className="font-mono">PII</code> are replaced by a 1-page GDPR / FZ-152
+                redaction notice (or omitted), the output gets a{' '}
+                <code className="font-mono">_PUBLIC_NO_PII.pdf</code> suffix, and private links &amp;
+                local paths are stripped from embedded PDF metadata.
+              </li>
+              <li>
+                <strong className="text-slate-900">Per-Section &amp; Per-Item Exclude Switches</strong>{' '}
+                — temporarily exclude any section, chapter, or individual file (shaded gray in cards
+                and sidebar) without deleting sources when tailoring packages for different agencies
+                or audiences.
+              </li>
+              <li>
                 <strong className="text-slate-900">Single-File Appeal_Compiler_Local.html</strong>{' '}
                 — bundles the full UI, PDF engine, DejaVu Sans Unicode/Cyrillic fonts, and SHA-256
                 hashing into one HTML file. Double-click locally with zero internet or server.
               </li>
               <li>
+                <strong className="text-slate-900">Instant Search, Status Filters &amp; Collapsible Cards</strong>{' '}
+                — in large dossiers, filter sections by title, filename, disk path, or URL, switch
+                quick filters (<em>All / Missing / PII / Excluded</em>), and collapse individual cards
+                or use <em>Collapse all / Expand all</em> to navigate effortlessly.
+              </li>
+              <li>
+                <strong className="text-slate-900">Smart KB/MB Limit Input, Pre-Flight Check &amp; Full-Screen Zoom</strong>{' '}
+                — type any custom portal limit freely in KB or MB (e.g. <code className="font-mono">3500</code>{' '}
+                or <code className="font-mono">3.5 MB</code>; validated on Enter/blur), review the
+                live <strong>Pre-Flight Portal Readiness Check</strong> with 1-click jumps to missing
+                files or errors, and click any raster preview page (or <em>Zoom</em>) to inspect
+                compressed stamps and signatures full-screen (<code className="font-mono">Fit / 100% / 150%</code>,{' '}
+                <code className="font-mono">← / →</code>, <code className="font-mono">Esc</code>).
+              </li>
+              <li>
                 <strong className="text-slate-900">
                   <Keyboard className="mr-1 inline h-3.5 w-3.5 text-slate-700" aria-hidden="true" />
-                  Ctrl+Enter / Cmd+Enter
+                  Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) &amp; Ctrl+Enter
                 </strong>{' '}
-                — immediately refresh sources and compile the final PDF package.
+                — undo/redo structural edits (deletions, moves, merges, excludes, PII flags) without
+                re-attaching files, and press <code className="font-mono">Ctrl+Enter</code> to
+                compile the final PDF.
               </li>
             </ul>
           ) : (
             <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-600">
+              <li>
+                <strong className="text-slate-900">Публичная сборка (без ПДн) для группы поддержки и GitHub</strong>{' '}
+                — когда группа поддержки должна ознакомиться с текстом обращения и доказательствами,
+                но не должна видеть подписные листы с персональными данными граждан (ФЗ № 152-ФЗ),
+                переключите аудиторию сборки в режим <em>«Публичная (без ПДн)»</em>. Подписные листы
+                и разделы с пометкой <code className="font-mono">ПДн</code> заменятся на
+                лист-уведомление об исключении ПДн (или пропустятся), файл получит суффикс{' '}
+                <code className="font-mono">_PUBLIC_NO_PII.pdf</code>, а приватные ссылки и локальные
+                пути вычистятся из метаданных PDF.
+              </li>
+              <li>
+                <strong className="text-slate-900">Выключатели разделов и элементов</strong> —
+                позволяют точечно и временно исключить любой раздел, главу или отдельный файл
+                (карточка и строка в меню подсвечиваются серым) без удаления, чтобы быстро собирать
+                версии под разные ведомства или аудитории.
+              </li>
               <li>
                 <strong className="text-slate-900">Автономный файл Appeal_Compiler_Local.html</strong>{' '}
                 — содержит весь интерфейс, PDF-движок, кириллические шрифты DejaVu Sans и расчёт
@@ -402,17 +467,30 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 сервера (соблюдение ФЗ № 152-ФЗ).
               </li>
               <li>
-                <strong className="text-slate-900">
-                  <Keyboard className="mr-1 inline h-3.5 w-3.5 text-slate-700" aria-hidden="true" />
-                  Ctrl+Enter / Cmd+Enter
-                </strong>{' '}
-                — мгновенный запуск перечитывания источников и компиляции итогового PDF.
+                <strong className="text-slate-900">Быстрый поиск, фильтры и сворачивание карточек</strong>{' '}
+                — в больших пакетах ищите по названиям разделов, именам файлов, путям на диске и URL,
+                отбирайте нужные блоки (<em>Все / Не привязаны / ПДн / Исключены</em>) и сворачивайте
+                карточки кнопкой <em>«Свернуть все»</em> (переход из левого меню автоматически разворачивает
+                нужный раздел).
               </li>
               <li>
-                <strong className="text-slate-900">Выключатели разделов и элементов</strong> —
-                позволяют временно исключить любой раздел, главу или файл (карточка и строка в меню
-                подсвечиваются серым) без удаления, например чтобы собрать публичную версию без
-                подписных листов.
+                <strong className="text-slate-900">Умный ввод лимита КБ/МБ, Предполётная проверка и Лупа превью</strong>{' '}
+                — вводите лимит приёмной свободно в КБ или МБ (например, <code className="font-mono">3500</code>{' '}
+                или <code className="font-mono">3,5 мб</code> — значение фиксируется по Enter или при
+                уходе с поля), контролируйте готовность пакета в панели{' '}
+                <strong>«Предполётная проверка»</strong> с переходом к проблемным разделам в 1 клик,
+                а также кликайте по растровому превью (или кнопке <em>«Увеличить»</em>) для
+                полноэкранного осмотра печатей и подписей (<code className="font-mono">Вписать / 100% / 150%</code>,{' '}
+                <code className="font-mono">← / →</code>, <code className="font-mono">Esc</code>).
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  <Keyboard className="mr-1 inline h-3.5 w-3.5 text-slate-700" aria-hidden="true" />
+                  Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) и Ctrl+Enter
+                </strong>{' '}
+                — мгновенная отмена и повтор любых структурных изменений (удаление, перемещение,
+                объединение, выключатели, ПДн) без повторного выбора файлов, а{' '}
+                <code className="font-mono">Ctrl+Enter</code> запускает компиляцию PDF.
               </li>
             </ul>
           )}
