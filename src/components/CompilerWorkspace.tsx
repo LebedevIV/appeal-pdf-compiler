@@ -11,6 +11,7 @@ import {
   ChevronUp,
   ChevronsDownUp,
   ChevronsUpDown,
+  ClipboardPaste,
   Copy,
   Download,
   FileCode2,
@@ -57,6 +58,7 @@ import {
   filterSectionIndices,
   type SectionQuickFilter,
 } from '../lib/sectionFilter';
+import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
 import { CompileControlRail } from './CompileControlRail';
 import { PagePreviewLightbox } from './PagePreviewLightbox';
 import { SectionCard } from './SectionCard';
@@ -88,6 +90,9 @@ interface CompilerWorkspaceProps {
   projectFolderName: string;
   sections: SectionItem[];
   settings: CompilerSettings;
+  uiMode: UiMode;
+  onChangeUiMode: (mode: UiMode) => void;
+  onPasteClipboard: (targetSectionId?: number) => void;
   compilation: CompilationResult | null;
   compiledPdfUrl: string | null;
   isCompilationStale: boolean;
@@ -181,6 +186,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   projectFolderName,
   sections,
   settings,
+  uiMode,
+  onChangeUiMode,
+  onPasteClipboard,
   compilation,
   compiledPdfUrl,
   isCompilationStale,
@@ -257,6 +265,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onOpenPrivacyView,
 }) => {
   const { locale, t } = useLocale();
+  const uiFeatures = getUiModeFeatures(uiMode);
   const intlTag = getIntlLocaleTag(locale);
   const [isDragging, setIsDragging] = useState(false);
   const [selectedPreviewIdx, setSelectedPreviewIdx] = useState(0);
@@ -731,6 +740,46 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                     : t('Автосохранение', 'Auto-save')}
               </span>
             )}
+            <div
+              role="group"
+              aria-label={t('Режим интерфейса', 'Interface mode')}
+              className="inline-flex shrink-0 items-center rounded-md border border-slate-300 bg-slate-100 p-0.5 text-[11px] font-medium"
+            >
+              <button
+                type="button"
+                data-testid="ui-mode-simple-btn"
+                aria-pressed={uiMode === 'simple'}
+                onClick={() => onChangeUiMode('simple')}
+                title={t(
+                  'Упрощённый интерфейс: только основные кнопки для быстрой сборки PDF',
+                  'Simple mode: core controls only for fast petition PDF assembly',
+                )}
+                className={`rounded px-2 py-1 transition-colors ${
+                  uiMode === 'simple'
+                    ? 'bg-white font-semibold text-[#0f2942] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t('Простой', 'Simple')}
+              </button>
+              <button
+                type="button"
+                data-testid="ui-mode-advanced-btn"
+                aria-pressed={uiMode === 'advanced'}
+                onClick={() => onChangeUiMode('advanced')}
+                title={t(
+                  'Продвинутый интерфейс: Google Docs/URL, CORS-прокси, Досье, Облачные зеркала, ползунки сжатия, ротация и пути файлов',
+                  'Advanced mode: Google Docs/URL, custom CORS proxy, Dossier, Cloud Mirrors, manual compression sliders, rotation & OS paths',
+                )}
+                className={`rounded px-2 py-1 transition-colors ${
+                  uiMode === 'advanced'
+                    ? 'bg-white font-semibold text-[#0f2942] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t('Продвинутый', 'Advanced')}
+              </button>
+            </div>
             <button
               type="button"
               onClick={onExportProject}
@@ -764,26 +813,28 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
               <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
               {t('Открыть проект (JSON / PDF)', 'Open project (JSON / PDF)')}
             </button>
-            <button
-              type="button"
-              onClick={onExportStandaloneHtml}
-              disabled={isExportingHtml}
-              data-testid="export-html-btn"
-              title={t(
-                'Скачать автономную HTML-страницу компилятора (работает локально двойным кликом без сервера)',
-                'Download a self-contained offline HTML compiler (runs locally via double-click with no server)',
-              )}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              {isExportingHtml ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" aria-hidden="true" />
-              ) : (
-                <FileCode2 className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
-              )}
-              {isExportingHtml
-                ? t('Сборка HTML...', 'Building HTML...')
-                : t('Локальный HTML', 'Offline HTML')}
-            </button>
+            {uiFeatures.showOfflineHtmlExport && (
+              <button
+                type="button"
+                onClick={onExportStandaloneHtml}
+                disabled={isExportingHtml}
+                data-testid="export-html-btn"
+                title={t(
+                  'Скачать автономную HTML-страницу компилятора (работает локально двойным кликом без сервера)',
+                  'Download a self-contained offline HTML compiler (runs locally via double-click with no server)',
+                )}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {isExportingHtml ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" aria-hidden="true" />
+                ) : (
+                  <FileCode2 className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
+                )}
+                {isExportingHtml
+                  ? t('Сборка HTML...', 'Building HTML...')
+                  : t('Локальный HTML', 'Offline HTML')}
+              </button>
+            )}
             <input
               ref={importProjectInputRef}
               type="file"
@@ -844,6 +895,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           activeSectionId={selectedSectionId ?? highlightedSectionId}
           privacyRisks={privacyRisks}
           buildAudience={buildAudience}
+          showChapterDividerButton={uiFeatures.showAdvancedAddButtons}
           onResizeWidth={handleResizeNavWidth}
           onResetWidth={() => handleResizeNavWidth(DEFAULT_NAV_WIDTH)}
           onClose={() => setIsNavOpen(false)}
@@ -1026,35 +1078,53 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    onCreateWebDocSection(
-                      t(
-                        'Документ из Google Docs / Веб-источник',
-                        'Google Doc / Web Document',
-                      ),
-                    )
-                  }
-                  data-testid="add-web-doc-section-btn"
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50/70 px-2 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100/80"
+                  onClick={() => onPasteClipboard()}
+                  data-testid="paste-clipboard-btn"
+                  title={t(
+                    'Скопируйте документ в Google Документах, Word или браузере (Ctrl+A → Ctrl+C) и вставьте прямо сюда как векторный HTML без скачивания и без CORS',
+                    'Copy a document in Google Docs, Word, or a browser (Ctrl+A -> Ctrl+C) and paste it here as crisp vector HTML — no downloads and no CORS',
+                  )}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-300 bg-emerald-50/80 px-2 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100/80"
                 >
-                  <Globe className="h-3 w-3 text-sky-700" aria-hidden="true" />
-                  {t('+ Google Док / URL', '+ Google Doc / URL')}
+                  <ClipboardPaste className="h-3 w-3 text-emerald-700" aria-hidden="true" />
+                  {t('+ Вставить из буфера (Docs/Word)', '+ Paste (Docs/Word)')}
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCreateCompositeSection(
-                      t(
-                        'Приложение (составное из нескольких файлов)',
-                        'Appendix (composite multi-file section)',
-                      ),
-                    )
-                  }
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50"
-                >
-                  <Layers className="h-3 w-3 text-slate-600" aria-hidden="true" />
-                  {t('+ Составное приложение', '+ Composite appendix')}
-                </button>
+                {uiFeatures.showAdvancedAddButtons && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCreateWebDocSection(
+                          t(
+                            'Документ из Google Docs / Веб-источник',
+                            'Google Doc / Web Document',
+                          ),
+                        )
+                      }
+                      data-testid="add-web-doc-section-btn"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50/70 px-2 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100/80"
+                    >
+                      <Globe className="h-3 w-3 text-sky-700" aria-hidden="true" />
+                      {t('+ Google Док / URL', '+ Google Doc / URL')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCreateCompositeSection(
+                          t(
+                            'Приложение (составное из нескольких файлов)',
+                            'Appendix (composite multi-file section)',
+                          ),
+                        )
+                      }
+                      data-testid="add-composite-section-btn"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      <Layers className="h-3 w-3 text-slate-600" aria-hidden="true" />
+                      {t('+ Составное приложение', '+ Composite appendix')}
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() =>
@@ -1084,23 +1154,25 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                   <FileText className="h-3 w-3 text-slate-600" aria-hidden="true" />
                   {t('+ Текстовый раздел', '+ Text section')}
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCreateChapterDivider(
-                      t('Раздел II. Доказательная база', 'Part II. Evidentiary Exhibits'),
-                    )
-                  }
-                  data-testid="add-chapter-divider-btn"
-                  title={t(
-                    'Вставить 1-страничный векторный титульный лист-разделитель с перечнем приложений этой главы',
-                    'Insert a 1-page vector chapter title divider listing the sections that follow',
-                  )}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#0f2942]/30 bg-slate-100/80 px-2 py-1 text-[11px] font-semibold text-[#0f2942] hover:bg-slate-200/70"
-                >
-                  <Bookmark className="h-3 w-3 text-[#0f2942]" aria-hidden="true" />
-                  {t('+ Глава-разделитель', '+ Chapter divider')}
-                </button>
+                {uiFeatures.showAdvancedAddButtons && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCreateChapterDivider(
+                        t('Раздел II. Доказательная база', 'Part II. Evidentiary Exhibits'),
+                      )
+                    }
+                    data-testid="add-chapter-divider-btn"
+                    title={t(
+                      'Вставить 1-страничный векторный титульный лист-разделитель с перечнем приложений этой главы',
+                      'Insert a 1-page vector chapter title divider listing the sections that follow',
+                    )}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#0f2942]/30 bg-slate-100/80 px-2 py-1 text-[11px] font-semibold text-[#0f2942] hover:bg-slate-200/70"
+                  >
+                    <Bookmark className="h-3 w-3 text-[#0f2942]" aria-hidden="true" />
+                    {t('+ Глава-разделитель', '+ Chapter divider')}
+                  </button>
+                )}
               </div>
             </section>
           </div>
@@ -1547,6 +1619,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                           allSections={sections}
                           portalPreset={settings.preset}
                           buildAudience={buildAudience}
+                          uiMode={uiMode}
                           projectFolderName={projectFolderName}
                           projectBaseDir={settings.projectBaseDir}
                           index={idx}
@@ -1565,6 +1638,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                           onMoveSection={onMoveSection}
                           onRemoveSection={onRemoveSection}
                           onAddFiles={onAddFilesToSection}
+                          onPasteClipboard={onPasteClipboard}
                           onDropFiles={onDropFilesToSection}
                           onAddWebDoc={onAddWebDocToSection}
                           onAddInlineText={onAddInlineTextToSection}
@@ -1739,6 +1813,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
         <CompileControlRail
           sections={sections}
           settings={settings}
+          uiMode={uiMode}
           compilation={compilation}
           compiledPdfUrl={compiledPdfUrl}
           isCompilationStale={isCompilationStale}

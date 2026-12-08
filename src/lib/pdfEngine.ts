@@ -69,7 +69,7 @@ import {
   type HtmlTableCell,
   type WrappedInlineLine,
 } from './htmlPdfLayout';
-import { extractHtmlTitle, normalizeWebDocUrl } from './webDocUtils';
+import { buildCustomProxyRequest, extractHtmlTitle, normalizeWebDocUrl } from './webDocUtils';
 import { embedProjectTemplateInPdf } from './pdfTemplateCodec';
 import {
   estimateDataUrlByteLength,
@@ -299,6 +299,7 @@ function detectClientDocKind(
 export async function fetchWebDocSource(
   src: SourceItem,
   locale: AppLocale = 'ru',
+  customProxyUrl?: string,
 ): Promise<{
   fileName: string;
   fileSizeKB: number;
@@ -317,15 +318,68 @@ export async function fetchWebDocSource(
   let docKind: 'pdf' | 'docx' | 'html' | 'text' = 'text';
   let resolvedTitle = norm.defaultFileName;
 
-  // 1. Prefer server-side hardened proxy (/api/fetch-web-doc) to bypass Google Docs CORS
-  //    Skip proxy when opened directly from local disk (file://) or standalone HTML mode.
+  // 1. If user explicitly configured a custom CORS proxy URL (local server or personal HTTPS Worker),
+  //    use it first (works in both standalone file:// HTML and hosted static pages).
   let usedProxy = false;
+  const customReq = customProxyUrl
+    ? buildCustomProxyRequest(customProxyUrl, norm, preferredFormat, locale)
+    : null;
+
+  if (customReq) {
+    usedProxy = true;
+    let proxyResp: Response;
+    try {
+      proxyResp = await fetch(customReq.url, customReq.init);
+    } catch {
+      throw new Error(
+        isEn
+          ? `Could not connect to custom CORS proxy (${customReq.url}). Check that it is running and allows this origin, or download the document directly below.`
+          : `Не удалось подключиться к указанному CORS-прокси (${customReq.url}). Проверьте, что он запущен и разрешает запросы, или скачайте документ напрямую кнопкой ниже.`,
+      );
+    }
+    if (!proxyResp.ok) {
+      let errText = isEn
+        ? `Custom proxy returned HTTP ${proxyResp.status}.`
+        : `Пользовательский прокси вернул ошибку HTTP ${proxyResp.status}.`;
+      if (customReq.mode === 'appeal_api') {
+        try {
+          const errJson = (await proxyResp.json()) as { error?: string };
+          if (errJson?.error) errText = errJson.error;
+        } catch {
+          // Keep default error message
+        }
+      }
+      throw new Error(errText);
+    }
+    arrayBuffer = await proxyResp.arrayBuffer();
+    const hdrKind = proxyResp.headers.get('X-Doc-Kind');
+    if (hdrKind === 'pdf' || hdrKind === 'docx' || hdrKind === 'html' || hdrKind === 'text') {
+      docKind = hdrKind;
+    } else {
+      docKind = detectClientDocKind(
+        new Uint8Array(arrayBuffer),
+        proxyResp.headers.get('content-type') || '',
+        norm.fetchUrl,
+      );
+    }
+    const hdrTitle = proxyResp.headers.get('X-Doc-Title');
+    if (hdrTitle) {
+      try {
+        resolvedTitle = decodeURIComponent(hdrTitle);
+      } catch {
+        resolvedTitle = hdrTitle;
+      }
+    }
+  }
+
+  // 2. Otherwise prefer built-in server-side hardened proxy (/api/fetch-web-doc) to bypass Google Docs CORS.
+  //    Skip relative proxy when opened directly from local disk (file://) or standalone HTML mode.
   const isLocalFileMode =
     typeof window !== 'undefined' &&
     (window.location.protocol === 'file:' ||
       Boolean(window.__APPEAL_EMBEDDED_ASSETS__?.isStandaloneHtml));
 
-  if (!isLocalFileMode) {
+  if (!usedProxy && !isLocalFileMode) {
     try {
       const proxyResp = await fetch('/api/fetch-web-doc', {
         method: 'POST',
@@ -337,41 +391,41 @@ export async function fetchWebDocSource(
         }),
       });
 
-    if (proxyResp.status !== 404 && proxyResp.status !== 405) {
-      usedProxy = true;
-      if (!proxyResp.ok) {
-        let errText = isEn
-          ? `Failed to fetch document (HTTP ${proxyResp.status}).`
-          : `Ошибка загрузки документа (HTTP ${proxyResp.status}).`;
-        try {
-          const errJson = (await proxyResp.json()) as { error?: string };
-          if (errJson?.error) errText = errJson.error;
-        } catch {
-          // Keep default error message
+      if (proxyResp.status !== 404 && proxyResp.status !== 405) {
+        usedProxy = true;
+        if (!proxyResp.ok) {
+          let errText = isEn
+            ? `Failed to fetch document (HTTP ${proxyResp.status}).`
+            : `Ошибка загрузки документа (HTTP ${proxyResp.status}).`;
+          try {
+            const errJson = (await proxyResp.json()) as { error?: string };
+            if (errJson?.error) errText = errJson.error;
+          } catch {
+            // Keep default error message
+          }
+          throw new Error(errText);
         }
-        throw new Error(errText);
-      }
 
-      arrayBuffer = await proxyResp.arrayBuffer();
-      const hdrKind = proxyResp.headers.get('X-Doc-Kind');
-      if (hdrKind === 'pdf' || hdrKind === 'docx' || hdrKind === 'html' || hdrKind === 'text') {
-        docKind = hdrKind;
-      } else {
-        docKind = detectClientDocKind(
-          new Uint8Array(arrayBuffer),
-          proxyResp.headers.get('content-type') || '',
-          norm.fetchUrl,
-        );
-      }
-      const hdrTitle = proxyResp.headers.get('X-Doc-Title');
-      if (hdrTitle) {
-        try {
-          resolvedTitle = decodeURIComponent(hdrTitle);
-        } catch {
-          resolvedTitle = hdrTitle;
+        arrayBuffer = await proxyResp.arrayBuffer();
+        const hdrKind = proxyResp.headers.get('X-Doc-Kind');
+        if (hdrKind === 'pdf' || hdrKind === 'docx' || hdrKind === 'html' || hdrKind === 'text') {
+          docKind = hdrKind;
+        } else {
+          docKind = detectClientDocKind(
+            new Uint8Array(arrayBuffer),
+            proxyResp.headers.get('content-type') || '',
+            norm.fetchUrl,
+          );
+        }
+        const hdrTitle = proxyResp.headers.get('X-Doc-Title');
+        if (hdrTitle) {
+          try {
+            resolvedTitle = decodeURIComponent(hdrTitle);
+          } catch {
+            resolvedTitle = hdrTitle;
+          }
         }
       }
-    }
     } catch (err) {
       if (usedProxy) {
         throw err;
@@ -380,7 +434,7 @@ export async function fetchWebDocSource(
     }
   }
 
-  // 2. Fallback to direct browser fetch when deployed as pure static HTML
+  // 3. Fallback to direct browser fetch when deployed as pure static HTML
   if (!usedProxy) {
     let directResp: Response;
     try {
@@ -388,8 +442,8 @@ export async function fetchWebDocSource(
     } catch {
       throw new Error(
         isEn
-          ? `Browser blocked direct fetch due to CORS (static offline mode without proxy). Download the document directly via (${norm.fetchUrl}) and drag it into the section.`
-          : `Браузер заблокировал прямую загрузку из-за CORS (статический режим без прокси). Скачайте векторный документ напрямую по ссылке (${norm.fetchUrl}) и перетащите его в раздел.`,
+          ? 'Browser blocked direct fetch due to CORS (offline static mode without proxy). Use the direct download button below, paste from clipboard (Ctrl+C -> Paste), or set a custom CORS proxy in Advanced settings.'
+          : 'Браузер заблокировал прямую загрузку из-за CORS (локальный HTML без прокси). Нажмите «Скачать напрямую» ниже, вставьте документ из буфера обмена (Ctrl+C → Вставить) или укажите свой CORS-прокси в продвинутых настройках.',
       );
     }
     if (!directResp.ok) {
@@ -666,6 +720,7 @@ export async function refreshAllFilesFromDisk(
   sections: SectionItem[],
   onStatus?: (msg: string) => void,
   locale: AppLocale = 'ru',
+  customProxyUrl?: string,
 ): Promise<void> {
   const isEn = locale === 'en';
   for (const sec of sections) {
@@ -687,7 +742,7 @@ export async function refreshAllFilesFromDisk(
             : `Загрузка веб-документа: ${src.fileName || src.sourceUrl}...`,
         );
         try {
-          await fetchWebDocSource(src, locale);
+          await fetchWebDocSource(src, locale, customProxyUrl);
         } catch (err) {
           src.webFetchStatus = 'error';
           src.webError =
@@ -2071,6 +2126,7 @@ async function ensureSourcePrepared(
   sectionOrientation: PageOrientationSetting = 'auto',
   signal?: AbortSignal,
   locale: AppLocale = 'ru',
+  customProxyUrl?: string,
 ): Promise<void> {
   throwIfAborted(signal);
   if (src.kind === 'missing_file') return;
@@ -2094,7 +2150,7 @@ async function ensureSourcePrepared(
     }
   } else if (src.kind === 'web_doc') {
     if (!src.cache.rawBuffer && src.cache.extractedText === null) {
-      await fetchWebDocSource(src, locale);
+      await fetchWebDocSource(src, locale, customProxyUrl);
     }
   }
 
@@ -3599,6 +3655,7 @@ export async function compileSingleSectionPdf(params: {
   targetWidth: number;
   jpegQuality: number;
   chapterChildTitles?: string[];
+  webDocProxyUrl?: string;
   locale?: AppLocale;
   signal?: AbortSignal;
   onStatus?: (msg: string) => void;
@@ -3608,6 +3665,7 @@ export async function compileSingleSectionPdf(params: {
     targetWidth,
     jpegQuality,
     chapterChildTitles = [],
+    webDocProxyUrl,
     locale = 'ru',
     signal,
     onStatus,
@@ -3638,7 +3696,7 @@ export async function compileSingleSectionPdf(params: {
   const sectionForSingleExport: SectionItem = section.excluded
     ? { ...section, excluded: false }
     : section;
-  await refreshAllFilesFromDisk([sectionForSingleExport], onStatus, locale);
+  await refreshAllFilesFromDisk([sectionForSingleExport], onStatus, locale, webDocProxyUrl);
   await yieldToMain(signal);
   for (const src of sectionForSingleExport.sources) {
     if (!isSourceCompilable(src)) continue;
@@ -3649,6 +3707,7 @@ export async function compileSingleSectionPdf(params: {
       sectionForSingleExport.pageOrientation || 'auto',
       signal,
       locale,
+      webDocProxyUrl,
     );
     await yieldToMain(signal);
   }
@@ -3694,6 +3753,7 @@ export async function compilePackagePdf(params: {
   skipDiskRefresh?: boolean;
   buildAudience?: BuildAudience;
   insertPiiPlaceholders?: boolean;
+  webDocProxyUrl?: string;
   projectTemplate?: ProjectConfigExport | null;
   projectTitle?: string;
   locale?: AppLocale;
@@ -3709,6 +3769,7 @@ export async function compilePackagePdf(params: {
     skipDiskRefresh = false,
     buildAudience = 'official',
     insertPiiPlaceholders = true,
+    webDocProxyUrl,
     projectTemplate = null,
     projectTitle,
     locale = 'ru',
@@ -3738,7 +3799,7 @@ export async function compilePackagePdf(params: {
         : 'Перечитывание локальных файлов и загрузка веб-документов...',
     );
     await yieldToMain(signal);
-    await refreshAllFilesFromDisk(sectionsToRefresh, onStatus, locale);
+    await refreshAllFilesFromDisk(sectionsToRefresh, onStatus, locale, webDocProxyUrl);
   }
 
   const previews: PreviewItem[] = [];
@@ -3857,6 +3918,7 @@ export async function compilePackagePdf(params: {
           sec.pageOrientation || 'auto',
           signal,
           locale,
+          webDocProxyUrl,
         );
         await yieldToMain(signal);
       }

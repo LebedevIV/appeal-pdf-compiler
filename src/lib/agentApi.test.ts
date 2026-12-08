@@ -24,6 +24,7 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.methods.includes('compile({ mode?, autoFit? })'));
   assert.ok(manifestEn.methods.includes('setSectionExcluded(sectionId, excluded)'));
   assert.ok(manifestEn.methods.includes('setSectionContainsPii(sectionId, containsPii)'));
+  assert.ok(manifestEn.methods.includes('setUiMode(mode)'));
   assert.ok(manifestEn.methods.includes('undo()'));
   assert.ok(manifestEn.methods.includes('redo()'));
 
@@ -44,6 +45,7 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, PII counts, 
 
   const snap = buildAgentStateSnapshot({
     locale: 'en',
+    uiMode: 'simple',
     activeView: 'compiler',
     projectTitle: 'Collective Petition',
     isProjectTitleLocked: true,
@@ -61,6 +63,7 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, PII counts, 
   });
 
   assert.equal(snap.apiVersion, AGENT_API_VERSION);
+  assert.equal(snap.uiMode, 'simple');
   assert.equal(snap.hasActiveSources, true);
   assert.deepEqual(snap.excludedCounts, {
     excludedSections: 1,

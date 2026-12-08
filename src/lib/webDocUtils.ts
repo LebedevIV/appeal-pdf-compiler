@@ -289,3 +289,90 @@ export function isPrivateOrBlockedIp(ip: string): boolean {
 
   return false;
 }
+
+/**
+ * Validates and normalizes an optional user-configured CORS proxy URL
+ * (e.g., local Express server `http://127.0.0.1:3000/api/fetch-web-doc`
+ * or a personal HTTPS Cloudflare Worker `https://my-proxy.workers.dev`).
+ *
+ * Security rules:
+ * - Empty string returns `""` (disabled — 100% browser-local mode).
+ * - `https://` is accepted for any valid host.
+ * - Plain `http://` is restricted strictly to loopback (`localhost`, `127.0.0.1`, `[::1]`)
+ *   so users never accidentally leak document URLs over unencrypted public HTTP.
+ */
+export function normalizeCustomProxyUrl(raw: string | undefined | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return '';
+  }
+
+  const proto = parsed.protocol.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+
+  if (proto === 'https:') {
+    return parsed.toString().replace(/\/+$/, '');
+  }
+
+  if (proto === 'http:' && (host === 'localhost' || host === '127.0.0.1' || host === '::1')) {
+    return parsed.toString().replace(/\/+$/, '');
+  }
+
+  return '';
+}
+
+export interface CustomProxyRequest {
+  url: string;
+  init: RequestInit;
+  mode: 'appeal_api' | 'query_proxy';
+}
+
+/**
+ * Builds the fetch request for a validated custom CORS proxy URL:
+ * - If the URL targets our local/self-hosted `/api/fetch-web-doc` endpoint,
+ *   sends a JSON POST matching `server.ts`.
+ * - Otherwise (e.g. a personal Cloudflare Worker), appends `?url=<encoded fetchUrl>`
+ *   (or `&url=...` if query params already exist) using a simple GET request.
+ */
+export function buildCustomProxyRequest(
+  rawProxyUrl: string,
+  normalizedDoc: NormalizedWebDocUrl,
+  preferredFormat: WebExportFormat = 'pdf',
+  locale: AppLocale = 'ru',
+): CustomProxyRequest | null {
+  const cleanProxy = normalizeCustomProxyUrl(rawProxyUrl);
+  if (!cleanProxy) return null;
+
+  const parsed = new URL(cleanProxy);
+  if (/\/api\/fetch-web-doc\/?$/i.test(parsed.pathname)) {
+    return {
+      url: cleanProxy,
+      mode: 'appeal_api',
+      init: {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: normalizedDoc.originalUrl,
+          preferredFormat,
+          locale,
+        }),
+      },
+    };
+  }
+
+  const sep = cleanProxy.includes('?') ? '&' : '?';
+  return {
+    url: `${cleanProxy}${sep}url=${encodeURIComponent(normalizedDoc.fetchUrl)}`,
+    mode: 'query_proxy',
+    init: {
+      method: 'GET',
+      mode: 'cors',
+    },
+  };
+}
+

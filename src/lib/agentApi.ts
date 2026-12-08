@@ -27,6 +27,7 @@ import {
   normalizePageRotation,
 } from './compilerLogic';
 import { buildPreflightReport, type PreflightReport } from './preflightCheck';
+import type { UiMode } from './uiMode';
 
 export type StudioViewId = 'compiler' | 'templates' | 'methodology' | 'publish' | 'help';
 
@@ -69,6 +70,7 @@ export interface AgentSectionSummary {
 export interface AgentStateSnapshot {
   apiVersion: string;
   locale: AppLocale;
+  uiMode: UiMode;
   activeView: StudioViewId;
   projectTitle: string;
   isProjectTitleLocked: boolean;
@@ -151,6 +153,7 @@ export interface AppealCompilerAgentApi {
   getManifest: () => AgentCapabilityManifest;
   getState: () => AgentStateSnapshot;
   setLocale: (locale: AppLocale) => void;
+  setUiMode: (mode: UiMode) => void;
   setView: (view: StudioViewId) => void;
   setProjectTitle: (title: string, lock?: boolean) => void;
   setSettings: (patch: Partial<CompilerSettings>) => void;
@@ -258,6 +261,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'getManifest()',
       'getState()',
       'setLocale(locale)',
+      'setUiMode(mode)',
       'setView(view)',
       'setProjectTitle(title, lock?)',
       'setSettings(patch)',
@@ -286,6 +290,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
 
 export function buildAgentStateSnapshot(params: {
   locale: AppLocale;
+  uiMode?: UiMode;
   activeView: StudioViewId;
   projectTitle: string;
   isProjectTitleLocked: boolean;
@@ -303,6 +308,7 @@ export function buildAgentStateSnapshot(params: {
 }): AgentStateSnapshot {
   const {
     locale,
+    uiMode = 'advanced',
     activeView,
     projectTitle,
     isProjectTitleLocked,
@@ -322,6 +328,7 @@ export function buildAgentStateSnapshot(params: {
   return {
     apiVersion: AGENT_API_VERSION,
     locale,
+    uiMode,
     activeView,
     projectTitle,
     isProjectTitleLocked,

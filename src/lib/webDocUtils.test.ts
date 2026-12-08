@@ -6,9 +6,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCustomProxyRequest,
   extractHtmlTitle,
   isBlockedHostname,
   isPrivateOrBlockedIp,
+  normalizeCustomProxyUrl,
   normalizeWebDocUrl,
 } from './webDocUtils.ts';
 
@@ -125,5 +127,79 @@ describe('webDocUtils — Google Docs & Web Document normalization', () => {
     );
     assert.throws(() => normalizeWebDocUrl('', 'pdf', 'ru'), /Укажите ссылку/);
   });
+
+  it('validates custom CORS proxy URLs securely (https or loopback http only)', () => {
+    assert.equal(normalizeCustomProxyUrl(''), '');
+    assert.equal(normalizeCustomProxyUrl('   '), '');
+    assert.equal(
+      normalizeCustomProxyUrl('https://my-worker.example.workers.dev/'),
+      'https://my-worker.example.workers.dev',
+    );
+    assert.equal(
+      normalizeCustomProxyUrl('http://127.0.0.1:3000/api/fetch-web-doc/'),
+      'http://127.0.0.1:3000/api/fetch-web-doc',
+    );
+    assert.equal(
+      normalizeCustomProxyUrl('http://localhost:3000/api/fetch-web-doc'),
+      'http://localhost:3000/api/fetch-web-doc',
+    );
+    // Reject non-loopback plain HTTP and dangerous schemes
+    assert.equal(normalizeCustomProxyUrl('http://example.com/proxy'), '');
+    assert.equal(normalizeCustomProxyUrl('javascript:alert(1)'), '');
+    assert.equal(normalizeCustomProxyUrl('file:///etc/passwd'), '');
+  });
+
+  it('builds JSON POST for /api/fetch-web-doc and GET ?url= for personal Cloudflare Workers', () => {
+    const doc = normalizeWebDocUrl(
+      'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit',
+      'html',
+      'ru',
+    );
+
+    const localReq = buildCustomProxyRequest(
+      'http://127.0.0.1:3000/api/fetch-web-doc',
+      doc,
+      'html',
+      'ru',
+    );
+    assert.ok(localReq);
+    assert.equal(localReq.mode, 'appeal_api');
+    assert.equal(localReq.url, 'http://127.0.0.1:3000/api/fetch-web-doc');
+    assert.equal(localReq.init.method, 'POST');
+    assert.deepEqual(JSON.parse(String(localReq.init.body)), {
+      url: doc.originalUrl,
+      preferredFormat: 'html',
+      locale: 'ru',
+    });
+
+    const workerReq = buildCustomProxyRequest(
+      'https://docs-proxy.example.workers.dev',
+      doc,
+      'html',
+      'en',
+    );
+    assert.ok(workerReq);
+    assert.equal(workerReq.mode, 'query_proxy');
+    assert.equal(workerReq.init.method, 'GET');
+    assert.equal(
+      workerReq.url,
+      `https://docs-proxy.example.workers.dev?url=${encodeURIComponent(doc.fetchUrl)}`,
+    );
+
+    const workerWithQuery = buildCustomProxyRequest(
+      'https://docs-proxy.example.workers.dev/fetch?token=abc',
+      doc,
+      'html',
+      'en',
+    );
+    assert.ok(workerWithQuery);
+    assert.equal(
+      workerWithQuery.url,
+      `https://docs-proxy.example.workers.dev/fetch?token=abc&url=${encodeURIComponent(doc.fetchUrl)}`,
+    );
+
+    assert.equal(buildCustomProxyRequest('http://untrusted.example.com', doc), null);
+  });
 });
+
 

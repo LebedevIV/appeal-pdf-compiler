@@ -194,31 +194,63 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
           )}
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <section
+          data-testid="help-cloud-docs-card"
+          className="rounded-lg border border-slate-200 bg-white p-5"
+        >
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
             <Globe className="h-4 w-4 text-sky-700" aria-hidden="true" />
             <h2>
               {t(
-                'Google Документы, веб-источники и облачные зеркала',
-                'Google Docs, Web Sources & Cloud Mirrors',
+                'Google Документы, Google Диск / Яндекс Диск, вставка из буфера и CORS',
+                'Google Docs, Cloud Drive Sync, Rich Paste & Offline CORS Solutions',
               )}
             </h2>
           </div>
           {isEn ? (
             <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-600">
               <li>
-                <strong className="text-slate-900">Public Google Docs / Sheets / Slides</strong> —
-                enable &ldquo;Anyone with the link: Viewer&rdquo; and paste the URL. Choose{' '}
-                <em>Vector PDF</em> for exact layout (with Smart Compress &amp; 1-bit B&amp;W
-                options) or <em>Compact Vector HTML</em> for minimal-size vector tables and
-                compressed embedded photos.
+                <strong className="text-slate-900">
+                  Best Zero-CORS Way: Google Drive / Yandex.Disk Desktop Folder Sync
+                </strong>{' '}
+                — install the official <strong>Google Drive for Desktop</strong> or{' '}
+                <strong>Yandex.Disk</strong> desktop app so your cloud folders appear as ordinary
+                local folders on your computer. Open that synced folder via{' '}
+                <strong>Open folder</strong>: every document, PDF, DOCX, and scan is read directly
+                as a local file with zero CORS restrictions, automatic reload on each compile, and
+                100% compatibility with offline <code className="font-mono">Appeal_Compiler_Local.html</code>.
               </li>
               <li>
-                <strong className="text-slate-900">Clickable Cloud Mirror Banners &amp; Page-1 Dossier Frame</strong>{' '}
-                — toggle &ldquo;Dossier&rdquo; on any section to stamp a compact legal framing header
-                at the top of page 1 (auto-filled from your package structure and portal preset,
-                shifting opening text down cleanly), and toggle &ldquo;Mirrors&rdquo; to embed
-                clickable links to uncompressed originals. Note: the State Duma e-filing portal (
+                <strong className="text-slate-900">
+                  Rich Clipboard Paste (<code className="font-mono">Ctrl+A → Ctrl+C → Paste</code>)
+                </strong>{' '}
+                — in Google Docs, Word, or LibreOffice, copy the formatted document and click{' '}
+                <strong>+ Paste (Docs/Word)</strong> (or <strong>Paste</strong> inside any section).
+                Headings, tables, bold, colors, and clickable links are converted straight into a
+                crisp vector <code className="font-mono">.html</code> source — zero CORS and zero
+                intermediate file downloads, even inside offline{' '}
+                <code className="font-mono">file://</code> HTML.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  Live Web URLs, Custom CORS Proxy &amp; 1-Click Direct Download
+                </strong>{' '}
+                — paste a public Google Docs / Sheets / Slides URL (Viewer access) in{' '}
+                <em>Advanced</em> mode. On the local server (<code className="font-mono">npm run dev</code>),
+                built-in SSRF-hardened proxying fetches Vector PDF or Compact Vector HTML
+                automatically. Inside standalone offline HTML, you can optionally point{' '}
+                <em>Custom CORS Proxy URL</em> to your local server (
+                <code className="font-mono">http://127.0.0.1:3000/api/fetch-web-doc</code>) or your
+                own HTTPS Cloudflare Worker, or click the 1-click{' '}
+                <strong>Download directly (PDF / HTML)</strong> link shown on any CORS alert.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  Clickable Cloud Mirror Banners &amp; Page-1 Dossier Frame
+                </strong>{' '}
+                — toggle &ldquo;Dossier&rdquo; to stamp a compact legal framing header at the top of
+                page 1, and &ldquo;Mirrors&rdquo; to embed clickable links to uncompressed originals.
+                Note: the State Duma e-filing portal (
                 <code className="font-mono">priemnaya.duma.gov.ru</code>) enforces a{' '}
                 <strong className="text-slate-900">55,000-character limit</strong> in its plain-text
                 submission box (plus a 2 MB PDF attachment cap).
@@ -227,20 +259,48 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
           ) : (
             <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-600">
               <li>
-                <strong className="text-slate-900">Публичные ссылки Google Docs / Sheets / Slides</strong>{' '}
-                — откройте доступ «Все, у кого есть ссылка: Читатель» и вставьте ссылку. Доступны
-                экспорт в <em>Векторный PDF</em> (с поддержкой «Умного сжатия» и «Ч/Б скан 1-бит»)
-                или в <em>Компактный вектор HTML</em> (минимальный вес таблиц + сжатие фото).
+                <strong className="text-slate-900">
+                  Лучший способ без CORS: папка Google Диска или Яндекс Диска на ПК
+                </strong>{' '}
+                — установите официальное приложение <strong>Google Диск для ПК</strong> или{' '}
+                <strong>Яндекс Диск</strong>, чтобы ваши облачные документы и приложения были
+                доступны на компьютере как обычные локальные файлы в папке. Откройте эту папку через{' '}
+                <strong>«Открыть папку»</strong>: компилятор подхватит DOCX, PDF, HTML и сканы
+                напрямую без ограничений CORS, будет автоматически перечитывать свежие правки при
+                каждой сборке и полностью работать даже в офлайн-файле{' '}
+                <code className="font-mono">Appeal_Compiler_Local.html</code>.
               </li>
               <li>
-                <strong className="text-slate-900">Рамка «Досье» на 1-й странице и лимит Госдумы (55 000 знаков)</strong>{' '}
-                — в электронной приёмной Госдумы (<code className="font-mono">priemnaya.duma.gov.ru</code>)
-                текстовое поле обращения ограничено{' '}
-                <strong className="text-slate-900">55 000 символами</strong> (без форматирования),
-                а вложение — 2 МБ. Кнопка «Досье» добавляет компактную векторную рамку-титул сверху
-                1-й страницы (по ч. 2 ст. 7 ФЗ № 59-ФЗ, со сдвигом текста вниз и автозаполнением по
-                составу пакета и выбранной приёмной), а «Зеркала» вшивают кликабельные ссылки на
-                оригиналы в облаке.
+                <strong className="text-slate-900">
+                  Вставка с оформлением из буфера (<code className="font-mono">Ctrl+A → Ctrl+C</code>)
+                </strong>{' '}
+                — скопируйте текст прямо в Google Документах, Word или LibreOffice и нажмите{' '}
+                <strong>«+ Вставить (Docs/Word)»</strong> (или <strong>«Из буфера»</strong> внутри
+                раздела). Заголовки, таблицы, жирный шрифт и ссылки преобразуются напрямую в чёткий
+                векторный <code className="font-mono">.html</code> — без скачивания промежуточных
+                файлов и без CORS даже в локальном <code className="font-mono">file://</code> HTML.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  Веб-ссылки, свой CORS-прокси и скачивание в 1 клик
+                </strong>{' '}
+                — в <em>Продвинутом</em> режиме можно подключать публичные ссылки Google Docs /
+                Sheets / Slides («Все, у кого есть ссылка: Читатель»). При запуске через сервер (
+                <code className="font-mono">npm run dev</code>) загрузка идёт через встроенный
+                прокси. В автономном HTML можно указать свой <em>CORS-прокси URL</em> (например,
+                локальный <code className="font-mono">http://127.0.0.1:3000/api/fetch-web-doc</code>{' '}
+                или личный HTTPS Cloudflare Worker) либо нажать кнопку{' '}
+                <strong>«Скачать напрямую (PDF / HTML)»</strong> прямо в уведомлении об ошибке CORS.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  Рамка «Досье» на 1-й странице и лимит Госдумы (55 000 знаков)
+                </strong>{' '}
+                — в электронной приёмной Госдумы (
+                <code className="font-mono">priemnaya.duma.gov.ru</code>) текстовое поле ограничено{' '}
+                <strong className="text-slate-900">55 000 символами</strong>, а вложение — 2 МБ.
+                Кнопка «Досье» добавляет векторную рамку-титул сверху 1-й страницы (по ч. 2 ст. 7
+                ФЗ № 59-ФЗ), а «Зеркала» вшивают кликабельные ссылки на оригиналы в облаке.
               </li>
             </ul>
           )}
@@ -494,6 +554,95 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               </li>
             </ul>
           )}
+        </section>
+
+        <section
+          data-testid="help-ui-modes-card"
+          className="rounded-lg border border-slate-200 bg-white p-5 md:col-span-2"
+        >
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <SlidersHorizontal className="h-4 w-4 text-sky-700" aria-hidden="true" />
+            <h2>
+              {t(
+                'Режимы интерфейса: Простой и Продвинутый (переключатель в верхней панели)',
+                'Interface Modes: Simple vs. Advanced (Toolbar Switch)',
+              )}
+            </h2>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            {t(
+              'Переключатель «Простой | Продвинутый» в панели проекта позволяет скрыть редкие инженерные опции, оставив чистый и понятный мастер для быстрой сборки пакета. Все настройки проекта сохраняются при переключении.',
+              'The Simple | Advanced switch in the project toolbar lets you hide specialized engineering controls for a clean, focused workflow while keeping every underlying project setting intact.',
+            )}
+          </p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                  <th className="px-3 py-2 font-semibold">{t('Область', 'Area')}</th>
+                  <th className="px-3 py-2 font-semibold">
+                    {t('Простой режим', 'Simple Mode')}
+                  </th>
+                  <th className="px-3 py-2 font-semibold">
+                    {t('Дополнительно в Продвинутом режиме', 'Added in Advanced Mode')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-600">
+                <tr>
+                  <td className="px-3 py-2 font-medium text-slate-900">
+                    {t('Добавление материалов', 'Adding Sources')}
+                  </td>
+                  <td className="px-3 py-2">
+                    {t(
+                      'Открыть папку (в т.ч. Google Диск / Яндекс Диск), Перетаскивание файлов, + Вставить (Docs/Word), + Текст, Undo/Redo, Поиск и фильтры',
+                      'Open folder (incl. Google Drive / Yandex.Disk), Drag & drop files, + Paste (Docs/Word), + Text, Undo/Redo, Search & filters',
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    {t(
+                      '+ Google Doc / URL, + Составное приложение, + Глава-разделитель, экспорт «Локальный HTML»',
+                      '+ Google Doc / URL, + Composite appendix, + Chapter divider, Offline HTML export',
+                    )}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="px-3 py-2 font-medium text-slate-900">
+                    {t('Карточка раздела и файлы', 'Section Card & Files')}
+                  </td>
+                  <td className="px-3 py-2">
+                    {t(
+                      'Вкл/выкл раздела, метка ПДн, добавление файлов / буфера / текста, авто-подсказка 1-бит Ч/Б скана, сортировка, сворачивание',
+                      'Exclude toggle, PII shield, add files / paste / text, 1-bit B&W scan toggle & suggestion, reorder, collapse',
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    {t(
+                      'Ориентация и поворот 90°, диапазон страниц, ручной выбор режима PDF (Вектор/Умное/Гибрид), рамка «Досье», «Зеркала», полные пути на диске, скачивание 1 раздела, вынос ↗',
+                      'Orientation & 90° rotation, page range, per-file PDF compression mode, Page-1 Dossier, Cloud Mirrors, full OS disk paths, single-section PDF download, extract ↗',
+                    )}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="px-3 py-2 font-medium text-slate-900">
+                    {t('Сборка и сжатие', 'Compilation & Budget')}
+                  </td>
+                  <td className="px-3 py-2">
+                    {t(
+                      'Аудитория (Официальная / Публичная без ПДн), Выбор приёмной и умный лимит КБ/МБ, Сжатый / Эталон, Автоподгон, Предполётная проверка, Лупа превью, SHA-256 опись',
+                      'Build Audience (Official / Public No PII), Portal preset & smart KB/MB limit, Compressed / Master, Auto-fit, Pre-Flight Check, Page Zoom Lightbox, SHA-256 inventory',
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    {t(
+                      'Ручные ползунки разрешения (px) и JPEG, Карта веса по разделам, Вшивание шаблона в PDF, Базовый путь на диске, Свой CORS-прокси URL',
+                      'Manual pixel width & JPEG sliders, Size Budget Breakdown chart, Embed template in PDF, Base disk folder path, Custom CORS Proxy URL',
+                    )}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section className="rounded-lg border border-slate-200 bg-white p-5 md:col-span-2">

@@ -40,6 +40,24 @@ When advising a citizen or configuring sections programmatically, match each sou
 
 ---
 
+## 2.5. Working with Cloud Docs Offline (Zero CORS) & UI Modes
+
+When advising citizens who edit petitions in **Google Docs / Word / Yandex Docs** or who run the standalone offline **`Appeal_Compiler_Local.html` (`file://`)** where browser CORS blocks direct `fetch()` to `docs.google.com`, recommend these three zero-friction workflows in order of simplicity:
+
+1. **Google Drive / Yandex.Disk Desktop Sync (Best Local-File Workflow):** Install **Google Drive for Desktop** or **Yandex.Disk** on the user's computer so cloud documents and exhibit folders are mounted as ordinary local folders. Opening that folder via **Open folder** reads `.docx`, `.pdf`, `.html`, and scans directly as local files — **zero CORS**, automatic reload on every compile, full support in offline `Appeal_Compiler_Local.html`, and direct compatibility with the local `stdio` MCP tool `inspect_project_folder`.
+2. **Rich Clipboard Paste (`+ Paste (Docs/Word)`):** Copy formatted content (`Ctrl+A → Ctrl+C`) in Google Docs, Word, or LibreOffice and click **+ Paste (Docs/Word)** (or **Paste** inside a section). The studio sanitizes Google Docs wrapper nodes (`src/lib/clipboardHtml.ts`) and inserts a crisp vector `.html` source preserving headings, tables, bold, colors, and clickable links with zero intermediate file downloads.
+3. **Optional Custom CORS Proxy (`settings.webDocProxyUrl`) or 1-Click Direct Download:** In **Advanced** mode, standalone offline HTML users who want live URL fetching can configure `settings.webDocProxyUrl` to either their local Express server (`http://127.0.0.1:3000/api/fetch-web-doc`, which allows strictly local origins) or a personal HTTPS Cloudflare Worker (`?url=`). Any failed `web_doc` source also exposes a direct **Download directly (PDF / HTML)** link and a **Paste from clipboard** button. Note: `webDocProxyUrl` is automatically stripped from Public (No-PII) PDFs.
+
+### Simple vs. Advanced UI Mode (`uiMode: 'simple' | 'advanced'`)
+
+| Area | Simple Mode (`simple`) | Added in Advanced Mode (`advanced`) |
+| :--- | :--- | :--- |
+| **Adding Sources** | Open folder (incl. Google Drive / Yandex.Disk), Drag & drop, `+ Paste (Docs/Word)`, `+ Text`, Undo/Redo, Search & filters | `+ Google Doc / URL`, `+ Composite appendix`, `+ Chapter divider`, `Offline HTML` export |
+| **Section Cards** | Exclude toggle, PII shield, Files / Paste / Text, 1-bit B&W scan toggle & suggestion, reorder, collapse | Orientation & 90° rotation, page range, per-file PDF compression mode, Page-1 Dossier, Cloud Mirrors, full OS disk paths, single-section download, extract `↗` |
+| **Right Control Rail** | Build Audience (`Official` / `Public No PII`), Portal preset & smart KB/MB limit, Compressed/Master, Auto-fit, Pre-Flight Check, Page Zoom Lightbox, SHA-256 inventory | Manual `resPx` / `jpegQual` sliders, Size Budget Breakdown bar, Embed template in PDF, Base disk folder path, Custom CORS Proxy URL |
+
+---
+
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
 Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.0.0"`).
@@ -55,8 +73,9 @@ const manifest = api.getManifest();
 // 2. Inspect full live workspace state (sections, sources, excluded counts, privacy risks, compilation)
 const state = api.getState();
 
-// 3. Configure language, portal budget, title, and mode
+// 3. Configure language, UI mode, portal budget, title, and mode
 api.setLocale('en'); // or 'ru'
+api.setUiMode('simple'); // or 'advanced' (persisted in localStorage)
 api.setProjectTitle('Collective Petition on Urban Safety', true);
 api.setSettings({
   preset: '1945',              // '1945' (2 MB), '4850' (5 MB), '9800' (10 MB), or custom
@@ -66,6 +85,7 @@ api.setSettings({
   insertPiiPlaceholders: true, // insert 1-page GDPR/FZ-152 notice for redacted PII sections
   autoFit: true,
   pageNumberPos: 'bottom_right',
+  webDocProxyUrl: '',          // optional http://127.0.0.1:3000/api/fetch-web-doc or personal HTTPS worker
 });
 
 // 4. Build or modify package structure

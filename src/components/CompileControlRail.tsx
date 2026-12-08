@@ -14,6 +14,7 @@ import {
   ExternalLink,
   FileArchive,
   FileCode2,
+  Globe,
   HardDrive,
   Info,
   RefreshCw,
@@ -51,6 +52,8 @@ import {
   parseTargetLimitInput,
 } from '../lib/limitInput';
 import { buildPreflightReport } from '../lib/preflightCheck';
+import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
+import { normalizeCustomProxyUrl } from '../lib/webDocUtils';
 import { useLocale } from '../i18n/LocaleContext';
 
 const BREAKDOWN_BAR_COLORS: Record<BreakdownColorToken, string> = {
@@ -65,6 +68,7 @@ const BREAKDOWN_BAR_COLORS: Record<BreakdownColorToken, string> = {
 interface CompileControlRailProps {
   sections: SectionItem[];
   settings: CompilerSettings;
+  uiMode?: UiMode;
   compilation: CompilationResult | null;
   compiledPdfUrl: string | null;
   isCompilationStale: boolean;
@@ -85,6 +89,7 @@ interface CompileControlRailProps {
 export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   sections,
   settings,
+  uiMode = 'advanced',
   compilation,
   compiledPdfUrl,
   isCompilationStale,
@@ -102,6 +107,9 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   onOpenPrivacyView,
 }) => {
   const { locale, t } = useLocale();
+  const uiFeatures = getUiModeFeatures(uiMode);
+  const rawProxyDraft = (settings.webDocProxyUrl ?? '').trim();
+  const isProxyUrlInvalid = rawProxyDraft.length > 0 && !normalizeCustomProxyUrl(rawProxyDraft);
   const portalPresets = getPortalPresets(locale);
   const portalPresetGroups = useMemo(
     () => groupPortalPresetsByRegion(portalPresets),
@@ -865,123 +873,202 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
                 </div>
               </div>
 
-              <div className={isMasterModeSelected ? 'opacity-55' : ''}>
-                <div className="mb-1 flex items-center justify-between">
-                  <label htmlFor="res-slider" className="font-medium text-slate-700">
-                    {t('Ширина фото/сканов', 'Scan / photo width')}
+              {uiFeatures.showAdvancedCompileControls && (
+                <>
+                  <div className={isMasterModeSelected ? 'opacity-55' : ''}>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label htmlFor="res-slider" className="font-medium text-slate-700">
+                        {t('Ширина фото/сканов', 'Scan / photo width')}
+                      </label>
+                      <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                        {settings.resPx} px
+                      </span>
+                    </div>
+                    <input
+                      id="res-slider"
+                      data-testid="res-slider"
+                      type="range"
+                      min={600}
+                      max={2400}
+                      step={25}
+                      value={settings.resPx}
+                      onChange={(e) =>
+                        onChangeSettings({
+                          resPx: parseInt(e.target.value, 10),
+                          autoFit: false,
+                        })
+                      }
+                      className="w-full accent-[#0f2942]"
+                    />
+                  </div>
+
+                  <div className={isMasterModeSelected ? 'opacity-55' : ''}>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label htmlFor="qual-slider" className="font-medium text-slate-700">
+                        {t('Качество JPEG', 'JPEG quality')}
+                      </label>
+                      <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                        {settings.jpegQual.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      id="qual-slider"
+                      data-testid="qual-slider"
+                      type="range"
+                      min={0.15}
+                      max={0.95}
+                      step={0.01}
+                      value={settings.jpegQual}
+                      onChange={(e) =>
+                        onChangeSettings({
+                          jpegQual: parseFloat(e.target.value),
+                          autoFit: false,
+                        })
+                      }
+                      className="w-full accent-[#0f2942]"
+                    />
+                    {isMasterModeSelected && (
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        {t(
+                          'В режиме «Без сжатия (эталон)» ползунки сжатия не применяются.',
+                          'Compression sliders are bypassed in Master (100%) mode.',
+                        )}
+                      </p>
+                    )}
+                  </div>
+
+                  <label className="flex cursor-pointer items-start gap-2 rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[11px] leading-snug text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={settings.embedTemplateInPdf}
+                      onChange={(e) =>
+                        onChangeSettings({ embedTemplateInPdf: e.target.checked })
+                      }
+                      className="mt-0.5 rounded border-slate-300 text-[#0f2942]"
+                    />
+                    <span>
+                      <strong className="text-slate-900">
+                        {t(
+                          'Вшить невидимый шаблон проекта в PDF',
+                          'Embed invisible project template in PDF',
+                        )}
+                      </strong>{' '}
+                      {t(
+                        '— позволит позже открыть PDF как проект с ссылками на оригиналы',
+                        '— lets you reopen the compiled PDF later to restore structure and mirror links',
+                      )}
+                    </span>
                   </label>
-                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                    {settings.resPx} px
-                  </span>
-                </div>
-                <input
-                  id="res-slider"
-                  type="range"
-                  min={600}
-                  max={2400}
-                  step={25}
-                  value={settings.resPx}
-                  onChange={(e) =>
-                    onChangeSettings({
-                      resPx: parseInt(e.target.value, 10),
-                      autoFit: false,
-                    })
-                  }
-                  className="w-full accent-[#0f2942]"
-                />
-              </div>
 
-              <div className={isMasterModeSelected ? 'opacity-55' : ''}>
-                <div className="mb-1 flex items-center justify-between">
-                  <label htmlFor="qual-slider" className="font-medium text-slate-700">
-                    {t('Качество JPEG', 'JPEG quality')}
-                  </label>
-                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                    {settings.jpegQual.toFixed(2)}
-                  </span>
-                </div>
-                <input
-                  id="qual-slider"
-                  type="range"
-                  min={0.15}
-                  max={0.95}
-                  step={0.01}
-                  value={settings.jpegQual}
-                  onChange={(e) =>
-                    onChangeSettings({
-                      jpegQual: parseFloat(e.target.value),
-                      autoFit: false,
-                    })
-                  }
-                  className="w-full accent-[#0f2942]"
-                />
-                {isMasterModeSelected && (
-                  <p className="mt-1 text-[10px] text-slate-500">
-                    {t(
-                      'В режиме «Без сжатия (эталон)» ползунки сжатия не применяются.',
-                      'Compression sliders are bypassed in Master (100%) mode.',
-                    )}
-                  </p>
-                )}
-              </div>
+                  <div className="rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+                    <label
+                      htmlFor="project-base-dir"
+                      className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-800"
+                    >
+                      <HardDrive className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                      <span>
+                        {t(
+                          'Базовый путь папки на диске (опц.)',
+                          'Base disk folder path (optional)',
+                        )}
+                      </span>
+                    </label>
+                    <input
+                      id="project-base-dir"
+                      data-testid="project-base-dir-input"
+                      type="text"
+                      value={settings.projectBaseDir ?? ''}
+                      onChange={(e) =>
+                        onChangeSettings({ projectBaseDir: e.target.value })
+                      }
+                      placeholder={t(
+                        'Например: D:\\Обращения\\2026 или /Users/name/Appeals',
+                        'e.g. C:\\Appeals\\2026 or /Users/name/Appeals',
+                      )}
+                      className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-[#0f2942] focus:outline-none"
+                    />
+                    <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                      {t(
+                        'Браузеры скрывают букву диска из соображений безопасности. Укажите путь один раз — в каждом разделе отобразятся полные пути файлов с копированием (в публичный PDF этот путь не попадает).',
+                        'Browsers hide OS drive paths for security. Set your folder path once to display & copy full absolute paths in every section (never embedded into Public PDFs).',
+                      )}
+                    </p>
+                  </div>
 
-              <label className="flex cursor-pointer items-start gap-2 rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[11px] leading-snug text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={settings.embedTemplateInPdf}
-                  onChange={(e) =>
-                    onChangeSettings({ embedTemplateInPdf: e.target.checked })
-                  }
-                  className="mt-0.5 rounded border-slate-300 text-[#0f2942]"
-                />
-                <span>
-                  <strong className="text-slate-900">
-                    {t(
-                      'Вшить невидимый шаблон проекта в PDF',
-                      'Embed invisible project template in PDF',
+                  <div className="rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+                    <label
+                      htmlFor="web-doc-proxy-url"
+                      className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-800"
+                    >
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
+                      <span>
+                        {t(
+                          'CORS-прокси URL для Web-документов (опц.)',
+                          'Custom CORS proxy URL for Web Docs (optional)',
+                        )}
+                      </span>
+                    </label>
+                    <input
+                      id="web-doc-proxy-url"
+                      data-testid="web-doc-proxy-input"
+                      type="url"
+                      value={settings.webDocProxyUrl ?? ''}
+                      onChange={(e) =>
+                        onChangeSettings({ webDocProxyUrl: e.target.value })
+                      }
+                      placeholder="http://127.0.0.1:3000/api/fetch-web-doc"
+                      className={`w-full rounded border bg-white px-2 py-1 font-mono text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                        isProxyUrlInvalid
+                          ? 'border-rose-400 focus:border-rose-600'
+                          : 'border-slate-300 focus:border-[#0f2942]'
+                      }`}
+                    />
+                    {isProxyUrlInvalid ? (
+                      <p
+                        role="alert"
+                        data-testid="web-doc-proxy-error"
+                        className="mt-1 text-[10px] leading-snug text-rose-700"
+                      >
+                        {t(
+                          'Разрешены только https:// (личный Cloudflare Worker) или локальный http://127.0.0.1 / http://localhost.',
+                          'Only https:// (personal Cloudflare Worker) or loopback http://127.0.0.1 / http://localhost URLs are allowed.',
+                        )}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                        {t(
+                          'Нужен только для загрузки Google Docs по URL из локального HTML без CORS. Пусто = 100% локально; в публичный PDF не попадает.',
+                          'Only needed to fetch Google Docs by URL from standalone offline HTML (bypasses CORS). Empty = 100% local; never embedded in Public PDFs.',
+                        )}
+                      </p>
                     )}
-                  </strong>{' '}
-                  {t(
-                    '— позволит позже открыть PDF как проект с ссылками на оригиналы',
-                    '— lets you reopen the compiled PDF later to restore structure and mirror links',
-                  )}
-                </span>
-              </label>
-
-              <div className="rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2">
-                <label
-                  htmlFor="project-base-dir"
-                  className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-800"
-                >
-                  <HardDrive className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
-                  <span>
-                    {t(
-                      'Базовый путь папки на диске (опц.)',
-                      'Base disk folder path (optional)',
-                    )}
-                  </span>
-                </label>
-                <input
-                  id="project-base-dir"
-                  data-testid="project-base-dir-input"
-                  type="text"
-                  value={settings.projectBaseDir ?? ''}
-                  onChange={(e) =>
-                    onChangeSettings({ projectBaseDir: e.target.value })
-                  }
-                  placeholder={t(
-                    'Например: D:\\Обращения\\2026 или /Users/name/Appeals',
-                    'e.g. C:\\Appeals\\2026 or /Users/name/Appeals',
-                  )}
-                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-[#0f2942] focus:outline-none"
-                />
-                <p className="mt-1 text-[10px] leading-snug text-slate-500">
-                  {t(
-                    'Браузеры скрывают букву диска из соображений безопасности. Укажите путь один раз — в каждом разделе отобразятся полные пути файлов с копированием (в публичный PDF этот путь не попадает).',
-                    'Browsers hide OS drive paths for security. Set your folder path once to display & copy full absolute paths in every section (never embedded into Public PDFs).',
-                  )}
-                </p>
-              </div>
+                    <details className="mt-1.5 text-[10px] text-slate-600">
+                      <summary className="cursor-pointer font-medium text-sky-800 hover:underline">
+                        {t(
+                          'Как подключить без скачивания (локальный сервер / Worker)',
+                          'How to configure (local server / Cloudflare Worker)',
+                        )}
+                      </summary>
+                      <div className="mt-1 space-y-1 rounded border border-slate-200 bg-white p-2 leading-relaxed">
+                        <p>
+                          <strong>1. {t('Локально:', 'Local:')}</strong>{' '}
+                          {t(
+                            'запустите `npm run dev` и укажите `http://127.0.0.1:3000/api/fetch-web-doc`.',
+                            'run `npm run dev` and enter `http://127.0.0.1:3000/api/fetch-web-doc`.',
+                          )}
+                        </p>
+                        <p>
+                          <strong>2. {t('Личный Cloudflare Worker:', 'Personal Cloudflare Worker:')}</strong>{' '}
+                          {t(
+                            'укажите HTTPS-адрес вашего воркера (`https://...workers.dev`), который принимает `?url=` и добавляет заголовок `Access-Control-Allow-Origin: *`.',
+                            'enter your personal HTTPS Worker URL (`https://...workers.dev`) accepting `?url=` and returning `Access-Control-Allow-Origin: *`.',
+                          )}
+                        </p>
+                      </div>
+                    </details>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Size Budget Breakdown & Status */}
@@ -1032,7 +1119,9 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
               </div>
 
               {/* Size Budget Breakdown Bar ("Карта бюджета мегабайт") */}
-              {compilation && sizeBreakdown.segments.length > 0 && (
+              {uiFeatures.showAdvancedCompileControls &&
+                compilation &&
+                sizeBreakdown.segments.length > 0 && (
                 <div
                   data-testid="size-breakdown-panel"
                   className="mt-3 rounded-md border border-slate-200 bg-slate-50/80 p-2.5 text-[11px]"

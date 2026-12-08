@@ -51,9 +51,11 @@ npm run check
 | Path | Responsibility |
 | :--- | :--- |
 | `src/App.tsx` | Top-level application state, folder/JSON/PDF project lifecycle, compilation orchestration, keyboard shortcuts (`Ctrl+Enter`). |
-| `src/components/` | React UI components (`TopNav`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `SectionNavDrawer`, `SectionCard`, `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
+| `src/components/` | React UI components (`TopNav`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `ClipboardPasteModal`, `SectionNavDrawer`, `SectionCard`, `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
 | `src/i18n/` | Locale detection (`?lang=en\|ru` → `localStorage` → `navigator.languages` → `'en'`), `LocaleProvider`, `useLocale()`. |
 | `src/lib/compilerLogic.ts` | Pure, DOM-free domain logic: appendix ordinal sorting (RU/EN), folder auto-grouping, signature sheet detection, JSON project serialization & backwards-compatible legacy migration (v1–v6), privacy scanner, auto-tune math, SHA-256 inventory builder. |
+| `src/lib/clipboardHtml.ts` | Pure HTML clipboard sanitizer and Google Docs / Word wrapper normalizer producing vector-ready `.html` documents. |
+| `src/lib/uiMode.ts` | Pure Simple vs. Advanced UI mode state & feature visibility map (`simple` / `advanced`). |
 | `src/lib/historyStack.ts` | Pure zero-copy 40-step structural Undo/Redo stack preserving live `File` and `FileSystemFileHandle` references. |
 | `src/lib/sectionFilter.ts` | Pure multi-token search and quick status filter (`all` / `missing` / `pii` / `excluded`) over project sections. |
 | `src/lib/limitInput.ts` | Pure free-form KB/MB portal limit parser, validator, and blur/Enter clamper (`150 KB–102,400 KB`). |
@@ -70,7 +72,7 @@ npm run check
 | `src/lib/pdfTemplateCodec.ts` | Invisible PDF Info-dict project template codec (`APC1:`) and legacy compiled-PDF structure/bookmarks/cloud-link recovery. |
 | `src/lib/pdfEngine.ts` | Browser PDF compiler (`pdf-lib` + `pdfjs-dist` + `mammoth` + DejaVu Sans vector font embedding, vector HTML tables, clickable link annotations, chapter dividers, orientation & rotation control). |
 | `src/lib/handleVault.ts` | IndexedDB storage for Chromium File System Access API file & directory handles, plus folder auto-save helpers. |
-| `src/lib/webDocUtils.ts` | URL normalizer for Google Docs/Sheets/Slides/Drive/GitHub and SSRF private-IP / blocked-host validator. |
+| `src/lib/webDocUtils.ts` | URL normalizer for Google Docs/Sheets/Slides/Drive/GitHub, custom CORS proxy builder, and SSRF private-IP / blocked-host validator. |
 | `src/data/` | International portal presets JSON (`portalPresets.json`), raw bundled methodology chapters (`methodologyDocs.ts`), and customizable HTML template generators (`templatesData.ts`). |
 | `src/mcp/` | Zero-dependency `stdio`-only MCP server (`appealMcpServer.ts`) & pure JSON-RPC 2.0 handlers (`mcpHandlers.ts`) exposing 7 tools and 3 resources without opening any network port. |
 | `src/server/standaloneHtmlBuilder.ts` | Single-file offline HTML exporter (`Appeal_Compiler_Local.html`) embedding production JS/CSS, DejaVu Sans TTF fonts, and `pdf.worker.min.mjs`. |

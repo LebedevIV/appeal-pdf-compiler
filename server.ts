@@ -269,7 +269,29 @@ async function createApp() {
     }
   });
 
+  const isAllowedLocalCorsOrigin = (origin: string | undefined): boolean => {
+    if (!origin) return false;
+    if (origin === 'null') return true; // Local file:// standalone HTML
+    return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin);
+  };
+
+  const applyLocalWebDocCors = (req: express.Request, res: express.Response): void => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    if (!isAllowedLocalCorsOrigin(origin)) return;
+    res.setHeader('Access-Control-Allow-Origin', origin!);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Doc-Kind, X-Doc-Title, X-Resolved-Url');
+  };
+
+  app.options('/api/fetch-web-doc', (req, res) => {
+    applyLocalWebDocCors(req, res);
+    res.status(204).end();
+  });
+
   app.post('/api/fetch-web-doc', async (req, res) => {
+    applyLocalWebDocCors(req, res);
     const reqLocale = resolveRequestLocale(req.body?.locale, req.headers['accept-language']);
     const isEn = reqLocale === 'en';
     try {

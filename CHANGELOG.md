@@ -9,6 +9,21 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [5.8.0] - 2026-12-08
+
+### Added
+- **Rich Clipboard Paste from Google Docs / Word / LibreOffice (`src/lib/clipboardHtml.ts`, `src/components/ClipboardPasteModal.tsx`)**:
+  - Added `+ Paste (Docs/Word)` in the pinned dock and per-section `Paste` buttons so users can paste formatted documents directly via `Ctrl+C → Paste` into crisp vector `.html` sources (preserving headings, tables, bold, colors, and clickable links, while unwrapping Google Docs `docs-internal-guid` wrappers and stripping unsafe scripts/handlers).
+  - Works seamlessly even inside standalone offline `Appeal_Compiler_Local.html` (`file://`), automatically opening an accessible `Ctrl+V` capture dialog when browser async clipboard permissions are unavailable — bypassing CORS without downloading intermediate files.
+- **Simple vs. Advanced UI Mode (`src/lib/uiMode.ts`)**:
+  - Added a segmented **Simple | Advanced** mode switcher in the workspace toolbar (persisted in `localStorage` and exposed via `window.__APPEAL_COMPILER_API__.setUiMode('simple' | 'advanced')` and `getState().uiMode`).
+  - Simple mode streamlines the UI to core citizen actions (folder/file/paste/text ingestion, PII & exclude switches, 1-bit B&W scan suggestions, portal preset + smart KB/MB limit, Public No-PII build, Pre-Flight Check, Page Zoom Lightbox, SHA-256 inventory), while Advanced mode exposes web URLs, chapter dividers, orientation/90° rotation, manual compression sliders, Dossier/Mirrors, disk base paths, Size Budget Breakdown, and custom CORS proxy settings.
+- **Optional Custom CORS Proxy URL & 1-Click Direct Download Fallback (`src/lib/webDocUtils.ts`, `server.ts`)**:
+  - Added `settings.webDocProxyUrl` (Advanced right rail, default empty = 100% browser-local, persisted in local `appeal-project.json`, strictly stripped from Public No-PII PDFs) supporting both a local Appeal PDF Compiler server (`http://127.0.0.1:3000/api/fetch-web-doc`, now returning strictly local-origin CORS headers for `file://` and loopback origins) and personal HTTPS Cloudflare Workers (`?url=`).
+  - Added a direct clickable **Download directly (PDF / HTML)** link plus a 1-click **Paste from clipboard** button directly inside any `web_doc` CORS error banner.
+- **Cloud Drive Sync & UI Mode Documentation**:
+  - Updated bilingual Help Guide (`HelpGuideView.tsx`), `AI_AGENT_GUIDE.md`, `README.md`, `README.ru.md`, `ARCHITECTURE.md`, `AGENTS.md`, and `public/llms.txt` to document mounting **Google Drive / Yandex.Disk** desktop synced folders for zero-CORS local file access alongside the Simple vs. Advanced UI feature table.
+
 ## [5.7.0] - 2026-12-08
 
 ### Added

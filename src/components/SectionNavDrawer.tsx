@@ -106,6 +106,7 @@ interface SectionNavDrawerProps {
   activeSectionId: number | null;
   privacyRisks: PrivacyRisk[];
   buildAudience?: BuildAudience;
+  showChapterDividerButton?: boolean;
   onResizeWidth: (nextWidth: number) => void;
   onResetWidth: () => void;
   onClose: () => void;
@@ -136,6 +137,7 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
   activeSectionId,
   privacyRisks,
   buildAudience = 'official',
+  showChapterDividerButton = true,
   onResizeWidth,
   onResetWidth,
   onClose,
@@ -952,7 +954,7 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
 
       {/* Quick Utility Footer */}
       <div className="shrink-0 space-y-1.5 border-t border-slate-200 bg-slate-50/70 p-2.5 text-xs">
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className={`grid gap-1.5 ${showChapterDividerButton ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <button
             type="button"
             onClick={() => {
@@ -964,22 +966,24 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
             <Plus className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
             {t('Раздел', 'Section')}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              onQuickAddChapterDivider();
-              if (window.innerWidth < 1024) onClose();
-            }}
-            data-testid="nav-add-chapter-btn"
-            title={t(
-              'Добавить титульный лист-разделитель главы',
-              'Add a chapter title divider sheet',
-            )}
-            className="flex items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-medium text-[#0f2942] hover:bg-slate-50"
-          >
-            <Bookmark className="h-3.5 w-3.5 text-[#0f2942]" aria-hidden="true" />
-            {t('Глава', 'Chapter')}
-          </button>
+          {showChapterDividerButton && (
+            <button
+              type="button"
+              onClick={() => {
+                onQuickAddChapterDivider();
+                if (window.innerWidth < 1024) onClose();
+              }}
+              data-testid="nav-add-chapter-btn"
+              title={t(
+                'Добавить титульный лист-разделитель главы',
+                'Add a chapter title divider sheet',
+              )}
+              className="flex items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-medium text-[#0f2942] hover:bg-slate-50"
+            >
+              <Bookmark className="h-3.5 w-3.5 text-[#0f2942]" aria-hidden="true" />
+              {t('Глава', 'Chapter')}
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-1 pt-0.5">

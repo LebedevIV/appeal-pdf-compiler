@@ -167,6 +167,8 @@ export interface CompilerSettings {
   insertPiiPlaceholders?: boolean;
   /** Optional local OS base folder path (e.g. C:\\Appeals\\2026) used only to display/copy full paths locally */
   projectBaseDir?: string;
+  /** Optional custom CORS proxy URL for web_doc sources in offline/static HTML mode (empty = 100% browser-local) */
+  webDocProxyUrl?: string;
 }
 
 export interface PreviewItem {

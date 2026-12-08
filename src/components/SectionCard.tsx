@@ -16,6 +16,7 @@ import {
   ChevronRight,
   ChevronsDown,
   ChevronsUp,
+  ClipboardPaste,
   Cloud,
   Copy,
   Download,
@@ -63,6 +64,7 @@ import {
 } from '../lib/compilerLogic';
 import { extractDroppedEntriesFromDataTransfer } from '../lib/handleVault';
 import { normalizeWebDocUrl } from '../lib/webDocUtils';
+import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
 import { useLocale } from '../i18n/LocaleContext';
 
 interface SectionCardProps {
@@ -70,6 +72,7 @@ interface SectionCardProps {
   allSections?: SectionItem[];
   portalPreset?: string;
   buildAudience?: BuildAudience;
+  uiMode?: UiMode;
   projectFolderName?: string;
   projectBaseDir?: string;
   index: number;
@@ -86,6 +89,7 @@ interface SectionCardProps {
   onMoveSection: (index: number, action: ReorderAction) => void;
   onRemoveSection: (index: number) => void;
   onAddFiles: (sectionId: number) => void;
+  onPasteClipboard?: (sectionId: number) => void;
   onDropFiles: (
     sectionId: number,
     entries: Array<{ file: File; handle: FileSystemFileHandle | null; relativePath?: string }>,
@@ -111,6 +115,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   allSections,
   portalPreset = '1945',
   buildAudience = 'official',
+  uiMode = 'advanced',
   projectFolderName,
   projectBaseDir,
   index,
@@ -127,6 +132,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   onMoveSection,
   onRemoveSection,
   onAddFiles,
+  onPasteClipboard,
   onDropFiles,
   onAddWebDoc,
   onAddInlineText,
@@ -139,6 +145,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   onExtractSource,
 }) => {
   const { locale, t } = useLocale();
+  const uiFeatures = getUiModeFeatures(uiMode);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [copiedPathSrcId, setCopiedPathSrcId] = useState<number | null>(null);
   const [showDossierPanel, setShowDossierPanel] = useState(() =>
@@ -868,45 +875,47 @@ export const SectionCard: React.FC<SectionCardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <label
-              className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-600"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <span className="sr-only">
-                {t(`Ориентация страниц раздела ${index + 1}`, `Page orientation for section ${index + 1}`)}
-              </span>
-              <select
-                id={`sec-orient-${section.id}`}
-                data-testid={`section-orientation-select-${index}`}
-                aria-label={t(
-                  `Ориентация страниц раздела ${index + 1}`,
-                  `Page orientation for section ${index + 1}`,
-                )}
-                title={t(
-                  'Ориентация листов А4 в PDF: «Авто» сохраняет ориентацию исходника (например, альбомную для широких HTML-таблиц и сканов)',
-                  'A4 page orientation in PDF: "Auto" preserves the source orientation (e.g. landscape for wide HTML tables and scans)',
-                )}
-                value={orientationSetting}
-                onChange={(e) =>
-                  onUpdateSection(section.id, {
-                    pageOrientation: e.target.value as PageOrientationSetting,
-                  })
-                }
-                className={`rounded-md border px-2 py-1 text-xs font-medium focus:border-[#0f2942] focus:outline-none ${
-                  orientationSetting !== 'auto'
-                    ? 'border-sky-300 bg-sky-50 text-sky-900'
-                    : detectedOrientation === 'landscape'
-                      ? 'border-indigo-200 bg-indigo-50/70 text-indigo-900'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+            {uiFeatures.showAdvancedSectionControls && (
+              <label
+                className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-600"
+                onClick={(e) => e.stopPropagation()}
               >
-                <option value="auto">
-                  {t(`Авто (${detectedOrientationLabel})`, `Auto (${detectedOrientationLabel})`)}
-                </option>
-                <option value="portrait">{t('Книжная (A4)', 'Portrait (A4)')}</option>
-                <option value="landscape">{t('Альбомная (A4)', 'Landscape (A4)')}</option>
-              </select>
-            </label>
+                <span className="sr-only">
+                  {t(`Ориентация страниц раздела ${index + 1}`, `Page orientation for section ${index + 1}`)}
+                </span>
+                <select
+                  id={`sec-orient-${section.id}`}
+                  data-testid={`section-orientation-select-${index}`}
+                  aria-label={t(
+                    `Ориентация страниц раздела ${index + 1}`,
+                    `Page orientation for section ${index + 1}`,
+                  )}
+                  title={t(
+                    'Ориентация листов А4 в PDF: «Авто» сохраняет ориентацию исходника (например, альбомную для широких HTML-таблиц и сканов)',
+                    'A4 page orientation in PDF: "Auto" preserves the source orientation (e.g. landscape for wide HTML tables and scans)',
+                  )}
+                  value={orientationSetting}
+                  onChange={(e) =>
+                    onUpdateSection(section.id, {
+                      pageOrientation: e.target.value as PageOrientationSetting,
+                    })
+                  }
+                  className={`rounded-md border px-2 py-1 text-xs font-medium focus:border-[#0f2942] focus:outline-none ${
+                    orientationSetting !== 'auto'
+                      ? 'border-sky-300 bg-sky-50 text-sky-900'
+                      : detectedOrientation === 'landscape'
+                        ? 'border-indigo-200 bg-indigo-50/70 text-indigo-900'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <option value="auto">
+                    {t(`Авто (${detectedOrientationLabel})`, `Auto (${detectedOrientationLabel})`)}
+                  </option>
+                  <option value="portrait">{t('Книжная (A4)', 'Portrait (A4)')}</option>
+                  <option value="landscape">{t('Альбомная (A4)', 'Landscape (A4)')}</option>
+                </select>
+              </label>
+            )}
 
             <button
               type="button"
@@ -916,14 +925,34 @@ export const SectionCard: React.FC<SectionCardProps> = ({
               <FilePlus2 className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
               {t('Файлы', 'Files')}
             </button>
-            <button
-              type="button"
-              onClick={() => onAddWebDoc(section.id)}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
-            >
-              <Globe className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
-              {t('Google Док / Веб', 'Google Doc / Web')}
-            </button>
+            {onPasteClipboard && (
+              <button
+                type="button"
+                data-testid={`section-paste-btn-${index}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPasteClipboard(section.id);
+                }}
+                title={t(
+                  'Вставить документ из буфера обмена (Google Документы / Word) в этот раздел без скачивания',
+                  'Paste formatted document from clipboard (Google Docs / Word) into this section without downloads',
+                )}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-300 bg-emerald-50/70 px-2.5 py-1 text-xs font-medium text-emerald-900 hover:bg-emerald-100/70"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                {t('Из буфера', 'Paste')}
+              </button>
+            )}
+            {uiFeatures.showAdvancedSectionControls && (
+              <button
+                type="button"
+                onClick={() => onAddWebDoc(section.id)}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+              >
+                <Globe className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
+                {t('Google Док / Веб', 'Google Doc / Web')}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onAddInlineText(section.id)}
@@ -932,57 +961,61 @@ export const SectionCard: React.FC<SectionCardProps> = ({
               <FileText className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
               {t('Текст', 'Text')}
             </button>
-            <button
-              type="button"
-              data-testid={`section-dossier-toggle-${index}`}
-              onClick={() => setShowDossierPanel((prev) => !prev)}
-              aria-expanded={showDossierPanel}
-              title={t(
-                'Добавить компактную рамку-титул сверху 1-й страницы (например, «Документально-аналитическое досье к обращению» по ч. 2 ст. 7 ФЗ № 59-ФЗ)',
-                'Add a compact legal dossier header frame at the top of page 1 (above the opening heading)',
-              )}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                hasBannerNote || showDossierPanel
-                  ? 'border-[#0f2942]/45 bg-sky-50 text-[#0f2942]'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-              }`}
-            >
-              <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Досье', 'Dossier')}</span>
-              {hasBannerNote && (
-                <span
-                  className="inline-block h-1.5 w-1.5 rounded-full bg-[#0f2942]"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSection(section.id, { showCloudPanel: !section.showCloudPanel })
-              }
-              aria-expanded={section.showCloudPanel}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                section.showCloudPanel
-                  ? 'border-sky-300 bg-sky-50 text-sky-900'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-              }`}
-            >
-              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-              {t(`Зеркала (${activeLinksCount})`, `Mirrors (${activeLinksCount})`)}
-            </button>
-            <button
-              type="button"
-              onClick={() => onDownloadSection(index)}
-              aria-label={t(`Скачать PDF раздела ${index + 1}`, `Download PDF of section ${index + 1}`)}
-              title={t(
-                'Скомпилировать и скачать отдельно только этот раздел',
-                'Compile and download this section as a standalone PDF',
-              )}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            {uiFeatures.showAdvancedSectionControls && (
+              <>
+                <button
+                  type="button"
+                  data-testid={`section-dossier-toggle-${index}`}
+                  onClick={() => setShowDossierPanel((prev) => !prev)}
+                  aria-expanded={showDossierPanel}
+                  title={t(
+                    'Добавить компактную рамку-титул сверху 1-й страницы (например, «Документально-аналитическое досье к обращению» по ч. 2 ст. 7 ФЗ № 59-ФЗ)',
+                    'Add a compact legal dossier header frame at the top of page 1 (above the opening heading)',
+                  )}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    hasBannerNote || showDossierPanel
+                      ? 'border-[#0f2942]/45 bg-sky-50 text-[#0f2942]'
+                      : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t('Досье', 'Dossier')}</span>
+                  {hasBannerNote && (
+                    <span
+                      className="inline-block h-1.5 w-1.5 rounded-full bg-[#0f2942]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSection(section.id, { showCloudPanel: !section.showCloudPanel })
+                  }
+                  aria-expanded={section.showCloudPanel}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    section.showCloudPanel
+                      ? 'border-sky-300 bg-sky-50 text-sky-900'
+                      : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t(`Зеркала (${activeLinksCount})`, `Mirrors (${activeLinksCount})`)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDownloadSection(index)}
+                  aria-label={t(`Скачать PDF раздела ${index + 1}`, `Download PDF of section ${index + 1}`)}
+                  title={t(
+                    'Скомпилировать и скачать отдельно только этот раздел',
+                    'Compile and download this section as a standalone PDF',
+                  )}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </>
+            )}
 
             <div
               className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5"
@@ -1058,7 +1091,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
       {!isCollapsed && (
         <>
       {/* Page-1 Dossier / Legal Header Frame Panel */}
-      {showDossierPanel && (
+      {uiFeatures.showAdvancedSectionControls && showDossierPanel && (
         <div
           data-testid={`section-dossier-panel-${index}`}
           className="border-b border-slate-200 bg-sky-50/45 px-4 py-3 text-xs"
@@ -1749,9 +1782,33 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                   )}
 
                   {src.webFetchStatus === 'error' && src.webError && (
-                    <p className="mt-1.5 rounded border border-red-200 bg-red-50 px-2.5 py-1.5 leading-relaxed text-red-800">
-                      {src.webError}
-                    </p>
+                    <div className="mt-1.5 space-y-2 rounded border border-red-200 bg-red-50 px-2.5 py-2 leading-relaxed text-red-800">
+                      <p>{src.webError}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {parsedInfo && (
+                          <a
+                            href={parsedInfo.fetchUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-testid={`web-doc-direct-download-link-${src.id}`}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800 transition-colors"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            {t('Скачать напрямую (PDF / HTML)', 'Download directly (PDF / HTML)')}
+                          </a>
+                        )}
+                        {onPasteClipboard && (
+                          <button
+                            type="button"
+                            onClick={() => onPasteClipboard(section.id)}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-50 transition-colors"
+                          >
+                            <ClipboardPaste className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                            {t('Вставить из буфера (Ctrl+C)', 'Paste from clipboard (Ctrl+C)')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )}
                 </div>
               );
@@ -1840,7 +1897,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                         </span>
                       )}
                     </div>
-                    {(() => {
+                    {uiFeatures.showAdvancedSourceControls && (() => {
                       const pathInfo = resolveSourceDisplayPath(
                         src,
                         projectFolderName,
@@ -1989,7 +2046,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {src.fileType === 'pdf' && (
+                    {uiFeatures.showAdvancedSourceControls && src.fileType === 'pdf' && (
                       <label className="flex items-center gap-1.5 text-slate-600">
                         <span>{t('Стр.:', 'Pages:')}</span>
                         <input
@@ -2004,64 +2061,69 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                       </label>
                     )}
 
-                    <label className="sr-only" htmlFor={`mode-${src.id}`}>
-                      {t(`Режим обработки ${src.fileName}`, `Processing mode for ${src.fileName}`)}
-                    </label>
-                    <select
-                      id={`mode-${src.id}`}
-                      value={src.mode}
-                      onChange={(e) =>
-                        onUpdateSource(section.id, src.id, {
-                          mode: e.target.value as ProcessingMode,
-                          modeUserModified: true,
-                        })
-                      }
-                      className="max-w-[285px] rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                    >
-                      {isTextOrDocx && (
-                        <>
-                          <option value="vector_text">
-                            {t(
-                              'Векторный текст (выделяемый текст)',
-                              'Vector text (selectable & searchable)',
-                            )}
-                          </option>
-                          <option value="compress_all">
-                            {t('Растрировать в JPEG', 'Rasterize to JPEG')}
-                          </option>
-                        </>
-                      )}
-                      {src.fileType === 'pdf' && (
-                        <>
-                          <option value="smart_images">
-                            {t(
-                              'Умное сжатие (текст вектор + фото JPEG)',
-                              'Smart compress (vector text + JPEG photos)',
-                            )}
-                          </option>
-                          <option value="vector">
-                            {t(
-                              'Вектор без сжатия (текст остаётся текстом)',
-                              'Vector lossless (preserve text)',
-                            )}
-                          </option>
-                          <option value="hybrid_p1_vector">
-                            {t(
-                              'Гибрид: Стр. 1 чёткая + 2..N сжать',
-                              'Hybrid: Page 1 sharp + compress 2..N',
-                            )}
-                          </option>
-                          <option value="compress_all">
-                            {t('Сжать все страницы (сканы/фото)', 'Compress all pages (scans/photos)')}
-                          </option>
-                        </>
-                      )}
-                      {src.fileType === 'image' && (
-                        <option value="compress_all">
-                          {t('Сжать фото под лимит', 'Compress photo to fit budget')}
-                        </option>
-                      )}
-                    </select>
+                    {uiFeatures.showAdvancedSourceControls && (
+                      <>
+                        <label className="sr-only" htmlFor={`mode-${src.id}`}>
+                          {t(`Режим обработки ${src.fileName}`, `Processing mode for ${src.fileName}`)}
+                        </label>
+                        <select
+                          id={`mode-${src.id}`}
+                          data-testid={`source-mode-select-${src.id}`}
+                          value={src.mode}
+                          onChange={(e) =>
+                            onUpdateSource(section.id, src.id, {
+                              mode: e.target.value as ProcessingMode,
+                              modeUserModified: true,
+                            })
+                          }
+                          className="max-w-[285px] rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                        >
+                          {isTextOrDocx && (
+                            <>
+                              <option value="vector_text">
+                                {t(
+                                  'Векторный текст (выделяемый текст)',
+                                  'Vector text (selectable & searchable)',
+                                )}
+                              </option>
+                              <option value="compress_all">
+                                {t('Растрировать в JPEG', 'Rasterize to JPEG')}
+                              </option>
+                            </>
+                          )}
+                          {src.fileType === 'pdf' && (
+                            <>
+                              <option value="smart_images">
+                                {t(
+                                  'Умное сжатие (текст вектор + фото JPEG)',
+                                  'Smart compress (vector text + JPEG photos)',
+                                )}
+                              </option>
+                              <option value="vector">
+                                {t(
+                                  'Вектор без сжатия (текст остаётся текстом)',
+                                  'Vector lossless (preserve text)',
+                                )}
+                              </option>
+                              <option value="hybrid_p1_vector">
+                                {t(
+                                  'Гибрид: Стр. 1 чёткая + 2..N сжать',
+                                  'Hybrid: Page 1 sharp + compress 2..N',
+                                )}
+                              </option>
+                              <option value="compress_all">
+                                {t('Сжать все страницы (сканы/фото)', 'Compress all pages (scans/photos)')}
+                              </option>
+                            </>
+                          )}
+                          {src.fileType === 'image' && (
+                            <option value="compress_all">
+                              {t('Сжать фото под лимит', 'Compress photo to fit budget')}
+                            </option>
+                          )}
+                        </select>
+                      </>
+                    )}
 
                     {!isTextOrDocx && (
                       <label
@@ -2086,7 +2148,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                       </label>
                     )}
 
-                    {renderSourceOrientationAndRotation(src)}
+                    {uiFeatures.showAdvancedSourceControls && renderSourceOrientationAndRotation(src)}
 
                     <div className="inline-flex items-center rounded border border-slate-200 bg-slate-50 p-0.5">
                       <button
@@ -2112,7 +2174,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                       </button>
                     </div>
 
-                    {section.sources.length > 1 && (
+                    {uiFeatures.showAdvancedSourceControls && section.sources.length > 1 && (
                       <button
                         type="button"
                         onClick={() => onExtractSource(index, srcIdx)}
@@ -2165,7 +2227,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {renderSourceOrientationAndRotation(src)}
+                    {uiFeatures.showAdvancedSourceControls && renderSourceOrientationAndRotation(src)}
                     <div className="inline-flex items-center rounded border border-slate-200 bg-slate-50 p-0.5">
                       <button
                         type="button"
@@ -2278,7 +2340,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
       )}
 
       {/* Cloud Mirrors Panel */}
-      {section.showCloudPanel && (
+      {uiFeatures.showAdvancedSectionControls && section.showCloudPanel && (
         <div className="border-t border-slate-200 bg-slate-50/80 px-4 py-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="font-semibold text-slate-800">

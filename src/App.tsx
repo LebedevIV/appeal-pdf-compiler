@@ -95,10 +95,13 @@ import {
 } from './lib/historyStack';
 import { TopNav, type AppView } from './components/TopNav';
 import { CompilerWorkspace } from './components/CompilerWorkspace';
+import { ClipboardPasteModal } from './components/ClipboardPasteModal';
 import { TemplatesStudio } from './components/TemplatesStudio';
 import { MethodologyReader } from './components/MethodologyReader';
 import { PrivacyReleaseChecklist } from './components/PrivacyReleaseChecklist';
 import { HelpGuideView } from './components/HelpGuideView';
+import { buildClipboardDocument, type ParsedClipboardDocument } from './lib/clipboardHtml';
+import { UI_MODE_STORAGE_KEY, normalizeUiMode, type UiMode } from './lib/uiMode';
 import { useLocale } from './i18n/LocaleContext';
 import {
   type AppLocale,
@@ -185,6 +188,18 @@ export default function App() {
   const [pendingFolderFiles, setPendingFolderFiles] = useState<CollectedFolderFile[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
   const [settings, setSettings] = useState<CompilerSettings>(DEFAULT_SETTINGS);
+  const [uiMode, setUiMode] = useState<UiMode>(() => {
+    if (typeof window === 'undefined') return 'advanced';
+    try {
+      return normalizeUiMode(window.localStorage.getItem(UI_MODE_STORAGE_KEY));
+    } catch {
+      return 'advanced';
+    }
+  });
+  const [clipboardModalState, setClipboardModalState] = useState<{
+    open: boolean;
+    targetSectionId: number | null;
+  }>({ open: false, targetSectionId: null });
   const [compilation, setCompilation] = useState<CompilationResult | null>(null);
   const [compiledPdfUrl, setCompiledPdfUrl] = useState<string | null>(null);
   const [isCompilationStale, setIsCompilationStale] = useState(false);
@@ -1710,7 +1725,7 @@ export default function App() {
     });
 
     try {
-      const meta = await fetchWebDocSource(src, locale);
+      const meta = await fetchWebDocSource(src, locale, settings.webDocProxyUrl);
       let autoOrderedNotice = false;
       setSections((prev) => {
         let updatedTarget: SectionItem | null = null;
@@ -2432,6 +2447,7 @@ export default function App() {
         skipDiskRefresh,
         buildAudience: activeAudience,
         insertPiiPlaceholders: activePlaceholders,
+        webDocProxyUrl: activeSettings.webDocProxyUrl,
         projectTemplate: templatePayload,
         projectTitle,
         locale,
@@ -2545,7 +2561,12 @@ export default function App() {
             'Refreshing sources before auto-fit...',
           ),
         );
-        await refreshAllFilesFromDisk(sectionsSnapshot, (msg) => setStatusMessage(msg), locale);
+        await refreshAllFilesFromDisk(
+          sectionsSnapshot,
+          (msg) => setStatusMessage(msg),
+          locale,
+          baseSettings.webDocProxyUrl,
+        );
         if (controller.signal.aborted) {
           throw new DOMException('Aborted', 'AbortError');
         }
@@ -2583,6 +2604,7 @@ export default function App() {
             uncompressedMode: false,
             skipDiskRefresh: true,
             buildAudience: activeAudience,
+            webDocProxyUrl: baseSettings.webDocProxyUrl,
             insertPiiPlaceholders: activePlaceholders,
             projectTitle,
             locale,
@@ -2761,6 +2783,7 @@ export default function App() {
         targetWidth: settings.resPx,
         jpegQuality: settings.jpegQual,
         chapterChildTitles,
+        webDocProxyUrl: settings.webDocProxyUrl,
         locale,
         signal: controller.signal,
         onStatus: (msg) => setStatusMessage(msg),
@@ -2802,6 +2825,136 @@ export default function App() {
 
   const isCompilerView = activeView === 'compiler';
 
+  const handleChangeUiMode = (nextMode: UiMode) => {
+    const normalized = normalizeUiMode(nextMode);
+    setUiMode(normalized);
+    try {
+      window.localStorage.setItem(UI_MODE_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage errors in private / file:// contexts
+    }
+  };
+
+  const handleInsertClipboardDocument = (
+    doc: ParsedClipboardDocument,
+    targetSectionId: number | null,
+  ) => {
+    recordHistory(
+      t(
+        `Вставка из буфера «${doc.suggestedTitle}»`,
+        `Paste from clipboard "${doc.suggestedTitle}"`,
+      ),
+    );
+
+    const newSource: SourceItem =
+      doc.kind === 'html' && doc.htmlDocument
+        ? (() => {
+            const htmlFile = new File([doc.htmlDocument], doc.fileName, {
+              type: 'text/html;charset=utf-8',
+            });
+            const src = makeSourceFromFile(allocateSrcId(), htmlFile, null, doc.fileName);
+            src.mode = 'vector_text';
+            return src;
+          })()
+        : {
+            id: allocateSrcId(),
+            kind: 'inline_text',
+            file: null,
+            fileHandle: null,
+            fileName: t('Текст из буфера', 'Clipboard text'),
+            fileSizeKB: Math.max(1, Math.round(doc.plainText.length / 1024)),
+            fileType: 'inline_text',
+            mode: 'vector_text',
+            bwScan: false,
+            pageRange: '',
+            inlineHeading: doc.suggestedTitle,
+            inlineText: doc.plainText,
+            cache: createEmptyCache(),
+          };
+
+    const existingTarget =
+      targetSectionId !== null
+        ? sectionsRef.current.find((s) => s.id === targetSectionId)
+        : null;
+
+    if (existingTarget) {
+      setSections((prev) =>
+        prev.map((s) =>
+          s.id === existingTarget.id ? { ...s, sources: [...s.sources, newSource] } : s,
+        ),
+      );
+      setSelectedSectionId(existingTarget.id);
+      flashSection(existingTarget.id);
+    } else {
+      const secId = allocateSecId();
+      const newSec: SectionItem = {
+        id: secId,
+        title: doc.suggestedTitle,
+        printTitleInBanner: false,
+        headerMode: 'none',
+        showCloudPanel: false,
+        cloudIntro: '',
+        cloudLinks: [],
+        lastSectionKB: null,
+        sources: [newSource],
+      };
+      setSections((prev) => [...prev, newSec]);
+      setSelectedSectionId(secId);
+      flashSection(secId);
+    }
+
+    markStaleIfCompiled();
+    showActionToast(
+      'ok',
+      doc.kind === 'html'
+        ? t(
+            `Вставлено из буфера как векторный HTML («${doc.suggestedTitle}») — заголовки, таблицы и ссылки сохранены.`,
+            `Pasted from clipboard as vector HTML ("${doc.suggestedTitle}") — headings, tables, and links preserved.`,
+          )
+        : t(
+            `Текст из буфера добавлен («${doc.suggestedTitle}»).`,
+            `Clipboard text inserted ("${doc.suggestedTitle}").`,
+          ),
+    );
+  };
+
+  const handleRequestClipboardPaste = async (targetSectionId?: number) => {
+    const resolvedTarget = targetSectionId ?? null;
+    const isFileProto = typeof window !== 'undefined' && window.location.protocol === 'file:';
+
+    if (
+      !isFileProto &&
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.read === 'function'
+    ) {
+      try {
+        const items = await navigator.clipboard.read();
+        let html = '';
+        let plain = '';
+        for (const item of items) {
+          if (!html && item.types.includes('text/html')) {
+            const blob = await item.getType('text/html');
+            html = await blob.text();
+          }
+          if (!plain && item.types.includes('text/plain')) {
+            const blob = await item.getType('text/plain');
+            plain = await blob.text();
+          }
+        }
+        const built = buildClipboardDocument({ html, plainText: plain, locale });
+        if (built) {
+          handleInsertClipboardDocument(built, resolvedTarget);
+          return;
+        }
+      } catch {
+        // Permission denied or unsupported — fall back seamlessly to Ctrl+V paste modal
+      }
+    }
+
+    setClipboardModalState({ open: true, targetSectionId: resolvedTarget });
+  };
+
   // Expose local-first programmatic AI-Agent Bridge API on window.__APPEAL_COMPILER_API__
   // (works both on localhost and inside the standalone offline Appeal_Compiler_Local.html).
   const agentBridgeRef = useRef<AppealCompilerAgentApi | null>(null);
@@ -2811,6 +2964,7 @@ export default function App() {
     getState: () =>
       buildAgentStateSnapshot({
         locale,
+        uiMode,
         activeView,
         projectTitle,
         isProjectTitleLocked,
@@ -2828,6 +2982,9 @@ export default function App() {
       }),
     setLocale: (next) => {
       if (next === 'en' || next === 'ru') setLocale(next);
+    },
+    setUiMode: (nextMode) => {
+      handleChangeUiMode(nextMode);
     },
     setView: (view) => {
       if (
@@ -3093,6 +3250,7 @@ export default function App() {
       getManifest: () => agentBridgeRef.current!.getManifest(),
       getState: () => agentBridgeRef.current!.getState(),
       setLocale: (next) => agentBridgeRef.current!.setLocale(next),
+      setUiMode: (nextMode) => agentBridgeRef.current!.setUiMode(nextMode),
       setView: (view) => agentBridgeRef.current!.setView(view),
       setProjectTitle: (title, lock) => agentBridgeRef.current!.setProjectTitle(title, lock),
       setSettings: (patch) => agentBridgeRef.current!.setSettings(patch),
@@ -3289,6 +3447,9 @@ export default function App() {
             projectFolderName={projectFolderName}
             sections={sections}
             settings={settings}
+            uiMode={uiMode}
+            onChangeUiMode={handleChangeUiMode}
+            onPasteClipboard={(targetId) => void handleRequestClipboardPaste(targetId)}
             compilation={compilation}
             compiledPdfUrl={compiledPdfUrl}
             isCompilationStale={isCompilationStale}
@@ -3417,6 +3578,18 @@ export default function App() {
           </div>
         </footer>
       )}
+      <ClipboardPasteModal
+        open={clipboardModalState.open}
+        targetSectionTitle={
+          clipboardModalState.targetSectionId !== null
+            ? sections.find((s) => s.id === clipboardModalState.targetSectionId)?.title ?? null
+            : null
+        }
+        onClose={() => setClipboardModalState({ open: false, targetSectionId: null })}
+        onInsertDocument={(doc) =>
+          handleInsertClipboardDocument(doc, clipboardModalState.targetSectionId)
+        }
+      />
     </div>
   );
 }

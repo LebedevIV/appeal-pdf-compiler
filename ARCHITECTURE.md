@@ -31,6 +31,7 @@ This document describes the technical architecture, data flows, key modules, and
 |                               |    * CompileControlRail (Pre-Flight,      |  |
 |                               |      Smart KB/MB Limit, Size Budget, PII) |  |
 |                               |    * PagePreviewLightbox (Full-screen zoom)| |
+|                               |    * ClipboardPasteModal (Rich HTML paste)  |  |
 |                               |  - TemplatesStudio (live HTML preview)    |  |
 |                               |  - MethodologyReader (RU / EN Markdown)   |  |
 |                               |  - PrivacyReleaseChecklist                |  |
@@ -40,6 +41,8 @@ This document describes the technical architecture, data flows, key modules, and
 |  +--------------------------------------------------+---------------------+  |
 |  | Pure Domain & Codec Layer (Node.js + Browser, unit-tested)             |  |
 |  |  - compilerLogic.ts      (grouping, ordinal sort, JSON v1-v6, SHA-256) |  |
+|  |  - clipboardHtml.ts      (Google Docs/Word HTML sanitizer & wrapper)   |  |
+|  |  - uiMode.ts             (Simple vs Advanced UI mode feature flags)    |  |
 |  |  - historyStack.ts       (zero-copy 40-step structural undo/redo)      |  |
 |  |  - sectionFilter.ts      (instant multi-token search + status filters) |  |
 |  |  - limitInput.ts         (free-form KB/MB portal limit parser/clamp)   |  |
@@ -53,7 +56,7 @@ This document describes the technical architecture, data flows, key modules, and
 |  |  - htmlPdfLayout.ts      (@page orientation + HTML block/table parser) |  |
 |  |  - pdfOutlines.ts        (ISO 32000 multi-level /Outlines bookmarks)   |  |
 |  |  - pdfTemplateCodec.ts   (APC1: Info dict codec + legacy PDF recovery) |  |
-|  |  - webDocUtils.ts        (Google Docs/Drive URL normalization + SSRF)  |  |
+|  |  - webDocUtils.ts        (GDocs URL norm, custom proxy + SSRF guards)  |  |
 |  +--------------------------------------------------+---------------------+  |
 |                                                     |                        |
 |  +--------------------------------------------------+---------------------+  |

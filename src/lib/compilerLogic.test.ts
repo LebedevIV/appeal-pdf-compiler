@@ -2902,9 +2902,14 @@ test('Public (No-PII) build mode auto-detects signature sheets, respects manual 
   assert.equal(summaryPublic.includes('private-signatures'), false);
   assert.equal(summaryPublic.includes('private-id'), false);
 
-  // Sanitized embedded PDF template must strip projectBaseDir, projectFolderName, PII filenames & private URLs
+  // Sanitized embedded PDF template must strip projectBaseDir, webDocProxyUrl, projectFolderName, PII filenames & private URLs
   const exported = serializeProjectConfig(
-    { ...DEFAULT_SETTINGS, buildAudience: 'public_no_pii', projectBaseDir: 'D:\\Secret\\Appeals' },
+    {
+      ...DEFAULT_SETTINGS,
+      buildAudience: 'public_no_pii',
+      projectBaseDir: 'D:\\Secret\\Appeals',
+      webDocProxyUrl: 'http://127.0.0.1:3000/api/fetch-web-doc',
+    },
     all,
     'Обращение',
     'Appeals',
@@ -2913,14 +2918,17 @@ test('Public (No-PII) build mode auto-detects signature sheets, respects manual 
     'ru',
   );
   assert.equal(exported.projectBaseDir, 'D:\\Secret\\Appeals');
+  assert.equal(exported.settings.webDocProxyUrl, 'http://127.0.0.1:3000/api/fetch-web-doc');
   assert.equal(exported.sections[2].containsPii, true);
   assert.equal(exported.sections[3].containsPii, false);
 
   const sanitized = sanitizeProjectTemplateForPublicPdf(exported, 'ru');
   const serializedSanitized = JSON.stringify(sanitized);
   assert.equal(sanitized.projectBaseDir, undefined);
+  assert.equal(sanitized.settings.webDocProxyUrl, undefined);
   assert.equal(sanitized.projectFolderName, undefined);
   assert.equal(serializedSanitized.includes('D:\\\\Secret'), false);
+  assert.equal(serializedSanitized.includes('127.0.0.1:3000'), false);
   assert.equal(serializedSanitized.includes('Подписи_Иванова'), false);
   assert.equal(serializedSanitized.includes('Справка_ПДн'), false);
   assert.equal(serializedSanitized.includes('private-signatures'), false);
@@ -2928,7 +2936,7 @@ test('Public (No-PII) build mode auto-detects signature sheets, respects manual 
   assert.ok(sanitized.sections[1].sourcesMeta[0].fileName?.includes('ПДн'));
   assert.equal(sanitized.sections[2].sourcesMeta.length, 1);
 
-  // Round-trip import preserves containsPii (both true & false), buildAudience, and projectBaseDir
+  // Round-trip import preserves containsPii (both true & false), buildAudience, projectBaseDir, and webDocProxyUrl
   let nextSec = 500;
   let nextSrc = 500;
   const imported = mergeImportedProjectConfig(
@@ -2940,6 +2948,7 @@ test('Public (No-PII) build mode auto-detects signature sheets, respects manual 
   );
   assert.equal(imported.settings.buildAudience, 'public_no_pii');
   assert.equal(imported.settings.projectBaseDir, 'D:\\Secret\\Appeals');
+  assert.equal(imported.settings.webDocProxyUrl, 'http://127.0.0.1:3000/api/fetch-web-doc');
   assert.equal(imported.sections[2].containsPii, true);
   assert.equal(imported.sections[3].containsPii, false);
 });

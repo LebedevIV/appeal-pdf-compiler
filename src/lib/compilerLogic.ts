@@ -64,6 +64,7 @@ export const DEFAULT_SETTINGS: CompilerSettings = {
   autoFit: true,
   buildAudience: 'official',
   insertPiiPlaceholders: true,
+  webDocProxyUrl: '',
 };
 
 const PLACEHOLDER_SECTION_TITLES = new Set([
@@ -245,6 +246,7 @@ export function sanitizeProjectTemplateForPublicPdf(
     : '[Скрытый источник с ПДн — только в официальной сборке]';
   const nextSettings: CompilerSettings = { ...template.settings };
   delete nextSettings.projectBaseDir;
+  delete nextSettings.webDocProxyUrl;
 
   return {
     ...template,
@@ -3299,6 +3301,11 @@ export function mergeImportedProjectConfig(
       (rootObj ? readFirstString(rootObj, ['projectBaseDir'])?.trim() : undefined);
     if (savedBaseDir) {
       settingsPatch.projectBaseDir = savedBaseDir;
+    }
+
+    const savedProxyUrl = readFirstString(st, ['webDocProxyUrl', 'corsProxyUrl'])?.trim();
+    if (savedProxyUrl) {
+      settingsPatch.webDocProxyUrl = savedProxyUrl;
     }
   } else {
     defaultsAppliedCount += 1;
