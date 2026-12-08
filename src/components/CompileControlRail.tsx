@@ -17,6 +17,7 @@ import {
   Globe,
   HardDrive,
   Info,
+  Layers,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -29,6 +30,7 @@ import type {
   CompilationResult,
   CompileMode,
   CompilerSettings,
+  DualBundleResult,
   PageNumberPosition,
   PrivacyRisk,
   SectionItem,
@@ -70,6 +72,7 @@ interface CompileControlRailProps {
   settings: CompilerSettings;
   uiMode?: UiMode;
   compilation: CompilationResult | null;
+  dualBundle: DualBundleResult | null;
   compiledPdfUrl: string | null;
   isCompilationStale: boolean;
   isCompiling: boolean;
@@ -79,8 +82,10 @@ interface CompileControlRailProps {
   privacyRisks: PrivacyRisk[];
   onChangeSettings: (patch: Partial<CompilerSettings>) => void;
   onCompile: () => void;
+  onCompileDualBundle: () => void;
   onCancelCompile: () => void;
   onDownloadPdf: () => void;
+  onDownloadDualBundle: (target: 'official' | 'public_no_pii' | 'both') => void;
   onApplySectionOptimization: (sectionId: number, action: OptimizationActionKind) => void;
   onJumpToSection: (sectionId: number) => void;
   onOpenPrivacyView: () => void;
@@ -91,6 +96,7 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   settings,
   uiMode = 'advanced',
   compilation,
+  dualBundle,
   compiledPdfUrl,
   isCompilationStale,
   isCompiling,
@@ -100,8 +106,10 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   privacyRisks,
   onChangeSettings,
   onCompile,
+  onCompileDualBundle,
   onCancelCompile,
   onDownloadPdf,
+  onDownloadDualBundle,
   onApplySectionOptimization,
   onJumpToSection,
   onOpenPrivacyView,
@@ -406,6 +414,33 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
           )}
         </div>
 
+        {/* Row 2a: 1-Click Dual-Audience Build (Official + Public No PII) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (isEditingLimit) {
+              limitSessionRef.current.skipNextBlur = true;
+              commitLimitDraft();
+            }
+            onCompileDualBundle();
+          }}
+          disabled={isCompiling || !hasActiveSources}
+          data-testid="compile-dual-bundle-btn"
+          title={t(
+            'Собрать за один проход сразу два PDF: полный для ведомства и публичный (_PUBLIC_NO_PII.pdf) без подписных листов и ПДн для группы поддержки',
+            'Compile both PDFs in one pass: full Official PDF for the agency + redacted Public (_PUBLIC_NO_PII.pdf) for supporters without personal data',
+          )}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+          <span className="truncate">
+            {t(
+              'Собрать оба: Ведомству + Без ПДн',
+              'Build Both: Official + Public (No PII)',
+            )}
+          </span>
+        </button>
+
         {/* Row 2b: Auto-fit toggle (in compressed mode) or Master mode caption */}
         {!isMasterModeSelected ? (
           <label
@@ -504,6 +539,62 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
             </span>
           )}
         </div>
+
+        {/* Dual-Audience Bundle Download Card (when both Official & Public PDFs are built) */}
+        {dualBundle && !isCompiling && (
+          <div
+            data-testid="dual-bundle-result"
+            className="rounded-md border border-emerald-200 bg-emerald-50/60 p-2 text-[11px]"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-950">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+                {t('Комплект из 2 PDF готов', 'Dual PDF Bundle Ready')}
+              </span>
+              <button
+                type="button"
+                onClick={() => onDownloadDualBundle('both')}
+                data-testid="download-both-pdfs-btn"
+                className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-800"
+              >
+                <Download className="h-3 w-3" aria-hidden="true" />
+                {t('Скачать оба', 'Download Both')}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onDownloadDualBundle('official')}
+                data-testid="download-official-pdf-btn"
+                title={dualBundle.officialFileName}
+                className="flex flex-col items-start rounded border border-slate-200 bg-white px-2 py-1 text-left hover:border-[#0f2942]/40 hover:bg-slate-50"
+              >
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0f2942]">
+                  <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {t('Ведомству', 'Official')}
+                </span>
+                <span className="font-mono text-[10px] text-slate-600 tabular-nums">
+                  {formatSizeBadge(dualBundle.official.totalKB, locale)} · {dualBundle.official.totalPages} {t('стр.', 'pp.')}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDownloadDualBundle('public_no_pii')}
+                data-testid="download-public-pdf-btn"
+                title={dualBundle.publicFileName}
+                className="flex flex-col items-start rounded border border-amber-200 bg-amber-50/70 px-2 py-1 text-left hover:border-amber-400 hover:bg-amber-50"
+              >
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900">
+                  <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {t('Без ПДн', 'Public (No PII)')}
+                </span>
+                <span className="font-mono text-[10px] text-amber-800 tabular-nums">
+                  {formatSizeBadge(dualBundle.publicNoPii.totalKB, locale)} · {dualBundle.publicNoPii.totalPages} {t('стр.', 'pp.')}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Live Compact Size Budget Strip (always visible even while scrolled) */}
         <div data-testid="dock-budget-strip" className="pt-0.5">

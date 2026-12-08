@@ -457,14 +457,23 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
           {isEn ? (
             <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-600">
               <li>
-                <strong className="text-slate-900">Public Build (No PII) for Supporters &amp; Open Releases</strong>{' '}
-                — when a supporters group or community chat needs to review your petition without
-                seeing personal data (signature sheets, phone numbers, home addresses), switch Build
-                Audience to <em>Public (No PII)</em>. Auto-detected signature sheets and any section
-                marked <code className="font-mono">PII</code> are replaced by a 1-page GDPR / FZ-152
-                redaction notice (or omitted), the output gets a{' '}
-                <code className="font-mono">_PUBLIC_NO_PII.pdf</code> suffix, and private links &amp;
-                local paths are stripped from embedded PDF metadata.
+                <strong className="text-slate-900">
+                  Public Build (No PII) &amp; 1-Click Dual Bundle (Official + Public)
+                </strong>{' '}
+                — when supporters or journalists need to review your petition without seeing
+                personal data (signature sheets, phone numbers, home addresses), toggle{' '}
+                <em>Public (No PII)</em> or click <strong>Build Both: Official + Public</strong> to
+                generate both the full agency PDF and the sanitized{' '}
+                <code className="font-mono">_PUBLIC_NO_PII.pdf</code> in a single pass.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  Portal Web-Form Plain Text Helper (55,000 / 5,000-Char Counter)
+                </strong>{' '}
+                — Section 3 automatically extracts clean unformatted text from your main petition
+                (DOCX, HTML, PDF, Google Doc, or text block), appends the SHA-256 exhibit inventory,
+                tracks exact remaining characters against the selected portal cap, and copies the
+                result in 1 click.
               </li>
               <li>
                 <strong className="text-slate-900">Per-Section &amp; Per-Item Exclude Switches</strong>{' '}
@@ -505,14 +514,24 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
           ) : (
             <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-600">
               <li>
-                <strong className="text-slate-900">Публичная сборка (без ПДн) для группы поддержки и GitHub</strong>{' '}
-                — когда группа поддержки должна ознакомиться с текстом обращения и доказательствами,
-                но не должна видеть подписные листы с персональными данными граждан (ФЗ № 152-ФЗ),
-                переключите аудиторию сборки в режим <em>«Публичная (без ПДн)»</em>. Подписные листы
-                и разделы с пометкой <code className="font-mono">ПДн</code> заменятся на
-                лист-уведомление об исключении ПДн (или пропустятся), файл получит суффикс{' '}
-                <code className="font-mono">_PUBLIC_NO_PII.pdf</code>, а приватные ссылки и локальные
-                пути вычистятся из метаданных PDF.
+                <strong className="text-slate-900">
+                  Публичная сборка (без ПДн) и кнопка «Собрать оба PDF» за 1 проход
+                </strong>{' '}
+                — когда группе поддержки или СМИ нужно передать обращение без подписных листов и
+                персональных данных (ФЗ № 152-ФЗ), переключите аудиторию на{' '}
+                <em>«Публичная (без ПДн)»</em> или нажмите{' '}
+                <strong>«Собрать оба: Ведомству + Без ПДн»</strong> — компилятор за один проход
+                подготовит и полный файл для приёмной, и очищенный{' '}
+                <code className="font-mono">_PUBLIC_NO_PII.pdf</code>.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  Помощник текста веб-анкеты (счётчик 55 000 зн. Госдумы и др.)
+                </strong>{' '}
+                — в блоке 3 автоматически извлекается чистый текст без разметки из основного
+                обращения (DOCX, HTML, PDF, Google Doc или текста), приклеивается SHA-256 опись,
+                отображается живой счётчик символов против лимита выбранной приёмной и кнопка
+                копирования в 1 клик.
               </li>
               <li>
                 <strong className="text-slate-900">Выключатели разделов и элементов</strong> —
@@ -629,8 +648,8 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   </td>
                   <td className="px-3 py-2">
                     {t(
-                      'Аудитория (Официальная / Публичная без ПДн), Выбор приёмной и умный лимит КБ/МБ, Сжатый / Эталон, Автоподгон, Предполётная проверка, Лупа превью, SHA-256 опись',
-                      'Build Audience (Official / Public No PII), Portal preset & smart KB/MB limit, Compressed / Master, Auto-fit, Pre-Flight Check, Page Zoom Lightbox, SHA-256 inventory',
+                      'Аудитория (Для ведомства / Без ПДн), Собрать оба PDF, Выбор приёмной и умный лимит КБ/МБ, Автоподгон, Предполётная проверка, Помощник веб-анкеты (счётчик зн.), Лупа превью, SHA-256 опись',
+                      'Build Audience (Official / Public No PII), Build Both PDFs, Portal preset & smart KB/MB limit, Auto-fit, Pre-Flight Check, Portal Web-Form Helper (char counter), Page Zoom Lightbox, SHA-256 inventory',
                     )}
                   </td>
                   <td className="px-3 py-2">

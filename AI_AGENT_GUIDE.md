@@ -127,10 +127,12 @@ api.redo();
 const projectJson = api.exportProjectJson();
 api.importProjectJson(projectJson);
 
-// 8. Check pre-flight readiness, compile PDF, and retrieve size, pages, SHA-256 & inventory
+// 8. Check pre-flight readiness, compile PDF (or dual Official + Public bundle), and retrieve SHA-256
 const preflight = api.getState().preflight; // { status: 'ready'|'warn'|'blocker'|'empty', blockerCount, warnCount, issues }
 const result = await api.compile({ mode: 'compressed', autoFit: true });
 // -> { ok: true, totalKB: 412, totalPages: 18, vectorKB: 95, rasterKB: 317, sha256Hex: '...', summaryText: '...' }
+const dual = await api.compileDualBundle();
+// -> { ok: true, official: { fileName, totalKB, totalPages, sha256Hex }, publicNoPii: { fileName, totalKB, totalPages, sha256Hex, redactedPiiSectionsCount } }
 
 // 9. Trigger PDF download or switch studio tabs ('compiler' | 'templates' | 'methodology' | 'publish' | 'help')
 api.downloadPdf();

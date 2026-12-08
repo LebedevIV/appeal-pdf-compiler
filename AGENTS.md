@@ -51,10 +51,11 @@ npm run check
 | Path | Responsibility |
 | :--- | :--- |
 | `src/App.tsx` | Top-level application state, folder/JSON/PDF project lifecycle, compilation orchestration, keyboard shortcuts (`Ctrl+Enter`). |
-| `src/components/` | React UI components (`TopNav`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `ClipboardPasteModal`, `SectionNavDrawer`, `SectionCard`, `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
+| `src/components/` | React UI components (`TopNav`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `ClipboardPasteModal`, `PortalWebFormHelper`, `SectionNavDrawer`, `SectionCard`, `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
 | `src/i18n/` | Locale detection (`?lang=en\|ru` → `localStorage` → `navigator.languages` → `'en'`), `LocaleProvider`, `useLocale()`. |
 | `src/lib/compilerLogic.ts` | Pure, DOM-free domain logic: appendix ordinal sorting (RU/EN), folder auto-grouping, signature sheet detection, JSON project serialization & backwards-compatible legacy migration (v1–v6), privacy scanner, auto-tune math, SHA-256 inventory builder. |
 | `src/lib/clipboardHtml.ts` | Pure HTML clipboard sanitizer and Google Docs / Word wrapper normalizer producing vector-ready `.html` documents. |
+| `src/lib/portalWebForm.ts` | Pure HTML-to-plain-text converter, portal web-form character limit report builder (`55,000` / `5,000` chars), and dual-audience filename formatter. |
 | `src/lib/uiMode.ts` | Pure Simple vs. Advanced UI mode state & feature visibility map (`simple` / `advanced`). |
 | `src/lib/historyStack.ts` | Pure zero-copy 40-step structural Undo/Redo stack preserving live `File` and `FileSystemFileHandle` references. |
 | `src/lib/sectionFilter.ts` | Pure multi-token search and quick status filter (`all` / `missing` / `pii` / `excluded`) over project sections. |

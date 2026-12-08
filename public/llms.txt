@@ -30,8 +30,9 @@
   - Pixel-level scan & blue-stamp heuristic (`src/lib/scanHeuristic.ts`) surfaces a 1-click `1-bit B&W` suggestion badge on paper scans and stamped exhibits.
 - **Open Community International Portal Presets (`src/data/portalPresets.json`)**:
   - Grouped by region (`RU`, `EU`, `US`, `UK`, `KZ`, `GLOBAL`): e.g. State Duma (2 MB / 55k chars), EU Parliament PETI (5 MB), US Regulations.gov (10 MB) & FOIA (5 MB), UK Parliament (5 MB), KZ eOtinish (10 MB), plus custom caps.
-- **Public Build Mode (No PII) & Source Paths**:
-  - 1-click Build Audience switch (`official` vs `public_no_pii`) for sharing appeal dossiers with supporters, journalists, or open-source repositories without exposing signature sheets or personal data (GDPR / FZ-152): outputs `_PUBLIC_NO_PII.pdf`, inserts optional 1-page vector redaction notices, and strips PII filenames, private cloud links, and local base disk paths from embedded `APC1:` PDF metadata.
+- **Public Build Mode (No PII), Dual-Audience Bundle & Portal Web-Form Helper**:
+  - 1-click Build Audience switch (`official` vs `public_no_pii`) or **Build Both: Official + Public** (`compileDualBundle()`) for generating both the full agency PDF and the sanitized `_PUBLIC_NO_PII.pdf` in one pass.
+  - **Portal Web-Form Plain Text Helper (`src/lib/portalWebForm.ts`)**: Extracts clean plain text from DOCX/HTML/PDF/Google Docs/inline text, appends the SHA-256 inventory, and tracks live remaining characters against portal text-box limits (`55,000` State Duma, `5,000` US Regulations.gov).
   - Displays copyable full source paths on every file row (with optional local `projectBaseDir` setting for full OS absolute paths).
 - **Cloud Docs Offline Workflows & Simple/Advanced UI Mode**:
   - **Google Drive / Yandex.Disk Desktop Sync**: Mounting cloud folders as local desktop folders gives zero-CORS local access via `Open folder` and `stdio` MCP (`inspect_project_folder`), even in offline `Appeal_Compiler_Local.html`.
@@ -40,7 +41,7 @@
   - **Simple vs. Advanced UI Mode (`src/lib/uiMode.ts`)**: Toggleable in toolbar or via `window.__APPEAL_COMPILER_API__.setUiMode('simple' | 'advanced')`.
 - **Browser Automation API (`window.__APPEAL_COMPILER_API__`)**:
   - Same-origin typed JavaScript bridge available on localhost and inside offline `Appeal_Compiler_Local.html`.
-  - Call `window.__APPEAL_COMPILER_API__.getManifest()` and `getState()` to inspect capabilities and live state, or `setUiMode`, `addTextSection`, `setSettings`, `setSectionExcluded`, `setSectionContainsPii`, `importProjectJson`, `compile()` to drive full workflows programmatically.
+  - Call `window.__APPEAL_COMPILER_API__.getManifest()` and `getState()` to inspect capabilities and live state, or `setUiMode`, `addTextSection`, `setSettings`, `setSectionExcluded`, `setSectionContainsPii`, `importProjectJson`, `compile()`, `compileDualBundle()` to drive full workflows programmatically.
 - **Local `stdio` MCP Server (`npm run mcp` → `src/mcp/appealMcpServer.ts`)**:
   - Zero-dependency JSON-RPC 2.0 MCP server over `stdin`/`stdout` (zero open network ports, no mutating HTTP API).
   - Exposes 7 tools (`list_portal_presets`, `recommend_compression_strategy`, `inspect_project_folder`, `build_project_json`, `audit_project_privacy`, `generate_rebuttal_matrix_html`, `generate_signature_sheets_html`) and 3 resources (`appeal://guide/ai-agent`, `appeal://catalog/portal-presets`, `appeal://docs/llms-txt`).

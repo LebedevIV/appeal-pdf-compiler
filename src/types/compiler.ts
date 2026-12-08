@@ -191,6 +191,14 @@ export interface CompilationResult {
   redactedPiiSectionsCount?: number;
 }
 
+export interface DualBundleResult {
+  official: CompilationResult;
+  publicNoPii: CompilationResult;
+  officialFileName: string;
+  publicFileName: string;
+  isUncompressed: boolean;
+}
+
 export interface PrivacyRisk {
   sectionId: number;
   sectionTitle: string;

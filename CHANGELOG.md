@@ -9,6 +9,16 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [5.9.0] - 2026-12-08
+
+### Added
+- **Portal Web-Form Plain Text Helper & Character Limit Counter (`src/lib/portalWebForm.ts`, `src/components/PortalWebFormHelper.tsx`, `extractSectionPlainText`)**:
+  - Automatically extracts clean, unformatted plain text from any selected petition section (`.docx`, `.html`, `.pdf`, `.txt`, `.md`, inline text, or cached Google Docs / web sources), preserves table columns (`|`), bullet points, and external link URLs, and optionally appends the compiled SHA-256 exhibit inventory with duplicate-append protection.
+  - Tracks live character and word counts against the selected portal's web-form limit (e.g., `55,000 chars` for the State Duma portal, `5,000 chars` for US Regulations.gov), renders a live budget bar (`ok` / `near_limit` / `over_limit`), allows direct inline trimming before copying, and provides a 1-click **Copy for Portal Form** button.
+- **1-Click Dual-Audience Bundle Compilation (`Official + Public No PII`)**:
+  - Added **Build Both: Official + Public (No PII)** (`data-testid="compile-dual-bundle-btn"`) in the right control rail so citizens can generate both the full agency PDF and the sanitized `_PUBLIC_NO_PII.pdf` (with signature sheets / PII sections redacted and metadata stripped) in a single pass.
+  - Renders a compact **Dual PDF Bundle Ready** download panel with sizes, page counts, and 1-click download actions (**Official**, **Public (No PII)**, and **Download Both**), and exposes `window.__APPEAL_COMPILER_API__.compileDualBundle()`.
+
 ## [5.8.0] - 2026-12-08
 
 ### Added

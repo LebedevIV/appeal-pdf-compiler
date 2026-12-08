@@ -32,6 +32,7 @@ This document describes the technical architecture, data flows, key modules, and
 |                               |      Smart KB/MB Limit, Size Budget, PII) |  |
 |                               |    * PagePreviewLightbox (Full-screen zoom)| |
 |                               |    * ClipboardPasteModal (Rich HTML paste)  |  |
+|                               |    * PortalWebFormHelper (Char cap + SHA)   |  |
 |                               |  - TemplatesStudio (live HTML preview)    |  |
 |                               |  - MethodologyReader (RU / EN Markdown)   |  |
 |                               |  - PrivacyReleaseChecklist                |  |
@@ -42,6 +43,7 @@ This document describes the technical architecture, data flows, key modules, and
 |  | Pure Domain & Codec Layer (Node.js + Browser, unit-tested)             |  |
 |  |  - compilerLogic.ts      (grouping, ordinal sort, JSON v1-v6, SHA-256) |  |
 |  |  - clipboardHtml.ts      (Google Docs/Word HTML sanitizer & wrapper)   |  |
+|  |  - portalWebForm.ts      (HTML->plain text, char-cap, dual filenames)  |  |
 |  |  - uiMode.ts             (Simple vs Advanced UI mode feature flags)    |  |
 |  |  - historyStack.ts       (zero-copy 40-step structural undo/redo)      |  |
 |  |  - sectionFilter.ts      (instant multi-token search + status filters) |  |

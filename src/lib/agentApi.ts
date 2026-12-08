@@ -129,6 +129,25 @@ export interface AgentCompileResult {
   sectionSizes?: Record<number, number>;
 }
 
+export interface AgentDualBundleCompileResult {
+  ok: boolean;
+  aborted?: boolean;
+  error?: string;
+  official?: {
+    fileName: string;
+    totalKB: number;
+    totalPages: number;
+    sha256Hex: string;
+  };
+  publicNoPii?: {
+    fileName: string;
+    totalKB: number;
+    totalPages: number;
+    sha256Hex: string;
+    redactedPiiSectionsCount: number;
+  };
+}
+
 export interface AgentCompressionGuideItem {
   mode: string;
   bestFor: string;
@@ -193,6 +212,7 @@ export interface AppealCompilerAgentApi {
     error?: string;
   };
   compile: (options?: { mode?: CompileMode; autoFit?: boolean }) => Promise<AgentCompileResult>;
+  compileDualBundle: () => Promise<AgentDualBundleCompileResult>;
   downloadPdf: () => boolean;
   undo: () => boolean;
   redo: () => boolean;
@@ -281,6 +301,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'exportProjectJson()',
       'importProjectJson(jsonOrObject)',
       'compile({ mode?, autoFit? })',
+      'compileDualBundle()',
       'downloadPdf()',
       'undo()',
       'redo()',

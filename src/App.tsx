@@ -8,6 +8,7 @@ import type { OptimizationActionKind } from './lib/sizeBudget';
 import type {
   CompilationResult,
   CompilerSettings,
+  DualBundleResult,
   ProcessingMode,
   ReorderAction,
   SectionItem,
@@ -70,11 +71,13 @@ import {
 import {
   compilePackagePdf,
   compileSingleSectionPdf,
+  extractSectionPlainText,
   fetchWebDocSource,
   probeSourceMetadata,
   refreshAllFilesFromDisk,
   triggerBlobDownload,
 } from './lib/pdfEngine';
+import { buildDualBundleFilenames } from './lib/portalWebForm';
 import { recommendModeFromPdfDiagnostics } from './lib/pdfSmartImageRecompress';
 import {
   extractLegacyStructureFromPdf,
@@ -201,6 +204,7 @@ export default function App() {
     targetSectionId: number | null;
   }>({ open: false, targetSectionId: null });
   const [compilation, setCompilation] = useState<CompilationResult | null>(null);
+  const [dualBundle, setDualBundle] = useState<DualBundleResult | null>(null);
   const [compiledPdfUrl, setCompiledPdfUrl] = useState<string | null>(null);
   const [isCompilationStale, setIsCompilationStale] = useState(false);
   const [summaryText, setSummaryText] = useState('');
@@ -384,6 +388,7 @@ export default function App() {
   const markStaleIfCompiled = () => {
     stateRevisionRef.current += 1;
     setIsCompilationStale((prev) => (compilation !== null ? true : prev));
+    setDualBundle(null);
   };
 
   const flashSection = (secId: number) => {
@@ -784,6 +789,7 @@ export default function App() {
         setSections(sectionsWithHandles);
         probeAndStoreOrientations(sectionsWithHandles.flatMap((sec) => sec.sources));
         setCompilation(null);
+        setDualBundle(null);
         setIsCompilationStale(false);
         setSummaryText('');
         setHasRestorableHandles(false);
@@ -1483,6 +1489,7 @@ export default function App() {
     sectionsRef.current = demo;
     setSections(demo);
     setCompilation(null);
+    setDualBundle(null);
     setIsCompilationStale(false);
     setSummaryText('');
     setStatusTone('neutral');
@@ -1504,6 +1511,7 @@ export default function App() {
     setSelectedSectionId(null);
     setPendingFolderFiles([]);
     setCompilation(null);
+    setDualBundle(null);
     setIsCompilationStale(false);
     setSummaryText('');
     setStatusTone('neutral');
@@ -2689,6 +2697,293 @@ export default function App() {
     }
   };
 
+  const handleCompileDualBundle = async () => {
+    if (!hasActiveSources || isCompiling) {
+      return {
+        ok: false,
+        error: t('Нет активных источников для сборки.', 'No active sources to compile.'),
+      };
+    }
+
+    const startRev = stateRevisionRef.current;
+    const isMaster = (settings.compileMode ?? 'compressed') === 'uncompressed';
+    const autoFitOn = !isMaster && (settings.autoFit ?? true);
+    const limitKB = settings.targetLimitKB;
+    const sectionsSnapshot = sectionsRef.current;
+    const activePlaceholders = settings.insertPiiPlaceholders ?? true;
+
+    const controller = new AbortController();
+    compileAbortControllerRef.current = controller;
+    setIsCompiling(true);
+    setDualBundle(null);
+    setStatusTone('neutral');
+
+    try {
+      setStatusMessage(
+        t(
+          'Комплектная сборка (1/2): обновление источников и компиляция Официального PDF...',
+          'Dual build (1/2): refreshing sources and compiling Official PDF...',
+        ),
+      );
+
+      await refreshAllFilesFromDisk(
+        sectionsSnapshot,
+        (msg) => setStatusMessage(msg),
+        locale,
+        settings.webDocProxyUrl,
+      );
+      if (controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const compileForAudience = async (
+        audience: 'official' | 'public_no_pii',
+        stepLabelRu: string,
+        stepLabelEn: string,
+      ): Promise<{ result: CompilationResult; tunedResPx: number; tunedQual: number }> => {
+        let baseResPx = settings.resPx;
+        let baseQual = settings.jpegQual;
+        if (autoFitOn) {
+          const ceiling = getAutoFitCeilingForLimitKB(limitKB);
+          baseResPx = ceiling.resPx;
+          baseQual = ceiling.jpegQual;
+        }
+
+        const buildTemplate = (resPx: number, jpegQual: number) =>
+          settings.embedTemplateInPdf
+            ? serializeProjectConfig(
+                {
+                  ...settings,
+                  resPx,
+                  jpegQual,
+                  buildAudience: audience,
+                },
+                sectionsSnapshot,
+                projectTitle,
+                projectFolderName,
+                isProjectTitleLocked,
+                { createdAtUnix: projectCreatedAtUnix },
+                locale,
+              )
+            : null;
+
+        setStatusMessage(t(stepLabelRu, stepLabelEn));
+        let res = await compilePackagePdf({
+          sections: sectionsSnapshot,
+          targetWidth: isMaster ? 2200 : baseResPx,
+          jpegQuality: isMaster ? 0.98 : baseQual,
+          pageNumberPos: settings.pageNumberPos,
+          uncompressedMode: isMaster,
+          skipDiskRefresh: true,
+          buildAudience: audience,
+          insertPiiPlaceholders: activePlaceholders,
+          webDocProxyUrl: settings.webDocProxyUrl,
+          projectTemplate: buildTemplate(baseResPx, baseQual),
+          projectTitle,
+          locale,
+          signal: controller.signal,
+          onStatus: (msg) => setStatusMessage(msg),
+        });
+
+        let tunedResPx = baseResPx;
+        let tunedQual = baseQual;
+
+        if (autoFitOn && res.totalKB > limitKB) {
+          const tuneResult = await runAdaptiveAutoTune({
+            initialResPx: baseResPx,
+            limitKB,
+            minResPx: MIN_AUTO_TUNE_RES_PX,
+            minQuality: MIN_AUTO_TUNE_QUALITY,
+            evaluate: async (resPx, jpegQual, stepIndex, maxIterations) => {
+              setStatusMessage(
+                t(
+                  `${stepLabelRu} автоподгон (${stepIndex}/${maxIterations}): ${resPx} px, JPEG ${jpegQual.toFixed(2)}...`,
+                  `${stepLabelEn} auto-fit (${stepIndex}/${maxIterations}): ${resPx} px, JPEG ${jpegQual.toFixed(2)}...`,
+                ),
+              );
+              const probeRes = await compilePackagePdf({
+                sections: sectionsSnapshot,
+                targetWidth: resPx,
+                jpegQuality: jpegQual,
+                pageNumberPos: settings.pageNumberPos,
+                uncompressedMode: false,
+                skipDiskRefresh: true,
+                buildAudience: audience,
+                insertPiiPlaceholders: activePlaceholders,
+                webDocProxyUrl: settings.webDocProxyUrl,
+                projectTitle,
+                locale,
+                signal: controller.signal,
+              });
+              return {
+                totalKB: probeRes.totalKB,
+                vectorKB: probeRes.vectorKB,
+                rasterKB: probeRes.rasterKB,
+              };
+            },
+          });
+          tunedResPx = tuneResult.resPx;
+          tunedQual = tuneResult.jpegQual;
+          res = await compilePackagePdf({
+            sections: sectionsSnapshot,
+            targetWidth: tunedResPx,
+            jpegQuality: tunedQual,
+            pageNumberPos: settings.pageNumberPos,
+            uncompressedMode: false,
+            skipDiskRefresh: true,
+            buildAudience: audience,
+            insertPiiPlaceholders: activePlaceholders,
+            webDocProxyUrl: settings.webDocProxyUrl,
+            projectTemplate: buildTemplate(tunedResPx, tunedQual),
+            projectTitle,
+            locale,
+            signal: controller.signal,
+          });
+        }
+
+        return { result: res, tunedResPx, tunedQual };
+      };
+
+      const officialPass = await compileForAudience(
+        'official',
+        'Комплектная сборка (1/2): Официальный PDF для ведомства...',
+        'Dual build (1/2): Official agency PDF...',
+      );
+      if (controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const publicPass = await compileForAudience(
+        'public_no_pii',
+        'Комплектная сборка (2/2): Публичный PDF без ПДн...',
+        'Dual build (2/2): Public No-PII PDF...',
+      );
+      if (controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const { officialFileName, publicFileName } = buildDualBundleFilenames(
+        projectTitle,
+        isMaster,
+        locale,
+      );
+
+      const bundle: DualBundleResult = {
+        official: officialPass.result,
+        publicNoPii: publicPass.result,
+        officialFileName,
+        publicFileName,
+        isUncompressed: isMaster,
+      };
+      setDualBundle(bundle);
+
+      const preferredAudience = settings.buildAudience ?? 'official';
+      const primaryResult =
+        preferredAudience === 'public_no_pii' ? publicPass.result : officialPass.result;
+      setCompilation(primaryResult);
+      setIsCompilationStale(stateRevisionRef.current !== startRev);
+
+      if (!isMaster && autoFitOn) {
+        setSettings((prev) => ({
+          ...prev,
+          resPx: officialPass.tunedResPx,
+          jpegQual: officialPass.tunedQual,
+        }));
+      }
+
+      setSections((prev) =>
+        prev.map((s) =>
+          primaryResult.sectionSizes[s.id] !== undefined
+            ? { ...s, lastSectionKB: primaryResult.sectionSizes[s.id] }
+            : !isSectionCompilable(s)
+              ? { ...s, lastSectionKB: null }
+              : s,
+        ),
+      );
+
+      const summary = buildSummaryText({
+        sections: sectionsSnapshot,
+        totalPages: primaryResult.totalPages,
+        totalKB: primaryResult.totalKB,
+        sha256Hex: primaryResult.sha256Hex,
+        locale,
+        buildAudience: preferredAudience,
+        redactedPiiSectionsCount: primaryResult.redactedPiiSectionsCount ?? 0,
+      });
+      setSummaryText(summary);
+
+      const overOfficial = !isMaster && officialPass.result.totalKB > limitKB;
+      const overPublic = !isMaster && publicPass.result.totalKB > limitKB;
+      setStatusTone(overOfficial || overPublic ? 'warn' : 'ok');
+      setStatusMessage(
+        t(
+          `Комплект из 2 PDF собран: Ведомству — ${officialPass.result.totalKB} КБ (${officialPass.result.totalPages} стр.), Публичный без ПДн — ${publicPass.result.totalKB} КБ (${publicPass.result.totalPages} стр., скрыто ПДн-разделов: ${publicPass.result.redactedPiiSectionsCount ?? 0}).`,
+          `Dual PDF bundle ready: Official — ${officialPass.result.totalKB} KB (${officialPass.result.totalPages} pp.), Public No PII — ${publicPass.result.totalKB} KB (${publicPass.result.totalPages} pp., ${publicPass.result.redactedPiiSectionsCount ?? 0} PII section(s) redacted).`,
+        ),
+      );
+
+      return {
+        ok: true,
+        official: {
+          fileName: officialFileName,
+          totalKB: officialPass.result.totalKB,
+          totalPages: officialPass.result.totalPages,
+          sha256Hex: officialPass.result.sha256Hex,
+        },
+        publicNoPii: {
+          fileName: publicFileName,
+          totalKB: publicPass.result.totalKB,
+          totalPages: publicPass.result.totalPages,
+          sha256Hex: publicPass.result.sha256Hex,
+          redactedPiiSectionsCount: publicPass.result.redactedPiiSectionsCount ?? 0,
+        },
+      };
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        setStatusTone('neutral');
+        setStatusMessage(t('Комплектная сборка отменена.', 'Dual build cancelled.'));
+        return { ok: false, aborted: true };
+      }
+      const msg = (err as Error)?.message || String(err);
+      setStatusTone('warn');
+      setStatusMessage(
+        t(`Ошибка комплектной сборки: ${msg}`, `Dual build error: ${msg}`),
+      );
+      return { ok: false, error: msg };
+    } finally {
+      if (compileAbortControllerRef.current === controller) {
+        compileAbortControllerRef.current = null;
+      }
+      setIsCompiling(false);
+    }
+  };
+
+  const handleDownloadDualBundle = (target: 'official' | 'public_no_pii' | 'both') => {
+    if (!dualBundle) return;
+    if (target === 'official' || target === 'both') {
+      triggerBlobDownload(
+        new Uint8Array(dualBundle.official.pdfBytes),
+        dualBundle.officialFileName,
+        'application/pdf',
+      );
+    }
+    if (target === 'public_no_pii') {
+      triggerBlobDownload(
+        new Uint8Array(dualBundle.publicNoPii.pdfBytes),
+        dualBundle.publicFileName,
+        'application/pdf',
+      );
+    } else if (target === 'both') {
+      window.setTimeout(() => {
+        triggerBlobDownload(
+          new Uint8Array(dualBundle.publicNoPii.pdfBytes),
+          dualBundle.publicFileName,
+          'application/pdf',
+        );
+      }, 260);
+    }
+  };
+
   // Keyboard shortcuts: Ctrl+Enter compiles; Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo & redo workspace structure
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -3236,6 +3531,7 @@ export default function App() {
         sectionSizes: result.sectionSizes,
       };
     },
+    compileDualBundle: async () => handleCompileDualBundle(),
     downloadPdf: () => {
       if (!compilation) return false;
       handleDownloadPdf();
@@ -3273,6 +3569,7 @@ export default function App() {
       exportProjectJson: () => agentBridgeRef.current!.exportProjectJson(),
       importProjectJson: (payload) => agentBridgeRef.current!.importProjectJson(payload),
       compile: (opts) => agentBridgeRef.current!.compile(opts),
+      compileDualBundle: () => agentBridgeRef.current!.compileDualBundle(),
       downloadPdf: () => agentBridgeRef.current!.downloadPdf(),
     };
     window.__APPEAL_COMPILER_API__ = proxy;
@@ -3451,6 +3748,7 @@ export default function App() {
             onChangeUiMode={handleChangeUiMode}
             onPasteClipboard={(targetId) => void handleRequestClipboardPaste(targetId)}
             compilation={compilation}
+            dualBundle={dualBundle}
             compiledPdfUrl={compiledPdfUrl}
             isCompilationStale={isCompilationStale}
             summaryText={summaryText}
@@ -3541,8 +3839,11 @@ export default function App() {
             onFlashSection={flashSection}
             onSortAppendices={handleSortAppendices}
             onCompile={() => void handlePrimaryCompile()}
+            onCompileDualBundle={() => void handleCompileDualBundle()}
             onCancelCompile={handleCancelCompile}
             onDownloadPdf={handleDownloadPdf}
+            onDownloadDualBundle={handleDownloadDualBundle}
+            extractSectionPlainText={extractSectionPlainText}
             onOpenPrivacyView={() => setActiveView('publish')}
           />
         )}

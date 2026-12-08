@@ -59,8 +59,11 @@ import {
   type SectionQuickFilter,
 } from '../lib/sectionFilter';
 import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
+import { getPortalPresets } from '../lib/compilerLogic';
+import type { DualBundleResult } from '../types/compiler';
 import { CompileControlRail } from './CompileControlRail';
 import { PagePreviewLightbox } from './PagePreviewLightbox';
+import { PortalWebFormHelper } from './PortalWebFormHelper';
 import { SectionCard } from './SectionCard';
 import { SectionNavDrawer } from './SectionNavDrawer';
 import { useLocale } from '../i18n/LocaleContext';
@@ -94,6 +97,7 @@ interface CompilerWorkspaceProps {
   onChangeUiMode: (mode: UiMode) => void;
   onPasteClipboard: (targetSectionId?: number) => void;
   compilation: CompilationResult | null;
+  dualBundle: DualBundleResult | null;
   compiledPdfUrl: string | null;
   isCompilationStale: boolean;
   summaryText: string;
@@ -175,8 +179,11 @@ interface CompilerWorkspaceProps {
   onFlashSection: (sectionId: number) => void;
   onSortAppendices: () => void;
   onCompile: () => void;
+  onCompileDualBundle: () => void;
   onCancelCompile: () => void;
   onDownloadPdf: () => void;
+  onDownloadDualBundle: (target: 'official' | 'public_no_pii' | 'both') => void;
+  extractSectionPlainText: (section: SectionItem) => Promise<string>;
   onOpenPrivacyView: () => void;
 }
 
@@ -190,6 +197,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onChangeUiMode,
   onPasteClipboard,
   compilation,
+  dualBundle,
   compiledPdfUrl,
   isCompilationStale,
   summaryText,
@@ -260,12 +268,19 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onFlashSection,
   onSortAppendices,
   onCompile,
+  onCompileDualBundle,
   onCancelCompile,
   onDownloadPdf,
+  onDownloadDualBundle,
+  extractSectionPlainText,
   onOpenPrivacyView,
 }) => {
   const { locale, t } = useLocale();
   const uiFeatures = getUiModeFeatures(uiMode);
+  const selectedPortalPreset = useMemo(
+    () => getPortalPresets(locale).find((p) => p.id === settings.preset),
+    [locale, settings.preset],
+  );
   const intlTag = getIntlLocaleTag(locale);
   const [isDragging, setIsDragging] = useState(false);
   const [selectedPreviewIdx, setSelectedPreviewIdx] = useState(0);
@@ -1716,6 +1731,14 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                   />
                 </div>
 
+                {/* Portal Web-Form Plain Text Helper (55,000-char State Duma / 5,000-char Regulations.gov budget) */}
+                <PortalWebFormHelper
+                  sections={sections}
+                  selectedPreset={selectedPortalPreset}
+                  summaryText={summaryText}
+                  extractPlainText={extractSectionPlainText}
+                />
+
                 <div className="mt-4 border-t border-slate-100 pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label
@@ -1815,6 +1838,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           settings={settings}
           uiMode={uiMode}
           compilation={compilation}
+          dualBundle={dualBundle}
           compiledPdfUrl={compiledPdfUrl}
           isCompilationStale={isCompilationStale}
           isCompiling={isCompiling}
@@ -1824,8 +1848,10 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           privacyRisks={privacyRisks}
           onChangeSettings={onChangeSettings}
           onCompile={onCompile}
+          onCompileDualBundle={onCompileDualBundle}
           onCancelCompile={onCancelCompile}
           onDownloadPdf={onDownloadPdf}
+          onDownloadDualBundle={onDownloadDualBundle}
           onApplySectionOptimization={onApplySectionOptimization}
           onJumpToSection={handleJumpToSection}
           onOpenPrivacyView={onOpenPrivacyView}
