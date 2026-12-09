@@ -8,15 +8,23 @@ import { Globe, Moon, Sun } from 'lucide-react';
 import { useLocale } from '../i18n/LocaleContext';
 import { useTheme } from '../theme/ThemeContext';
 import { PWAInstallButton } from './PWAInstallButton';
+import type { UiMode } from '../lib/uiMode';
 
 export type AppView = 'compiler' | 'templates' | 'methodology' | 'publish' | 'help';
 
 interface TopNavProps {
   activeView: AppView;
   onSelectView: (view: AppView) => void;
+  uiMode: UiMode;
+  onChangeUiMode: (mode: UiMode) => void;
 }
 
-export const TopNav: React.FC<TopNavProps> = ({ activeView, onSelectView }) => {
+export const TopNav: React.FC<TopNavProps> = ({
+  activeView,
+  onSelectView,
+  uiMode,
+  onChangeUiMode,
+}) => {
   const { locale, setLocale, t } = useLocale();
   const { theme, toggleTheme } = useTheme();
 
@@ -30,7 +38,7 @@ export const TopNav: React.FC<TopNavProps> = ({ activeView, onSelectView }) => {
 
   return (
     <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-2 px-3 sm:gap-5 sm:px-5">
+      <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-5">
         <a
           href="#compiler"
           onClick={(e) => {
@@ -44,7 +52,7 @@ export const TopNav: React.FC<TopNavProps> = ({ activeView, onSelectView }) => {
 
         <nav
           aria-label={t('Основная навигация', 'Primary navigation')}
-          className="hidden items-center gap-5 md:flex lg:gap-6"
+          className="hidden items-center gap-4 lg:flex xl:gap-6"
         >
           {navItems.map((item) => {
             const isActive = activeView === item.id;
@@ -68,6 +76,55 @@ export const TopNav: React.FC<TopNavProps> = ({ activeView, onSelectView }) => {
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <PWAInstallButton />
+          {/* Interface Mode Switcher (Simple / Pro) */}
+          <div
+            role="group"
+            aria-label={t('Режим интерфейса', 'Interface mode')}
+            data-testid="ui-mode-switcher"
+            className="inline-flex shrink-0 items-center rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold"
+          >
+            <button
+              type="button"
+              data-testid="ui-mode-simple-btn"
+              aria-pressed={uiMode === 'simple'}
+              onClick={() => onChangeUiMode('simple')}
+              title={t(
+                'Простой интерфейс: только основные кнопки для быстрой сборки PDF',
+                'Simple mode: core controls only for fast petition PDF assembly',
+              )}
+              className={`rounded px-2 py-1 transition-colors ${
+                uiMode === 'simple'
+                  ? 'bg-[#0f2942] text-white'
+                  : 'text-slate-600 hover:text-slate-950'
+              }`}
+            >
+              {t('Простой', 'Simple')}
+            </button>
+            <button
+              type="button"
+              data-testid="ui-mode-advanced-btn"
+              aria-pressed={uiMode === 'advanced'}
+              onClick={() => onChangeUiMode('advanced')}
+              title={t(
+                'Профессиональный интерфейс: замазка ПДн, ZIP-релиз, тома, верификатор SHA-256, Google Docs/URL, CORS-прокси, Досье, Облачные зеркала и ползунки сжатия',
+                'Pro mode: visual PII redaction, Release ZIP, multi-volume split, SHA-256 verifier, Google Docs/URL, CORS proxy, Dossier, Cloud Mirrors & manual sliders',
+              )}
+              className={`rounded px-2 py-1 transition-colors ${
+                uiMode === 'advanced'
+                  ? 'bg-[#0f2942] text-white'
+                  : 'text-slate-600 hover:text-slate-950'
+              }`}
+            >
+              {locale === 'ru' ? (
+                <>
+                  <span className="xl:hidden">Профи</span>
+                  <span className="hidden xl:inline">Профессиональный</span>
+                </>
+              ) : (
+                'Pro'
+              )}
+            </button>
+          </div>
           {/* Language Switcher (RU / EN) */}
           <div
             role="group"
@@ -133,10 +190,10 @@ export const TopNav: React.FC<TopNavProps> = ({ activeView, onSelectView }) => {
         </div>
       </div>
 
-      {/* Mobile navigation strip */}
+      {/* Mobile & split-screen (<1024px) navigation strip */}
       <nav
         aria-label={t('Мобильная навигация', 'Mobile navigation')}
-        className="flex items-center gap-1 overflow-x-auto border-t border-slate-100 px-3 py-1.5 md:hidden"
+        className="flex items-center gap-1 overflow-x-auto border-t border-slate-100 px-3 py-1.5 lg:hidden"
       >
         {navItems.map((item) => {
           const isActive = activeView === item.id;

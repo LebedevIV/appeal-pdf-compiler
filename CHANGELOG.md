@@ -9,6 +9,100 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [6.4.1] - 2026-12-09
+
+### Added
+- **Repository Discoverability Tags & Machine-Readable Keywords**:
+  - Added 20 curated `keywords` in `package.json` (`local-first`, `offline-first`, `single-file-html`, `ai-native-web-app`, `webmcp`, `mcp`, `mcp-server`, `stdio-mcp`, `agent-skills`, `agents-md`, `llms-txt`, `browser-ai-agent`, `civic-tech`, `pdf-compiler`, `pdf-compression`, `pii-redaction`, `sha256`, `pwa`, `privacy-first`, `bilingual`).
+  - Added `<meta name="keywords">` and JSON-LD `SoftwareApplication` `keywords` + `featureList` in both `index.html` and the standalone offline exporter (`src/server/standaloneHtmlBuilder.ts`), plus top-level architecture badges and copy-pasteable GitHub Topics in `README.md` and `README.ru.md`.
+
+### Changed
+- **AI-Native Local-First Reference Standard Documentation (`EN` & `RU`)**:
+  - Documented the explicit runtime & security separation matrix across `README.md`, `README.ru.md`, `AI_AGENT_GUIDE.md`, `ARCHITECTURE.md`, `public/llms.txt`, and the bilingual in-app Help view (`HelpGuideView.tsx`):
+    - **Standalone Offline `Appeal_Compiler_Local.html` & PWA** embed the full Browser-Native AI Layer (JSON-LD, privacy-safe `#appeal-agent-live-state`, ARIA/`data-testid`, progressive WebMCP `navigator.modelContext`, `window.__APPEAL_COMPILER_API__` v1.2.0) with zero Node.js and zero server.
+    - **Web Server (`:3000`)** intentionally never starts MCP on a TCP port or exposes mutating HTTP control endpoints (preventing cross-site `localhost` CSRF).
+    - **Desktop/IDE `stdio` MCP (`npm run mcp`)** runs independently over `stdin`/`stdout` (zero open ports, works even when port `3000` is stopped) alongside `.agents/skills/`.
+
+## [6.4.0] - 2026-12-09
+
+### Added
+- **Portable Agent Skills Architecture (`.agents/skills/`, `agentskills.io` Standard)**:
+  - Added 5 self-contained, progressive-disclosure `SKILL.md` operational playbooks compatible with single-agent setups (Claude Code, Codex CLI, Cursor, Gemini CLI, OpenClaw):
+    - `.agents/skills/appeal-dossier-assembly/SKILL.md` — end-to-end civic petition & evidence dossier assembly under 2 / 5 / 10 MB portal limits.
+    - `.agents/skills/rebuttal-second-wave/SKILL.md` — structured Second-Wave Anti-Brushoff Rebuttal Matrix & supervisory escalation playbook.
+    - `.agents/skills/privacy-public-release/SKILL.md` — zero-PII public release, baked-in visual redactions, Dual Bundle, and Release ZIP audit workflow.
+    - `.agents/skills/signature-sheets-campaign/SKILL.md` — print-ready signature sheets, wet-ink scan 1-bit B&W compression, and GDPR/152-FZ public exclusion rules.
+    - `.agents/skills/repo-release-workflow/SKILL.md` — contributor release gate, bilingual EN/RU parity, MIT SPDX verification, and sandbox attachment hygiene audit.
+- **`SKILL.md` Frontmatter Validation (`scripts/verify-license-headers.ts`)**:
+  - Extended `npm run verify:headers` to enforce line-1 YAML frontmatter (`name` matching parent directory, `description`, `license: MIT`) alongside the standard MIT SPDX copyright header on every `SKILL.md` file.
+
+### Changed
+- **Progressive-Disclosure `AGENTS.md` Router & Documentation Sync (`EN` & `RU`)**:
+  - Added an **Agent Skills Router** table to `AGENTS.md` while keeping all 8 Non-Negotiable Architectural Invariants permanently loaded in the root constitution.
+  - Synchronized `AI_AGENT_GUIDE.md`, `public/llms.txt`, `README.md`, `README.ru.md`, and the in-app Help guide (`HelpGuideView.tsx`) to index the 5 portable `.agents/skills/` workflows.
+
+## [6.3.0] - 2026-12-09
+
+### Added
+- **Browser Side-Panel AI Chat Ergonomics (Online & Standalone Offline `Appeal_Compiler_Local.html`)**:
+  - Embedded a JSON-LD `SoftwareApplication` passport in both `index.html` (paired with `<link rel="alternate" type="text/plain" href="/llms.txt">`) and the standalone offline HTML builder (`src/server/standaloneHtmlBuilder.ts`).
+  - Added a live, privacy-safe DOM state JSON element (`<script id="appeal-agent-live-state" type="application/json">`, updated via `.textContent`) exposing preset, byte budget, section counts, pre-flight issue codes, and compiled SHA-256 while strictly omitting raw petition text, PII notes, local OS disk paths, and custom proxy URLs.
+  - Added a progressive **WebMCP** (`navigator.modelContext`) bridge (`src/lib/webMcpBridge.ts`) registering 11 structured browser AI tools when supported by WebMCP-capable browsers (zero-overhead no-op elsewhere).
+- **Programmatic Browser API `v1.2.0` (`src/lib/agentApi.ts`, `src/App.tsx`)**:
+  - Added `setSourceRedactions(sectionId, sourceId, rects)`, `exportReleaseZip()`, `inspectCurrentPdf(expectedSha256?)`, and `redactionsCount` per source in `getState()`.
+- **Local `stdio` MCP Server `v6.3.0` (`src/mcp/mcpHandlers.ts`, `src/mcp/appealMcpServer.ts`)**:
+  - Added 8th MCP tool **`inspect_pdf_file`** (async local SHA-256 verification, 2/5/10 MB portal fit check, `/Outlines` count, `APC1:` template check, and metadata/path/PII leak audit) with ordered async JSON-RPC dispatch in `appealMcpServer.ts`.
+
+### Changed
+- **Full Documentation & In-App Help Synchronization (`EN` & `RU`)**:
+  - Updated `HelpGuideView.tsx`, `README.md`, `README.ru.md`, `ARCHITECTURE.md` (including `POST /api/fetch-web-doc`), `AGENTS.md`, `AI_AGENT_GUIDE.md` (adding the 3-tier Browser Side-Panel AI Chat guide), and `public/llms.txt` to reflect every v6.0–v6.3 capability accurately.
+
+## [6.2.1] - 2026-12-09
+
+### Changed
+- **Compact Collapsible Cloud Mirrors Bar (`SectionMirrorsPanel.tsx`, `SectionCard.tsx`)**:
+  - Collapsed the "Banner & Cloud Mirrors" form inside section cards to a crisp single-row summary bar by default (showing banner placement and active mirror count chips) while keeping the header `Mirrors (N)` button as a 1-click toggle.
+- **Split-Screen & Mobile Sticky Bottom Compile Bar (`CompilerWorkspace.tsx`)**:
+  - Added a fixed bottom action bar on viewports `< 1024px` (`lg:hidden`) displaying live size/limit/stale status (clicking scrolls smoothly to settings) alongside `Compile PDF` / `Rebuild` and `Download` buttons for effortless half-screen side-by-side work.
+- **Window-Level File Drag & Drop Miss Protection (`CompilerWorkspace.tsx`)**:
+  - Added capture/bubble window-level external file drag-and-drop handling with a non-blocking (`pointer-events-none`) visual overlay so missing a dropzone never triggers browser tab navigation while still allowing direct per-section drops.
+
+## [6.2.0] - 2026-12-09
+
+### Changed
+- **Header Simple / Pro Switcher Relocation (`TopNav.tsx`)**:
+  - Moved the **Simple / Pro** (`Простой` / `Профессиональный`) mode toggle directly into the top header to the left of the `RU | EN` language switcher with fixed-width framing so toggling modes never causes toolbar layout shifts.
+- **Streamlined Right Compile Dock & Collapsible Batch Export (`CompileControlRail.tsx`)**:
+  - Replaced the tall right sticky dock with a lean action stack: active mode/audience summary strip (`Режим ↓`), primary Compile CTA, Download/Open buttons paired with a **1-click Copy SHA-256** (`SHA`) button, a collapsible **Batch Export (`2 PDF · Volumes · ZIP`)** drawer that auto-expands when a build exceeds the portal cap or runs ZIP packaging, and the live size-budget bar.
+  - Moved Compression Mode (`Compressed / Master`) and Audience (`Official / Public No-PII`) controls to the top of Section 2 and collapsed Disk Path & CORS Proxy settings into a single optional spoiler (`Paths & CORS Proxy`) with an active status badge.
+- **Tabbed Section 3 with Progressive Disclosure (`CompilerWorkspace.tsx`, `PortalWebFormHelper.tsx`)**:
+  - Collapsed Section 3 into a calm single-row placeholder before the first build (with a manual `Expand` toggle), auto-expanding upon compilation into 3 focused tabs: **Preview**, **SHA-256 Inventory**, and **Portal Web-Form**.
+- **Single-Row Dropzone Actions & Calmer Simple-Mode Empty State (`CompilerWorkspace.tsx`)**:
+  - Kept the 3 most frequent quick-add buttons (`Paste Docs/Word`, `Google Doc / URL`, `Text Section`) on a single row in Pro mode and grouped rare structural items (`Composite Appendix`, `Signature Sheet (PII)`, `Chapter Divider`) under a **`+ More ▾`** dropdown menu.
+  - Auto-hidden the left `Sections (0)` navigation sidebar in Simple mode when the workspace is empty (auto-opening on desktop as soon as sections are added while respecting manual toggles).
+- **Dark Mode Surface & Contrast Polish (`src/index.css`)**:
+  - Extended `.dark` styling overrides for all v6.1+ and v6.2 surfaces, semi-transparent accent tints, rose/red alerts, and ring borders while keeping `.paper-preview` pages crisp white.
+
+## [6.1.0] - 2026-12-09
+
+### Added
+- **Visual PII Redaction Editor for Scans, Photos & PDF Pages (`src/lib/pdfRedaction.ts`, `src/components/RedactionModal.tsx`, `cloneCanvasWithRedactions`)**:
+  - Added a click-and-drag visual redaction editor accessible directly from any image or PDF source card (`Redact PII` / `Замазка ПДн`) supporting multi-page PDF navigation, solid-black vs. translucent preview toggle, per-page undo/clear, and normalized `[0..1]` rectangle serialization in `appeal-project.json` and embedded `APC1:` PDF templates (with editor labels stripped in Public templates).
+  - Enforces irreversible pixel-level burn-in (`#000000`) exclusively during **Public (No PII)** builds (automatically rasterizing only redacted PDF pages so zero underlying selectable text or pixels survive), while leaving **Official** agency PDFs 100% untouched and unmutated.
+- **1-Click Offline Release ZIP Packager (`src/lib/releaseZipBuilder.ts`, `jszip`)**:
+  - Added **Export Release ZIP** (`Собрать ZIP-релиз`) in the right control rail to build and download a complete, 100% browser-local archive (`<Project>_Release_Package.zip` / `_Release_Paket.zip`) containing both the Official PDF (and multi-volume PDFs if compiled) and Public No-PII PDF, combined SHA-256 exhibit inventory (`03_INVENTORY_SHA256.txt` / `03_OPIS_SHA256.txt`), cleaned portal web-form plain text (`04_WEB_FORM_TEXT.txt`), sanitized project template (`05_PROJECT_TEMPLATE.json`), and machine-readable `MANIFEST.json`.
+- **Local PDF SHA-256 Verifier & Metadata Privacy Auditor (`src/lib/pdfInspector.ts`, `src/components/PdfInspectorPanel.tsx`)**:
+  - Mounted a standalone browser-local verifier inside the **Privacy & Releases** tab (with a 1-click **Verify PDF** / **Проверить PDF** shortcut in Pro mode) supporting drag/upload of any disk PDF or instant inspection of the last compiled PDF.
+  - Computes real `SHA-256` checksums with live expected-hash comparison (`match` / `mismatch`), reads PDF metadata, `/Outlines` bookmark counts, portal upload cap fit badges (2/5/10 MB), embedded `APC1:` template presence, and flags metadata/local-path/PII leaks before public publication.
+- **Automated E2E Smoke Script & CI Gate (`scripts/e2e-smoke.ts`, `npm run test:e2e`)**:
+  - Added an end-to-end smoke script verifying SPA health, PWA Web App Manifest, SSRF protection on `/api/fetch-web-doc`, self-contained offline HTML export, and optional headless Chromium compilation, wired directly into `.github/workflows/ci.yml`.
+
+### Changed
+- **Refined Simple vs. Professional (`Простой` / `Профессиональный` · `Simple` / `Pro`) UI Mode (`src/lib/uiMode.ts`, `src/hooks/useUiMode.ts`)**:
+  - Renamed Advanced mode to **Pro** (`Профессиональный`) and gated power controls (Compressed/Master toggle, Official/Public audience toggle, Dual Bundle, Multi-Volume Split, Release ZIP, Visual PII Redaction, Verify PDF shortcut, Offline HTML export, Dossier/Mirrors, manual compression sliders) so **Simple** mode stays clean and beginner-friendly with a 1-click switch to Pro mode.
+- **Extracted App Hooks (`src/hooks/useUiMode.ts`, `src/hooks/useProjectHistory.ts`)**:
+  - Extracted UI mode persistence and the 40-step zero-copy Undo/Redo stack out of `src/App.tsx` into dedicated reusable hooks.
+
 ## [6.0.0] - 2026-12-08
 
 ### Added

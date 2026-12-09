@@ -46,20 +46,35 @@ npm run mcp
 npm run check
 ```
 
+## Agent Skills Router (`.agents/skills/`, `agentskills.io` Standard)
+
+This repository follows the single-agent + progressive-disclosure **Agent Skills** pattern alongside the local `stdio` MCP server (`npm run mcp`). Keep the 8 invariants below always in mind, and load the matching `SKILL.md` on demand when a task triggers a specialized workflow:
+
+| Workflow / Trigger | Skill Path |
+| :--- | :--- |
+| Assemble a civic petition dossier under 2/5/10 MB caps, pick compression modes, build `appeal-project.json`, or verify SHA-256 | `.agents/skills/appeal-dossier-assembly/SKILL.md` |
+| Analyze an agency brush-off reply ("отписка") and build a Second-Wave A4 Landscape Rebuttal Matrix HTML | `.agents/skills/rebuttal-second-wave/SKILL.md` |
+| Audit & sanitize a project/PDF for Public (No-PII) release under FZ-152 / GDPR, apply visual redaction, or verify PDF metadata | `.agents/skills/privacy-public-release/SKILL.md` |
+| Organize collective signature collection (Two-Tier Signature Sheets + Summary Registry, Z-rule, 1-bit B&W scan) | `.agents/skills/signature-sheets-campaign/SKILL.md` |
+| Prepare a repository PR or version release (i18n parity, offline HTML, MIT headers, sandbox cleanup, `npm run check`) | `.agents/skills/repo-release-workflow/SKILL.md` |
+
 ## Directory Map
 
 | Path | Responsibility |
 | :--- | :--- |
 | `src/App.tsx` | Top-level application state, folder/JSON/PDF project lifecycle, compilation orchestration, lazy-loaded secondary views (`React.lazy`), keyboard shortcuts (`Ctrl+Enter`). |
-| `src/components/` | React UI components (`TopNav`, `PWAInstallButton`, `OfflineIndicator`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `ClipboardPasteModal`, `PortalWebFormHelper`, `SectionNavDrawer`, `SectionCard`, `section/SectionDossierPanel`, `section/SectionMirrorsPanel`, lazy `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
-| `src/hooks/` | Browser lifecycle hooks (`usePWAInstall.ts`, `useOnlineStatus.ts`). |
+| `src/components/` | React UI components (`TopNav`, `PWAInstallButton`, `OfflineIndicator`, `CompilerWorkspace`, `CompileControlRail`, `PagePreviewLightbox`, `RedactionModal`, `PdfInspectorPanel`, `ClipboardPasteModal`, `PortalWebFormHelper`, `SectionNavDrawer`, `SectionCard`, `section/SectionDossierPanel`, `section/SectionMirrorsPanel`, lazy `TemplatesStudio`, `MethodologyReader`, `PrivacyReleaseChecklist`, `HelpGuideView`). |
+| `src/hooks/` | Browser lifecycle & workspace hooks (`usePWAInstall.ts`, `useOnlineStatus.ts`, `useUiMode.ts`, `useProjectHistory.ts`). |
 | `src/i18n/` | Locale detection (`?lang=en\|ru` → `localStorage` → `navigator.languages` → `'en'`), `LocaleProvider`, `useLocale()`. |
 | `src/lib/compilerLogic.ts` | Pure, DOM-free domain logic: appendix ordinal sorting (RU/EN), folder auto-grouping, signature sheet detection, JSON project serialization & backwards-compatible legacy migration (v1–v6), privacy scanner, auto-tune math, SHA-256 inventory builder. |
+| `src/lib/pdfRedaction.ts` | Pure normalized `[0..1]` visual PII redaction rectangle utilities, canvas pixel mapping with safety bleed, and public-template label sanitization. |
+| `src/lib/releaseZipBuilder.ts` | Pure offline `JSZip` release packager & `MANIFEST.json` builder combining Official/Public PDFs, SHA-256 inventory, web-form text, and sanitized project template. |
+| `src/lib/pdfInspector.ts` | Pure browser/Node PDF `SHA-256` verifier, `/Outlines` & `APC1:` template inspector, and FЗ-152 metadata leak auditor. |
 | `src/lib/clipboardHtml.ts` | Pure HTML clipboard sanitizer and Google Docs / Word wrapper normalizer producing vector-ready `.html` documents. |
 | `src/lib/portalWebForm.ts` | Pure HTML-to-plain-text converter, portal web-form character limit report builder (`55,000` / `5,000` chars), and dual-audience filename formatter. |
 | `src/lib/pdfVolumeSplitter.ts` | Pure multi-volume PDF dossier section planner, localized volume filename/footer badge formatter, and combined multi-volume SHA-256 inventory builder. |
 | `src/lib/pwaUtils.ts` | Pure, DOM-free PWA installability, standalone offline HTML suppression, and iOS detection logic. |
-| `src/lib/uiMode.ts` | Pure Simple vs. Advanced UI mode state & feature visibility map (`simple` / `advanced`). |
+| `src/lib/uiMode.ts` | Pure Simple vs. Pro UI mode state & feature visibility map (`simple` / `advanced`). |
 | `src/lib/historyStack.ts` | Pure zero-copy 40-step structural Undo/Redo stack preserving live `File` and `FileSystemFileHandle` references. |
 | `src/lib/sectionFilter.ts` | Pure multi-token search and quick status filter (`all` / `missing` / `pii` / `excluded`) over project sections. |
 | `src/lib/limitInput.ts` | Pure free-form KB/MB portal limit parser, validator, and blur/Enter clamper (`150 KB–102,400 KB`). |
@@ -68,7 +83,8 @@ npm run check
 | `src/lib/sizeBudget.ts` | Pure per-section KB breakdown calculator & 1-click optimization hints (`enable_bw_1bit`, `enable_smart_images`). |
 | `src/lib/scanHeuristic.ts` | Pure pixel classifier detecting paper document scans and blue rubber stamps for 1-click 1-bit B&W recommendations. |
 | `src/lib/rebuttalTemplateBuilder.ts` | Pure A4 Landscape Second-Wave Anti-Brushoff Rebuttal Matrix HTML generator (`en`/`ru`). |
-| `src/lib/agentApi.ts` | Pure, DOM-free capability manifest & state snapshot builders plus TypeScript interface for `window.__APPEAL_COMPILER_API__`. |
+| `src/lib/agentApi.ts` | Pure, DOM-free capability manifest, privacy-safe `#appeal-agent-live-state` builder, & state snapshot types for `window.__APPEAL_COMPILER_API__` (`v1.2.0`). |
+| `src/lib/webMcpBridge.ts` | Progressive **WebMCP** (`navigator.modelContext`) adapter registering 11 browser AI-agent tools on top of `window.__APPEAL_COMPILER_API__` (no-op when unsupported). |
 | `src/lib/bw1BitEncoder.ts` | Pure 1-bit bi-level `/FlateDecode` image encoder with adaptive local thresholding tuned for blue stamps and wet-ink signatures. |
 | `src/lib/pdfSmartImageRecompress.ts` | Selective embedded-photo recompression inside vector PDFs (`smart_images`) preserving 100% of selectable text, tables, and links. |
 | `src/lib/pdfOutlines.ts` | ISO 32000 UTF-16BE multi-level PDF `/Outlines` bookmark tree builder and internal heading extractor. |
@@ -78,13 +94,14 @@ npm run check
 | `src/lib/handleVault.ts` | IndexedDB storage for Chromium File System Access API file & directory handles, plus folder auto-save helpers. |
 | `src/lib/webDocUtils.ts` | URL normalizer for Google Docs/Sheets/Slides/Drive/GitHub, custom CORS proxy builder, and SSRF private-IP / blocked-host validator. |
 | `src/data/` | International portal presets JSON (`portalPresets.json`), raw bundled methodology chapters (`methodologyDocs.ts`), and customizable HTML template generators (`templatesData.ts`). |
-| `src/mcp/` | Zero-dependency `stdio`-only MCP server (`appealMcpServer.ts`) & pure JSON-RPC 2.0 handlers (`mcpHandlers.ts`) exposing 7 tools and 3 resources without opening any network port. |
-| `src/server/standaloneHtmlBuilder.ts` | Single-file offline HTML exporter (`Appeal_Compiler_Local.html`, `codeSplitting: false`) embedding production JS/CSS, DejaVu Sans TTF fonts, and `pdf.worker.min.mjs`. |
+| `src/mcp/` | Zero-dependency `stdio`-only MCP server (`appealMcpServer.ts`) & JSON-RPC 2.0 handlers (`mcpHandlers.ts`) exposing 8 tools (incl. async `inspect_pdf_file`) and 3 resources without opening any network port. |
+| `src/server/standaloneHtmlBuilder.ts` | Single-file offline HTML exporter (`Appeal_Compiler_Local.html`, `codeSplitting: false`) embedding production JS/CSS, JSON-LD passport, DejaVu Sans TTF fonts, and `pdf.worker.min.mjs`. |
 | `server.ts` | Express server serving Vite dev/static assets, SSRF-hardened `/api/fetch-web-doc` proxy, and `/api/export-standalone-html`. Never add mutating HTTP control endpoints. |
-| `AI_AGENT_GUIDE.md` & `public/llms.txt` | Universal AI-assistant handbook (compression matrix, civic methodology, `window.__APPEAL_COMPILER_API__`, local `stdio` MCP) and `llmstxt.org` discovery index. |
+| `AI_AGENT_GUIDE.md` & `public/llms.txt` | Universal AI-assistant handbook (compression matrix, browser side-panel AI / WebMCP / `#appeal-agent-live-state`, `window.__APPEAL_COMPILER_API__` v1.2.0, local `stdio` MCP) and `llmstxt.org` discovery index. |
+| `.agents/skills/` | 5 portable `agentskills.io` workflows (`appeal-dossier-assembly`, `rebuttal-second-wave`, `privacy-public-release`, `signature-sheets-campaign`, `repo-release-workflow`) using progressive disclosure with `npm run mcp`. |
 | `methodology/` | Markdown methodology guides (`methodology/*.md` for Russian, `methodology/en/*.md` for English). |
 | `templates/` | Printable standalone A4 HTML templates (`templates/*.html` for Russian, `templates/en/*.html` for English). |
-| `scripts/verify-license-headers.ts` | Automated SPDX header & attribution compliance verifier. |
+| `scripts/verify-license-headers.ts` & `scripts/e2e-smoke.ts` | Automated SPDX MIT header & `SKILL.md` frontmatter verifier and HTTP/PWA/SSRF/Offline/Chromium E2E smoke script (`npm run test:e2e`). |
 
 ## Non-Negotiable Architectural Invariants
 
@@ -134,6 +151,7 @@ Agents **MUST NOT** violate any of the following invariants:
        # SPDX-License-Identifier: MIT
        # Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
        ```
+   - For `.agents/skills/<name>/SKILL.md`, start on line 1 with valid `agentskills.io` YAML frontmatter (`name` matching folder, `description`, `license: MIT`) followed immediately by the HTML SPDX comment block above.
    - Verify with `npm run verify:headers`.
 
 7. **Standalone Offline HTML Compatibility**

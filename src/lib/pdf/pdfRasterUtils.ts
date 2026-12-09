@@ -3,8 +3,9 @@
  * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
  */
 
-import type { PageRotationDegrees } from '../../types/compiler';
+import type { PageRotationDegrees, RedactionRect } from '../../types/compiler';
 import { normalizePageRotation } from '../compilerLogic';
+import { mapNormalizedRectToCanvasPixels } from '../pdfRedaction';
 import {
   binarizeRgbaTo1Bit,
   deflateBytesForPdf,
@@ -401,3 +402,30 @@ export function rotateCanvasClockwise(
   ctx.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2);
   return out;
 }
+
+/**
+ * Clones a canvas and permanently burns solid opaque black (#000000) rectangles
+ * onto the pixel buffer for visual PII redaction in Public (No PII) builds.
+ * Never mutates the original cached canvas so Official agency builds remain untouched.
+ */
+export function cloneCanvasWithRedactions(
+  srcCanvas: HTMLCanvasElement,
+  redactions: RedactionRect[],
+): HTMLCanvasElement {
+  if (!redactions || redactions.length === 0) return srcCanvas;
+  const out = document.createElement('canvas');
+  out.width = srcCanvas.width;
+  out.height = srcCanvas.height;
+  const ctx = out.getContext('2d');
+  if (!ctx) return srcCanvas;
+  ctx.drawImage(srcCanvas, 0, 0);
+  ctx.fillStyle = '#000000';
+  for (const rect of redactions) {
+    const px = mapNormalizedRectToCanvasPixels(rect, out.width, out.height, 1);
+    if (px.w > 0 && px.h > 0) {
+      ctx.fillRect(px.x, px.y, px.w, px.h);
+    }
+  }
+  return out;
+}
+

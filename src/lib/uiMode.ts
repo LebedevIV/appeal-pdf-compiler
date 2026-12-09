@@ -18,22 +18,40 @@ export interface UiModeFeatureFlags {
   showAdvancedSourceControls: boolean;
   /** Show manual px/JPEG sliders, PDF template embed checkbox, base disk path, custom CORS proxy, and size breakdown bar */
   showAdvancedCompileControls: boolean;
+  /** Show Build Mode (Compressed/Master), Build Audience (Official/Public), Dual Bundle, and Multi-Volume Split controls */
+  showDualAndVolumeActions: boolean;
+  /** Show 1-click Offline Release ZIP packager button */
+  showReleaseZipExport: boolean;
+  /** Show Visual Canvas PII Redaction editor button on image/PDF sources */
+  showRedactionTools: boolean;
+  /** Show quick Verify PDF (SHA-256) shortcut in top project bar */
+  showPdfInspectorShortcut: boolean;
 }
 
 export function normalizeUiMode(raw: unknown): UiMode {
-  if (typeof raw === 'string' && raw.trim().toLowerCase() === 'simple') {
-    return 'simple';
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (clean === 'simple' || clean === 'basic') {
+      return 'simple';
+    }
+    if (clean === 'advanced' || clean === 'pro' || clean === 'professional') {
+      return 'advanced';
+    }
   }
   return 'advanced';
 }
 
 export function getUiModeFeatures(mode: UiMode): UiModeFeatureFlags {
-  const isAdv = mode === 'advanced';
+  const isPro = mode === 'advanced';
   return {
-    showOfflineHtmlExport: isAdv,
-    showAdvancedAddButtons: isAdv,
-    showAdvancedSectionControls: isAdv,
-    showAdvancedSourceControls: isAdv,
-    showAdvancedCompileControls: isAdv,
+    showOfflineHtmlExport: isPro,
+    showAdvancedAddButtons: isPro,
+    showAdvancedSectionControls: isPro,
+    showAdvancedSourceControls: isPro,
+    showAdvancedCompileControls: isPro,
+    showDualAndVolumeActions: isPro,
+    showReleaseZipExport: isPro,
+    showRedactionTools: isPro,
+    showPdfInspectorShortcut: isPro,
   };
 }

@@ -46,6 +46,19 @@ export interface CloudLink {
   url: string;
 }
 
+export interface RedactionRect {
+  id: string;
+  /** 1-based page number (1 for images, 1..N for PDFs) */
+  page: number;
+  /** Normalized coordinates [0..1] from top-left of rendered page */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Optional editor-only tag (stripped from public PDF templates) */
+  label?: string;
+}
+
 export interface SmartImageCacheEntry {
   maxDim: number;
   bwScan: boolean;
@@ -120,6 +133,8 @@ export interface SourceItem {
     hasBlueStamp: boolean;
     confidence: number;
   };
+  /** Visual PII redaction boxes burned irreversibly into pixels in Public (No PII) builds only */
+  redactions?: RedactionRect[];
   cache: SourceCache;
 }
 
@@ -189,6 +204,7 @@ export interface CompilationResult {
   isUncompressed?: boolean;
   buildAudience?: BuildAudience;
   redactedPiiSectionsCount?: number;
+  redactedPagesCount?: number;
 }
 
 export interface DualBundleResult {
@@ -254,6 +270,7 @@ export interface SerializedSourceMeta {
   rotation?: PageRotationDegrees;
   excluded?: boolean;
   pdfDiagnostics?: PdfLayerDiagnostics;
+  redactions?: RedactionRect[];
 }
 
 export interface SerializedSection {

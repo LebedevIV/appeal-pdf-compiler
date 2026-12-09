@@ -1,0 +1,53 @@
+---
+name: signature-sheets-campaign
+description: Organize a legally defensible collective petition signature campaign using the Two-Tier Signature Sheet + Title Summary Registry system (generate_signature_sheets_html MCP tool), Z-rule closure of unused rows, and 1-bit B&W Flate scanning for compact 2 MB portal uploads. Use when preparing printable signature blanks, coordinating volunteers across neighborhoods/cities, certifying sheets, or digitizing signed pages. Triggers - "signature sheets", "summary registry", "collect signatures", "подписные листы", "сводный реестр", "сбор подписей", "бланк подписей".
+license: MIT
+metadata:
+  author: Lebedev Igor Viktorovich + Gemini
+  standard: agentskills.io
+---
+
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+-->
+
+# Two-Tier Signature Sheets Campaign Workflow
+
+Prepare printable, offline-ready signature blanks and certify collective signatures so officials cannot dismiss them as "blank sheets" or reject late volunteer batches.
+
+## Why Two-Tier Sheets + Summary Registry
+
+1. **Parallel Volunteer Collection:** Every `Signature Sheet No. ___` certifies only the signatures on that specific sheet, enabling independent distribution across buildings, districts, or cities.
+2. **Append Late Signatures Without Re-Certifying:** When extra sheets arrive later, previously closed sheets (`#1`, `#2`, ...) stay untouched — simply append new rows to the Title **Summary Registry (Inventory)**.
+3. **Built-In Administrative Safeguards:** Every sheet carries a 3–6 line petition subject summary above the table, designates a single authorized reply recipient, and includes explicit addressee-only data-protection consent (FZ-152 / GDPR).
+
+## Step-by-Step Procedure
+
+1. **Gather Minimal Campaign Header Fields**
+   - Confirm with the user (in `ru` or `en`):
+     - `addressees` — Named recipient bodies (e.g., Parliamentary Committee, Ministry, Mayor).
+     - `initiator` & `initiatorShort` — Authorized coordinator / reply recipient (or blank mode if filled by hand).
+     - `subject` — Concise 3–6 line summary of the petition core demands.
+     - `rowCount` (default `14`), `registryRowCount` (default `10`), `blankMode` (`true` for handwritten blank lines), and optional `signingDay` / `signingMonth` / `year`.
+
+2. **Generate the Standalone Interactive HTML Blanks**
+   - Call MCP tool `generate_signature_sheets_html({ locale, addressees, initiator, initiatorShort, subject, rowCount, registryRowCount, blankMode, signingDay, signingMonth, year, writeToFile })`.
+   - Alternatively, point the user to the built-in **Templates → Signature Sheets** tab or standalone `templates/universal_signature_sheets.html` (RU) / `templates/en/universal_signature_sheets.html` (EN).
+
+3. **Instruct Volunteers on Physical Closure & Certification**
+   - **Legible entries:** Full name, city + contact (email/phone/address), date, personal wet-ink signature.
+   - **Z-Rule:** Cross out all unused rows diagonally (or with a large `Z`) before certification to prevent post-hoc additions.
+   - **Per-Sheet Certification:** Fill sheet number (`#1`, `#2`, ...), signature count in digits and words (e.g., `6 (six)` / `6 (шесть)`), certifier signature, and date.
+   - **Title Summary Registry:** List all certified sheets in order and record the grand total of sheets and citizen signatures.
+
+4. **Digitize & Compile Compactly for Strict Portal Limits**
+   - Place scans inside a subfolder named `Signature Sheets` / `Подписные листы` (auto-grouped by Appeal PDF Compiler into one composite section with a shifted top banner and automatic `containsPii: true` flag).
+   - Enable **`bwScan: true` (1-bit B&W Flate)** — removes gray paper shadows while preserving **blue ink stamps and handwritten signatures** at ~25–60 KB/page, fitting dozens of signed sheets inside a single 2 MB filing.
+   - Keep `containsPii: true` enabled so **Public (No PII)** builds automatically replace signature sheets with a 1-page privacy redaction notice.
+
+## References
+
+- `templates/universal_signature_sheets.html` & `templates/en/universal_signature_sheets.html`
+- `src/lib/signatureSheetBuilder.ts`
+- `methodology/03-supporters-and-privacy.md` & `methodology/en/03-supporters-and-privacy.md`

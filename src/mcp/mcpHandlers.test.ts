@@ -8,10 +8,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PDFDocument } from 'pdf-lib';
 import {
   MCP_PROTOCOL_VERSION,
   MCP_SERVER_NAME,
+  MCP_SERVER_VERSION,
   handleMcpJsonRpcRequest,
+  handleMcpJsonRpcRequestAsync,
 } from './mcpHandlers';
 
 test('MCP initialize, tools/list, and resources/list respond with valid JSON-RPC 2.0 payloads', () => {
@@ -20,10 +23,11 @@ test('MCP initialize, tools/list, and resources/list respond with valid JSON-RPC
   assert.equal(initRes?.id, 1);
   const initResult = initRes?.result as {
     protocolVersion: string;
-    serverInfo: { name: string };
+    serverInfo: { name: string; version: string };
   };
   assert.equal(initResult.protocolVersion, MCP_PROTOCOL_VERSION);
   assert.equal(initResult.serverInfo.name, MCP_SERVER_NAME);
+  assert.equal(initResult.serverInfo.version, MCP_SERVER_VERSION);
 
   const notif = handleMcpJsonRpcRequest({
     jsonrpc: '2.0',
@@ -33,10 +37,11 @@ test('MCP initialize, tools/list, and resources/list respond with valid JSON-RPC
 
   const toolsRes = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const tools = (toolsRes?.result as { tools: Array<{ name: string }> }).tools;
-  assert.ok(tools.length >= 7);
+  assert.ok(tools.length >= 8);
   assert.ok(tools.some((t) => t.name === 'list_portal_presets'));
   assert.ok(tools.some((t) => t.name === 'build_project_json'));
   assert.ok(tools.some((t) => t.name === 'audit_project_privacy'));
+  assert.ok(tools.some((t) => t.name === 'inspect_pdf_file'));
 
   const resList = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
   const resources = (resList?.result as { resources: Array<{ uri: string }> }).resources;
@@ -156,4 +161,72 @@ test('MCP resources/read serves AI_AGENT_GUIDE.md and portalPresets.json', () =>
   const parsed = JSON.parse(text);
   assert.ok(Array.isArray(parsed.presets));
   assert.ok(parsed.presets.length >= 9);
+});
+
+test('MCP async inspect_pdf_file computes SHA-256, checks portal fit, and validates expected hash', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'appeal-mcp-pdf-'));
+  try {
+    const doc = await PDFDocument.create();
+    doc.addPage([595.28, 841.89]);
+    doc.setTitle('Sample Petition');
+    const pdfBytes = await doc.save();
+    const pdfPath = path.join(tmpDir, 'sample_appeal.pdf');
+    fs.writeFileSync(pdfPath, pdfBytes);
+
+    const firstRes = await handleMcpJsonRpcRequestAsync({
+      jsonrpc: '2.0',
+      id: 30,
+      method: 'tools/call',
+      params: {
+        name: 'inspect_pdf_file',
+        arguments: { pdfFilePath: pdfPath, locale: 'en' },
+      },
+    });
+    const firstPayload = JSON.parse(
+      (firstRes?.result as { content: Array<{ text: string }> }).content[0].text,
+    );
+    assert.equal(firstPayload.ok, true);
+    assert.equal(firstPayload.report.pageCount, 1);
+    assert.equal(firstPayload.report.portalFit.fits2MB, true);
+    assert.equal(firstPayload.report.sha256Hex.length, 64);
+    assert.equal(firstPayload.report.sha256Match, 'not_provided');
+
+    const verifyRes = await handleMcpJsonRpcRequestAsync({
+      jsonrpc: '2.0',
+      id: 31,
+      method: 'tools/call',
+      params: {
+        name: 'inspect_pdf_file',
+        arguments: {
+          pdfFilePath: pdfPath,
+          expectedSha256: firstPayload.report.sha256Hex,
+          locale: 'en',
+        },
+      },
+    });
+    const verifyPayload = JSON.parse(
+      (verifyRes?.result as { content: Array<{ text: string }> }).content[0].text,
+    );
+    assert.equal(verifyPayload.report.sha256Match, 'match');
+
+    const mismatchRes = await handleMcpJsonRpcRequestAsync({
+      jsonrpc: '2.0',
+      id: 32,
+      method: 'tools/call',
+      params: {
+        name: 'inspect_pdf_file',
+        arguments: {
+          pdfFilePath: pdfPath,
+          expectedSha256: '0'.repeat(64),
+          locale: 'en',
+        },
+      },
+    });
+    const mismatchPayload = JSON.parse(
+      (mismatchRes?.result as { content: Array<{ text: string }> }).content[0].text,
+    );
+    assert.equal(mismatchPayload.report.sha256Match, 'mismatch');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

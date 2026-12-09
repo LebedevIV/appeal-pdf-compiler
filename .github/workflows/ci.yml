@@ -40,3 +40,6 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+      - name: E2E smoke check (HTTP, PWA, SSRF, Offline HTML)
+        run: npm run test:e2e

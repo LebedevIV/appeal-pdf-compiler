@@ -10,9 +10,11 @@ import type {
   CompilerSettings,
   PrivacyRisk,
   ProjectConfigExport,
+  RedactionRect,
   SectionItem,
   WebExportFormat,
 } from '../types/compiler';
+import type { PdfInspectionReport } from './pdfInspector';
 import type { AppLocale } from '../i18n/locale';
 import {
   countExcludedItems,
@@ -43,6 +45,7 @@ export interface AgentSourceSummary {
   pageOrientation: SectionItem['sources'][number]['pageOrientation'];
   rotation: number;
   excluded: boolean;
+  redactionsCount: number;
   sourceUrl?: string;
   webExportFormat?: WebExportFormat;
   webFetchStatus?: SectionItem['sources'][number]['webFetchStatus'];
@@ -168,6 +171,72 @@ export interface AgentMultiVolumeCompileResult {
   }>;
 }
 
+export interface AgentReleaseZipResult {
+  ok: boolean;
+  error?: string;
+  fileName?: string;
+  sizeKB?: number;
+  entryPaths?: string[];
+  officialSha256?: string;
+  publicSha256?: string;
+}
+
+export interface AgentPdfInspectResult {
+  ok: boolean;
+  error?: string;
+  report?: PdfInspectionReport;
+}
+
+export interface SafeBrowserAgentLiveState {
+  app: 'Appeal PDF Compiler';
+  apiVersion: string;
+  locale: AppLocale;
+  uiMode: UiMode;
+  activeView: StudioViewId;
+  projectTitle: string;
+  portalLimitKB: number;
+  compileMode: CompileMode;
+  buildAudience: 'official' | 'public_no_pii';
+  autoFit: boolean;
+  isCompiling: boolean;
+  sectionCount: number;
+  compilableSectionCount: number;
+  excludedCounts: AgentStateSnapshot['excludedCounts'];
+  piiCounts: AgentStateSnapshot['piiCounts'];
+  preflightStatus: PreflightReport['status'];
+  preflightBlockers: number;
+  preflightWarnings: number;
+  preflightIssueCodes: string[];
+  privacyRiskCount: number;
+  sections: Array<{
+    index: number;
+    id: number;
+    title: string;
+    sectionKind: 'document' | 'chapter_divider';
+    excluded: boolean;
+    containsPii: boolean;
+    hiddenByPublicMode: boolean;
+    lastSectionKB: number | null;
+    sourceCount: number;
+    modesSummary: string[];
+    redactionsTotal: number;
+  }>;
+  compilation: {
+    totalKB: number;
+    totalPages: number;
+    fitsLimit: boolean;
+    buildAudience: 'official' | 'public_no_pii';
+    sha256Hex: string;
+    isStale: boolean;
+  } | null;
+  automation: {
+    browserApiGlobal: 'window.__APPEAL_COMPILER_API__';
+    webMcpSupportedHint: 'navigator.modelContext';
+    privacyGuarantee: 'No raw petition text, PII fields, or OS disk paths are exposed in this DOM summary.';
+    keyTestIds: Record<string, string>;
+  };
+}
+
 export interface AgentCompressionGuideItem {
   mode: string;
   bestFor: string;
@@ -217,6 +286,7 @@ export interface AppealCompilerAgentApi {
   setSectionExcluded: (sectionId: number, excluded: boolean) => boolean;
   setSectionContainsPii: (sectionId: number, containsPii: boolean) => boolean;
   setSourceExcluded: (sectionId: number, sourceId: number, excluded: boolean) => boolean;
+  setSourceRedactions: (sectionId: number, sourceId: number, rects: RedactionRect[]) => boolean;
   enableAll: () => void;
   reorderSection: (fromIndex: number, toIndex: number) => boolean;
   removeSection: (sectionId: number) => boolean;
@@ -234,12 +304,14 @@ export interface AppealCompilerAgentApi {
   compile: (options?: { mode?: CompileMode; autoFit?: boolean }) => Promise<AgentCompileResult>;
   compileDualBundle: () => Promise<AgentDualBundleCompileResult>;
   compileMultiVolume: (targetLimitKB?: number) => Promise<AgentMultiVolumeCompileResult>;
+  exportReleaseZip: () => Promise<AgentReleaseZipResult>;
+  inspectCurrentPdf: (expectedSha256?: string) => Promise<AgentPdfInspectResult>;
   downloadPdf: () => boolean;
   undo: () => boolean;
   redo: () => boolean;
 }
 
-export const AGENT_API_VERSION = '1.0.0';
+export const AGENT_API_VERSION = '1.2.0';
 
 export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
   const presets = getPortalPresets(locale).map((p) => ({
@@ -313,6 +385,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'setSectionExcluded(sectionId, excluded)',
       'setSectionContainsPii(sectionId, containsPii)',
       'setSourceExcluded(sectionId, sourceId, excluded)',
+      'setSourceRedactions(sectionId, sourceId, rects)',
       'enableAll()',
       'reorderSection(fromIndex, toIndex)',
       'removeSection(sectionId)',
@@ -324,6 +397,8 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'compile({ mode?, autoFit? })',
       'compileDualBundle()',
       'compileMultiVolume(targetLimitKB?)',
+      'exportReleaseZip()',
+      'inspectCurrentPdf(expectedSha256?)',
       'downloadPdf()',
       'undo()',
       'redo()',
@@ -415,6 +490,7 @@ export function buildAgentStateSnapshot(params: {
         pageOrientation: src.pageOrientation || 'inherit',
         rotation: normalizePageRotation(src.rotation),
         excluded: isSourceExcluded(src),
+        redactionsCount: Array.isArray(src.redactions) ? src.redactions.length : 0,
         ...(src.sourceUrl ? { sourceUrl: src.sourceUrl } : {}),
         ...(src.webExportFormat ? { webExportFormat: src.webExportFormat } : {}),
         ...(src.webFetchStatus ? { webFetchStatus: src.webFetchStatus } : {}),
@@ -450,6 +526,87 @@ export function buildAgentStateSnapshot(params: {
           isStale: isCompilationStale,
         }
       : null,
+  };
+}
+
+/**
+ * Privacy-safe live state summary serialized into `<script id="appeal-agent-live-state" type="application/json">`
+ * for read-only browser side-panel AI assistants (Chrome Gemini, Edge Copilot, Comet, Dia, etc.).
+ * Strictly omits raw petition text, banner notes, OS disk paths, custom proxy URLs, and full URLs.
+ */
+export function buildSafeDomLiveState(snapshot: AgentStateSnapshot): SafeBrowserAgentLiveState {
+  return {
+    app: 'Appeal PDF Compiler',
+    apiVersion: snapshot.apiVersion,
+    locale: snapshot.locale,
+    uiMode: snapshot.uiMode,
+    activeView: snapshot.activeView,
+    projectTitle: snapshot.projectTitle,
+    portalLimitKB: snapshot.settings.targetLimitKB,
+    compileMode: snapshot.settings.compileMode ?? 'compressed',
+    buildAudience: snapshot.settings.buildAudience ?? 'official',
+    autoFit: Boolean(snapshot.settings.autoFit),
+    isCompiling: snapshot.isCompiling,
+    sectionCount: snapshot.sections.length,
+    compilableSectionCount: snapshot.sections.filter((s) => s.compilable).length,
+    excludedCounts: snapshot.excludedCounts,
+    piiCounts: snapshot.piiCounts,
+    preflightStatus: snapshot.preflight.status,
+    preflightBlockers: snapshot.preflight.blockerCount,
+    preflightWarnings: snapshot.preflight.warnCount,
+    preflightIssueCodes: snapshot.preflight.issues.map((i) => i.code),
+    privacyRiskCount: snapshot.privacyRisks.length,
+    sections: snapshot.sections.map((s) => ({
+      index: s.index,
+      id: s.id,
+      title: s.title,
+      sectionKind: s.sectionKind,
+      excluded: s.excluded,
+      containsPii: s.containsPii,
+      hiddenByPublicMode: s.hiddenByPublicMode,
+      lastSectionKB: s.lastSectionKB,
+      sourceCount: s.sources.length,
+      modesSummary: Array.from(
+        new Set(
+          s.sources
+            .filter((src) => !src.excluded)
+            .map((src) => (src.bwScan ? 'bw_1bit' : src.mode)),
+        ),
+      ),
+      redactionsTotal: s.sources.reduce((acc, src) => acc + src.redactionsCount, 0),
+    })),
+    compilation: snapshot.compilation
+      ? {
+          totalKB: snapshot.compilation.totalKB,
+          totalPages: snapshot.compilation.totalPages,
+          fitsLimit: snapshot.compilation.totalKB <= snapshot.settings.targetLimitKB,
+          buildAudience: snapshot.compilation.buildAudience,
+          sha256Hex: snapshot.compilation.sha256Hex,
+          isStale: snapshot.compilation.isStale,
+        }
+      : null,
+    automation: {
+      browserApiGlobal: 'window.__APPEAL_COMPILER_API__',
+      webMcpSupportedHint: 'navigator.modelContext',
+      privacyGuarantee:
+        'No raw petition text, PII fields, or OS disk paths are exposed in this DOM summary.',
+      keyTestIds: {
+        simpleModeBtn: 'ui-mode-simple-btn',
+        proModeBtn: 'ui-mode-advanced-btn',
+        compileBtn: 'compile-pdf-btn',
+        downloadBtn: 'download-pdf-btn',
+        copyShaBtn: 'copy-sha256-quick-btn',
+        batchExportDrawer: 'batch-export-menu-btn',
+        dualBundleBtn: 'compile-dual-bundle-btn',
+        splitVolumesBtn: 'split-volumes-btn',
+        releaseZipBtn: 'export-release-zip-btn',
+        verifyPdfBtn: 'verify-pdf-shortcut-btn',
+        addMoreSectionsBtn: 'add-more-sections-btn',
+        section3PreviewTab: 'section3-tab-preview',
+        section3SummaryTab: 'section3-tab-summary',
+        section3WebformTab: 'section3-tab-webform',
+      },
+    },
   };
 }
 

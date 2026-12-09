@@ -236,10 +236,11 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   Live Web URLs, Custom CORS Proxy &amp; 1-Click Direct Download
                 </strong>{' '}
                 — paste a public Google Docs / Sheets / Slides URL (Viewer access) in{' '}
-                <em>Advanced</em> mode. On the local server (<code className="font-mono">npm run dev</code>),
-                built-in SSRF-hardened proxying fetches Vector PDF or Compact Vector HTML
-                automatically. Inside standalone offline HTML, you can optionally point{' '}
-                <em>Custom CORS Proxy URL</em> to your local server (
+                <em>Pro</em> mode (under <strong>+ More</strong>). On the local server (
+                <code className="font-mono">npm run dev</code>), built-in SSRF-hardened proxying
+                fetches Vector PDF or Compact Vector HTML automatically. Inside standalone offline
+                HTML, you can optionally point <em>Custom CORS Proxy URL</em> (under the collapsible{' '}
+                <em>Paths &amp; Proxy</em> spoiler) to your local server (
                 <code className="font-mono">http://127.0.0.1:3000/api/fetch-web-doc</code>) or your
                 own HTTPS Cloudflare Worker, or click the 1-click{' '}
                 <strong>Download directly (PDF / HTML)</strong> link shown on any CORS alert.
@@ -284,12 +285,14 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 <strong className="text-slate-900">
                   Веб-ссылки, свой CORS-прокси и скачивание в 1 клик
                 </strong>{' '}
-                — в <em>Продвинутом</em> режиме можно подключать публичные ссылки Google Docs /
-                Sheets / Slides («Все, у кого есть ссылка: Читатель»). При запуске через сервер (
-                <code className="font-mono">npm run dev</code>) загрузка идёт через встроенный
-                прокси. В автономном HTML можно указать свой <em>CORS-прокси URL</em> (например,
-                локальный <code className="font-mono">http://127.0.0.1:3000/api/fetch-web-doc</code>{' '}
-                или личный HTTPS Cloudflare Worker) либо нажать кнопку{' '}
+                — в <em>Профессиональном</em> режиме (меню <strong>«+ Ещё»</strong>) можно
+                подключать публичные ссылки Google Docs / Sheets / Slides («Все, у кого есть ссылка:
+                Читатель»). При запуске через сервер (<code className="font-mono">npm run dev</code>)
+                загрузка идёт через встроенный SSRF-защищённый прокси. В автономном HTML можно
+                указать свой <em>CORS-прокси URL</em> (в свёрнутом спойлере{' '}
+                <em>«Пути и прокси»</em>) — например, локальный{' '}
+                <code className="font-mono">http://127.0.0.1:3000/api/fetch-web-doc</code> или
+                личный HTTPS Cloudflare Worker — либо нажать{' '}
                 <strong>«Скачать напрямую (PDF / HTML)»</strong> прямо в уведомлении об ошибке CORS.
               </li>
               <li>
@@ -493,9 +496,46 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 or audiences.
               </li>
               <li>
-                <strong className="text-slate-900">Single-File Appeal_Compiler_Local.html</strong>{' '}
-                — bundles the full UI, PDF engine, DejaVu Sans Unicode/Cyrillic fonts, and SHA-256
-                hashing into one HTML file. Double-click locally with zero internet or server.
+                <strong className="text-slate-900">
+                  Visual PII Redaction (Irreversible Burn-In for Public Builds)
+                </strong>{' '}
+                — in <em>Pro</em> mode, click <strong>Redact PII</strong> on any image or PDF page
+                to draw permanent black redaction boxes over phone numbers, home addresses, or
+                signatures. Boxes are burned directly into raster pixels during{' '}
+                <em>Public (No PII)</em> builds while leaving your original files and Official
+                agency PDF completely untouched.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  1-Click Release ZIP &amp; Local SHA-256 PDF Verifier
+                </strong>{' '}
+                — open the <strong>Batch Export</strong> spoiler in the right compile dock to export
+                a complete offline <strong>Release ZIP</strong> (Official + Public PDF, SHA-256
+                inventory, portal web-form text, sanitized project JSON, and{' '}
+                <code className="font-mono">MANIFEST.json</code>). Click{' '}
+                <strong>Verify PDF</strong> (or open <em>Privacy → PDF Verifier</em>) to compute
+                local SHA-256 hashes, check 2/5/10 MB portal fit, inspect bookmarks, and audit PDF
+                metadata for disk-path or PII leaks.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  Installable Offline App (PWA) &amp; Single-File Appeal_Compiler_Local.html
+                </strong>{' '}
+                — install the studio directly to your desktop or home screen via the header{' '}
+                <strong>Install App</strong> button for offline PWA use, or export a single portable{' '}
+                <code className="font-mono">Appeal_Compiler_Local.html</code> (embedded DejaVu
+                Sans fonts + PDF engine) that opens via double-click with zero internet.
+              </li>
+              <li>
+                <strong className="text-slate-900">
+                  3-Tab Results, Quick SHA Copy, Split-Screen Bar &amp; Global Drag &amp; Drop
+                </strong>{' '}
+                — compiled results are cleanly organized into 3 tabs (<em>Preview / SHA-256 / Web-Form</em>)
+                with a 1-click <code className="font-mono">SHA</code> copy button in the sticky
+                compile bar, collapsible Cloud Mirrors summary strips, a dedicated sticky bottom bar
+                for narrow split-screen windows (<code className="font-mono">&lt; 1024px</code>),
+                and safe window-wide drag &amp; drop (dropping anywhere adds files cleanly without
+                accidentally navigating the browser tab away).
               </li>
               <li>
                 <strong className="text-slate-900">Instant Search, Status Filters &amp; Collapsible Cards</strong>{' '}
@@ -530,68 +570,75 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 </strong>{' '}
                 — когда группе поддержки или СМИ нужно передать обращение без подписных листов и
                 персональных данных (ФЗ № 152-ФЗ), переключите аудиторию на{' '}
-                <em>«Публичная (без ПДн)»</em> или нажмите{' '}
-                <strong>«Собрать оба: Ведомству + Без ПДн»</strong> — компилятор за один проход
-                подготовит и полный файл для приёмной, и очищенный{' '}
-                <code className="font-mono">_PUBLIC_NO_PII.pdf</code>.
+                <em>«Публичная (без ПДн)»</em> или откройте блок <strong>«Пакетный экспорт»</strong>{' '}
+                → <strong>«Ведомству + Без ПДн»</strong> — компилятор за один проход подготовит и
+                полный файл для приёмной, и очищенный <code className="font-mono">_PUBLIC_NO_PII.pdf</code>.
               </li>
               <li>
                 <strong className="text-slate-900">
-                  Помощник текста веб-анкеты (счётчик 55 000 зн. Госдумы и др.)
+                  Визуальная замазка ПДн (необратимое вжигание в публичный PDF)
                 </strong>{' '}
-                — в блоке 3 автоматически извлекается чистый текст без разметки из основного
-                обращения (DOCX, HTML, PDF, Google Doc или текста), приклеивается SHA-256 опись,
-                отображается живой счётчик символов против лимита выбранной приёмной и кнопка
-                копирования в 1 клик.
+                — в <em>Профессиональном</em> режиме нажмите <strong>«Замазка ПДн»</strong> на любом
+                скане или PDF-странице, чтобы нарисовать чёрные маски поверх телефонов, адресов или
+                подписей. В <em>Публичной (без ПДн)</em> сборке области намертво вжигаются в пиксели
+                (с сохранением исходных файлов и официального PDF для ведомства нетронутыми).
               </li>
               <li>
                 <strong className="text-slate-900">
-                  Авторазбиение на тома (Том 1 из N ≤ лимита приёмной)
+                  Релиз-архив ZIP в 1 клик и локальный SHA-256 Верификатор PDF
                 </strong>{' '}
-                — если сверхбольшое досье не помещается в один файл (или вы хотите сохранить
-                высокую чёткость сканов без сильного сжатия), нажмите{' '}
-                <strong>«На тома ≤ лимит»</strong>: компилятор разобьёт пакет по границам разделов
-                (а при необходимости и постранично) на тома{' '}
-                <code className="font-mono">Том_1_из_N.pdf</code>, пронумерует листы каждого тома и
-                сформирует общую сводную SHA-256 опись всех томов.
+                — в блоке <strong>«Пакетный экспорт»</strong> доступен экспорт готового офлайн-архива{' '}
+                <strong>«Релиз ZIP»</strong> (Официальный + Публичный PDF, SHA-256 опись, текст
+                веб-анкеты, очищенный JSON проекта и <code className="font-mono">MANIFEST.json</code>).
+                Кнопка <strong>«Проверить PDF»</strong> (или вкладка <em>Приватность → Верификатор</em>)
+                локально вычисляет SHA-256, сверяет его с эталоном, проверяет лимиты 2/5/10 МБ,
+                закладки и ищет утечки путей ПК или ПДн в метаданных.
               </li>
               <li>
-                <strong className="text-slate-900">Выключатели разделов и элементов</strong> —
-                позволяют точечно и временно исключить любой раздел, главу или отдельный файл
-                (карточка и строка в меню подсвечиваются серым) без удаления, чтобы быстро собирать
-                версии под разные ведомства или аудитории.
+                <strong className="text-slate-900">
+                  Помощник текста веб-анкеты и авторазбиение на тома (Том 1 из N)
+                </strong>{' '}
+                — во вкладке <em>«Веб-анкета»</em> блока результатов извлекается чистый текст
+                основного обращения со счётчиком символов (55 000 зн. Госдумы и др.) и SHA-256
+                описью. Для сверхбольших досье нажмите <strong>«На тома ≤ лимит»</strong> — пакет
+                разобьётся на последовательные тома <code className="font-mono">Том_1_из_N.pdf</code>{' '}
+                с общей сводной SHA-256 описью.
               </li>
               <li>
-                <strong className="text-slate-900">Автономный файл Appeal_Compiler_Local.html</strong>{' '}
-                — содержит весь интерфейс, PDF-движок, кириллические шрифты DejaVu Sans и расчёт
-                SHA-256 внутри одной страницы. Открывается двойным кликом в браузере без интернета и
-                сервера (соблюдение ФЗ № 152-ФЗ).
+                <strong className="text-slate-900">
+                  Установка как PWA-приложение и автономный Appeal_Compiler_Local.html
+                </strong>{' '}
+                — установите студию на рабочий стол кнопкой <strong>«Установить»</strong> в шапке
+                для мгновенной офлайн-работы без сервера или экспортируйте единый автономный файл{' '}
+                <code className="font-mono">Appeal_Compiler_Local.html</code> со встроенными
+                шрифтами DejaVu Sans и PDF-движком.
               </li>
               <li>
-                <strong className="text-slate-900">Быстрый поиск, фильтры и сворачивание карточек</strong>{' '}
-                — в больших пакетах ищите по названиям разделов, именам файлов, путям на диске и URL,
-                отбирайте нужные блоки (<em>Все / Не привязаны / ПДн / Исключены</em>) и сворачивайте
-                карточки кнопкой <em>«Свернуть все»</em> (переход из левого меню автоматически разворачивает
-                нужный раздел).
+                <strong className="text-slate-900">
+                  3 вкладки результатов, быстрый копир SHA, нижняя панель Split-Screen и защита Drag &amp; Drop
+                </strong>{' '}
+                — результаты компиляции аккуратно разложены по 3 вкладкам (<em>Превью / SHA-256 / Веб-анкета</em>),
+                в узкой док-панели сборки появилась кнопка быстрого копирования{' '}
+                <code className="font-mono">SHA</code>, облачные зеркала свёрнуты в компактную
+                полосу, на узких экранах (<code className="font-mono">&lt; 1024px</code>) работает
+                нижняя панель сборки, а перетаскивание файлов принимается по всему окну без риска
+                случайного ухода со страницы.
               </li>
               <li>
-                <strong className="text-slate-900">Умный ввод лимита КБ/МБ, Предполётная проверка и Лупа превью</strong>{' '}
-                — вводите лимит приёмной свободно в КБ или МБ (например, <code className="font-mono">3500</code>{' '}
-                или <code className="font-mono">3,5 мб</code> — значение фиксируется по Enter или при
-                уходе с поля), контролируйте готовность пакета в панели{' '}
-                <strong>«Предполётная проверка»</strong> с переходом к проблемным разделам в 1 клик,
-                а также кликайте по растровому превью (или кнопке <em>«Увеличить»</em>) для
-                полноэкранного осмотра печатей и подписей (<code className="font-mono">Вписать / 100% / 150%</code>,{' '}
-                <code className="font-mono">← / →</code>, <code className="font-mono">Esc</code>).
+                <strong className="text-slate-900">Быстрый поиск, фильтры, Предполётная проверка и Лупа превью</strong>{' '}
+                — ищите по названиям, именам файлов, путям и URL, фильтруйте разделы (<em>Все / Не привязаны / ПДн / Исключены</em>),
+                свободно вводите лимит в КБ или МБ (<code className="font-mono">3,5 мб</code>),
+                проверяйте готовность в <strong>«Предполётной проверке»</strong> и открывайте
+                растровые страницы в полноэкранной лупе (<code className="font-mono">Вписать / 100% / 150%</code>,{' '}
+                <code className="font-mono">← / → / Esc</code>).
               </li>
               <li>
                 <strong className="text-slate-900">
                   <Keyboard className="mr-1 inline h-3.5 w-3.5 text-slate-700" aria-hidden="true" />
                   Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) и Ctrl+Enter
                 </strong>{' '}
-                — мгновенная отмена и повтор любых структурных изменений (удаление, перемещение,
-                объединение, выключатели, ПДн) без повторного выбора файлов, а{' '}
-                <code className="font-mono">Ctrl+Enter</code> запускает компиляцию PDF.
+                — мгновенная отмена и повтор любых структурных изменений без повторного выбора
+                файлов, а <code className="font-mono">Ctrl+Enter</code> запускает компиляцию PDF.
               </li>
             </ul>
           )}
@@ -605,15 +652,15 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
             <SlidersHorizontal className="h-4 w-4 text-sky-700" aria-hidden="true" />
             <h2>
               {t(
-                'Режимы интерфейса: Простой и Продвинутый (переключатель в верхней панели)',
-                'Interface Modes: Simple vs. Advanced (Toolbar Switch)',
+                'Режимы интерфейса: Простой и Профессиональный (переключатель в шапке слева от RU | EN)',
+                'Interface Modes: Simple vs. Pro (Header Switch Left of RU | EN)',
               )}
             </h2>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-600">
             {t(
-              'Переключатель «Простой | Продвинутый» в панели проекта позволяет скрыть редкие инженерные опции, оставив чистый и понятный мастер для быстрой сборки пакета. Все настройки проекта сохраняются при переключении.',
-              'The Simple | Advanced switch in the project toolbar lets you hide specialized engineering controls for a clean, focused workflow while keeping every underlying project setting intact.',
+              'Переключатель «Простой | Профессиональный» в верхней шапке (левее выбора языка) скрывает редкие инженерные опции, оставляя чистый и понятный мастер для быстрой сборки пакета. Все настройки проекта и маски замазки сохраняются при переключении.',
+              'The Simple | Pro switch in the top header (just left of the language switcher) hides specialized engineering controls for a calm, focused workflow while preserving every project setting and PII redaction box intact.',
             )}
           </p>
           <div className="mt-3 overflow-x-auto">
@@ -625,25 +672,25 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                     {t('Простой режим', 'Simple Mode')}
                   </th>
                   <th className="px-3 py-2 font-semibold">
-                    {t('Дополнительно в Продвинутом режиме', 'Added in Advanced Mode')}
+                    {t('Дополнительно в Профессиональном режиме', 'Added in Pro Mode')}
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-600">
                 <tr>
                   <td className="px-3 py-2 font-medium text-slate-900">
-                    {t('Добавление материалов', 'Adding Sources')}
+                    {t('Добавление материалов и верхняя панель', 'Adding Sources & Project Bar')}
                   </td>
                   <td className="px-3 py-2">
                     {t(
-                      'Открыть папку (в т.ч. Google Диск / Яндекс Диск), Перетаскивание файлов, + Вставить (Docs/Word), + Текст, Undo/Redo, Поиск и фильтры',
-                      'Open folder (incl. Google Drive / Yandex.Disk), Drag & drop files, + Paste (Docs/Word), + Text, Undo/Redo, Search & filters',
+                      'Открыть папку (в т.ч. Google Диск / Яндекс Диск), Глобальное перетаскивание в окно, + Вставить (Docs/Word), + Текст, Undo/Redo, Поиск и фильтры',
+                      'Open folder (incl. Google Drive / Yandex.Disk), Global window Drag & Drop, + Paste (Docs/Word), + Text, Undo/Redo, Search & filters',
                     )}
                   </td>
                   <td className="px-3 py-2">
                     {t(
-                      '+ Google Doc / URL, + Составное приложение, + Глава-разделитель, экспорт «Локальный HTML»',
-                      '+ Google Doc / URL, + Composite appendix, + Chapter divider, Offline HTML export',
+                      'Меню «+ Ещё» (+ Google Doc / URL, + Составное приложение, + Глава-разделитель), кнопка «Проверить PDF (SHA-256)», экспорт «Локальный HTML»',
+                      '+ More menu (+ Google Doc / URL, + Composite appendix, + Chapter divider), Verify PDF (SHA-256) shortcut, Offline HTML export',
                     )}
                   </td>
                 </tr>
@@ -653,31 +700,31 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   </td>
                   <td className="px-3 py-2">
                     {t(
-                      'Вкл/выкл раздела, метка ПДн, добавление файлов / буфера / текста, авто-подсказка 1-бит Ч/Б скана, сортировка, сворачивание',
+                      'Вкл/выкл раздела, метка ПДн, добавление файлов / буфера / текста, переключатель и авто-подсказка 1-бит Ч/Б скана, сортировка, сворачивание',
                       'Exclude toggle, PII shield, add files / paste / text, 1-bit B&W scan toggle & suggestion, reorder, collapse',
                     )}
                   </td>
                   <td className="px-3 py-2">
                     {t(
-                      'Ориентация и поворот 90°, диапазон страниц, ручной выбор режима PDF (Вектор/Умное/Гибрид), рамка «Досье», «Зеркала», полные пути на диске, скачивание 1 раздела, вынос ↗',
-                      'Orientation & 90° rotation, page range, per-file PDF compression mode, Page-1 Dossier, Cloud Mirrors, full OS disk paths, single-section PDF download, extract ↗',
+                      'Визуальная «Замазка ПДн», ориентация и поворот 90°, диапазон страниц, ручной режим PDF (Вектор/Умное/Гибрид), рамка «Досье», сворачиваемые «Зеркала», полные пути на диске, скачивание 1 раздела, вынос ↗',
+                      'Visual Redact PII editor, orientation & 90° rotation, page range, per-file PDF compression mode, Page-1 Dossier, collapsible Cloud Mirrors, full OS disk paths, single-section PDF download, extract ↗',
                     )}
                   </td>
                 </tr>
                 <tr>
                   <td className="px-3 py-2 font-medium text-slate-900">
-                    {t('Сборка и сжатие', 'Compilation & Budget')}
+                    {t('Сборка, экспорт и результаты', 'Compilation, Batch Export & Results')}
                   </td>
                   <td className="px-3 py-2">
                     {t(
-                      'Аудитория (Для ведомства / Без ПДн), Ведомству + Без ПДн, Разбиение на тома ≤ лимита, Выбор приёмной и умный лимит КБ/МБ, Автоподгон, Предполётная проверка, Помощник веб-анкеты (счётчик зн.), Лупа превью, SHA-256 опись',
-                      'Build Audience (Official / Public No PII), Official + No PII, Split into Volumes ≤ limit, Portal preset & smart KB/MB limit, Auto-fit, Pre-Flight Check, Portal Web-Form Helper (char counter), Page Zoom Lightbox, SHA-256 inventory',
+                      'Выбор приёмной и умный лимит КБ/МБ, Автоподгон, Предполётная проверка, 3 вкладки результатов (Превью + Лупа, SHA-256 + быстрый копир SHA, Веб-анкета со счётчиком зн.)',
+                      'Portal preset & smart KB/MB limit, Auto-fit, Pre-Flight Check, 3-tab Results (Preview + Zoom Lightbox, SHA-256 + quick SHA copy, Portal Web-Form Helper)',
                     )}
                   </td>
                   <td className="px-3 py-2">
                     {t(
-                      'Ручные ползунки разрешения (px) и JPEG, Карта веса по разделам, Вшивание шаблона в PDF, Базовый путь на диске, Свой CORS-прокси URL',
-                      'Manual pixel width & JPEG sliders, Size Budget Breakdown chart, Embed template in PDF, Base disk folder path, Custom CORS Proxy URL',
+                      'Режим (Сжатый / Эталон), Аудитория (Ведомству / Без ПДн), Пакетный экспорт (Оба PDF, На тома ≤ лимит, Релиз ZIP), ручные ползунки px/JPEG, Карта веса, Вшивание шаблона в PDF, спойлер «Пути и прокси»',
+                      'Build Mode (Compressed / Master), Audience (Official / Public No PII), Batch Export (Official + Public, Split ≤ limit, Release ZIP), manual px/JPEG sliders, Size Budget Breakdown, Embed template in PDF, Paths & Proxy spoiler',
                     )}
                   </td>
                 </tr>
@@ -686,13 +733,16 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
           </div>
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5 md:col-span-2">
+        <section
+          data-testid="help-ai-agents-card"
+          className="rounded-lg border border-slate-200 bg-white p-5 md:col-span-2"
+        >
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
             <Globe className="h-4 w-4 text-[#0f2942]" aria-hidden="true" />
             <h2>
               {t(
-                'Универсальность для любых стран, ИИ-агенты и лицензия MIT',
-                'Universal Worldwide Civic Use, AI-Agent Automation API & MIT License',
+                'Эталонный ИИ-слой: локальный HTML + WebMCP, независимый stdio MCP, скилы и MIT',
+                'AI-Native Local-First Standard: Offline HTML + WebMCP, Portless stdio MCP, Skills & MIT',
               )}
             </h2>
           </div>
@@ -700,40 +750,56 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
             <div className="mt-3 grid grid-cols-1 gap-3 text-xs leading-relaxed text-slate-600 md:grid-cols-2">
               <div className="space-y-2">
                 <p>
-                  <strong className="text-slate-900">Built for Any Jurisdiction Worldwide:</strong>{' '}
-                  Select from the open community portal presets catalog (
-                  <code className="font-mono">RU / EU / US / UK / KZ</code> in{' '}
-                  <code className="font-mono">src/data/portalPresets.json</code>). After compiling,
-                  inspect the <strong>Size Budget Breakdown</strong> bar to see which sections take
-                  the most KB and apply 1-click optimizations (including automatic{' '}
-                  <strong>Document Scan / Blue Stamp</strong> 1-bit B&amp;W suggestions on scanned
-                  exhibits). Use the <strong>Templates → Rebuttal Matrix (2nd Wave)</strong> tab if
-                  an agency sends a formal brush-off.
+                  <strong className="text-slate-900">
+                    Browser-Native AI Layer (Works Online on <code className="font-mono">:3000</code>,
+                    PWA &amp; Standalone Offline <code className="font-mono">Appeal_Compiler_Local.html</code>):
+                  </strong>{' '}
+                  Even when opened directly as a local single-file HTML (zero Node.js, zero server,
+                  zero terminal), the page embeds a complete AI layer: a JSON-LD{' '}
+                  <code className="font-mono">SoftwareApplication</code> passport, a privacy-safe
+                  live state JSON (<code className="font-mono">#appeal-agent-live-state</code> —
+                  strictly omitting petition text, PII notes, disk paths, and proxy URLs),
+                  accessible <code className="font-mono">aria-label</code> /{' '}
+                  <code className="font-mono">data-testid</code> controls, progressive{' '}
+                  <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
+                  11 tools), and <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.2.0</code>: compile, Dual Bundle, Multi-Volume,{' '}
+                  <code className="font-mono">setSourceRedactions</code>,{' '}
+                  <code className="font-mono">exportReleaseZip</code>,{' '}
+                  <code className="font-mono">inspectCurrentPdf</code>).
                 </p>
                 <p>
-                  <strong className="text-slate-900">Need Help? Ask Your AI Assistant:</strong>{' '}
-                  Point any AI assistant to <code className="font-mono">AI_AGENT_GUIDE.md</code> or{' '}
-                  <code className="font-mono">/llms.txt</code> in the repository — it contains the
-                  complete compression decision matrix, project JSON schema, and step-by-step civic
-                  instructions in machine-readable form.
+                  <strong className="text-slate-900">Universal Worldwide Civic Use:</strong> Select
+                  from the open community portal presets catalog (
+                  <code className="font-mono">RU / EU / US / UK / KZ</code> in{' '}
+                  <code className="font-mono">src/data/portalPresets.json</code>), inspect the{' '}
+                  <strong>Size Budget Breakdown</strong>, and use{' '}
+                  <strong>Templates → Rebuttal Matrix (2nd Wave)</strong> if an agency sends a
+                  formal brush-off.
                 </p>
               </div>
               <div className="space-y-2">
                 <p>
                   <strong className="text-slate-900">
-                    Browser API &amp; Local <code className="font-mono">stdio</code> MCP Server:
+                    Independent Portless <code className="font-mono">stdio</code> MCP Server &amp;
+                    Portable Skills (Not Bound to Port <code className="font-mono">3000</code>):
                   </strong>{' '}
-                  External browser agents can drive the studio directly via{' '}
-                  <code className="font-mono">window.__APPEAL_COMPILER_API__</code> (including
-                  inside offline <code className="font-mono">Appeal_Compiler_Local.html</code>). For
-                  local IDE/CLI agents (Claude Desktop, Gemini CLI, Cursor), run{' '}
-                  <code className="font-mono">npm run mcp</code> — a zero-dependency{' '}
-                  <code className="font-mono">stdio</code> MCP server (7 tools, 3 resources, zero
-                  open network ports and no mutating HTTP API).
+                  Starting the web server (<code className="font-mono">npm run dev</code> / port{' '}
+                  <code className="font-mono">3000</code>) intentionally <strong>never</strong>{' '}
+                  exposes MCP over HTTP/TCP (blocking cross-site <code className="font-mono">localhost</code>{' '}
+                  CSRF attacks). For desktop/IDE agents (Claude Desktop, Gemini CLI, Cursor, Codex),
+                  the client spawns <code className="font-mono">npm run mcp</code> independently
+                  over <code className="font-mono">stdin/stdout</code> (8 tools including{' '}
+                  <code className="font-mono">inspect_pdf_file</code>, 3 resources, zero open
+                  ports — works even with port <code className="font-mono">3000</code> stopped),
+                  paired with <code className="font-mono">AI_AGENT_GUIDE.md</code>,{' '}
+                  <code className="font-mono">/llms.txt</code>, <code className="font-mono">AGENTS.md</code>,
+                  and 5 portable <code className="font-mono">agentskills.io</code> workflows in{' '}
+                  <code className="font-mono">.agents/skills/</code>.
                 </p>
                 <p>
                   <strong className="text-slate-900">Open-Source MIT License:</strong> Free to use,
-                  adapt, fork, and integrate worldwide.{' '}
+                  adapt, fork, and adopt as a local-first AI-ready web blueprint worldwide.{' '}
                   <span className="font-medium text-slate-800">
                     Copyright © 2026 Lebedev Igor Viktorovich + Gemini.
                   </span>
@@ -744,39 +810,57 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
             <div className="mt-3 grid grid-cols-1 gap-3 text-xs leading-relaxed text-slate-600 md:grid-cols-2">
               <div className="space-y-2">
                 <p>
+                  <strong className="text-slate-900">
+                    Браузерный ИИ-слой (работает на <code className="font-mono">:3000</code>, в PWA
+                    и автономно в <code className="font-mono">Appeal_Compiler_Local.html</code>):
+                  </strong>{' '}
+                  даже при открытии локального HTML-файла без Node.js и сервера страница уже
+                  содержит полный ИИ-слой для боковых ИИ-чатов браузера: паспорт JSON-LD{' '}
+                  <code className="font-mono">SoftwareApplication</code>, приватный live-снимок (
+                  <code className="font-mono">#appeal-agent-live-state</code> — без текста
+                  обращений, заметок ПДн, путей диска и прокси), семантические{' '}
+                  <code className="font-mono">aria-label</code> /{' '}
+                  <code className="font-mono">data-testid</code>, прогрессивный{' '}
+                  <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
+                  11 инструментов) и <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.2.0</code>: компиляция, оба PDF, тома,{' '}
+                  <code className="font-mono">setSourceRedactions</code>,{' '}
+                  <code className="font-mono">exportReleaseZip</code>,{' '}
+                  <code className="font-mono">inspectCurrentPdf</code>).
+                </p>
+                <p>
                   <strong className="text-slate-900">Универсальная методика для любых стран мира:</strong>{' '}
                   выбирайте приёмные из открытого международного каталога пресетов (
                   <code className="font-mono">RU / EU / US / UK / KZ</code> в{' '}
-                  <code className="font-mono">src/data/portalPresets.json</code>). После компиляции
-                  смотрите <strong>Карту веса по разделам</strong> и применяйте оптимизации в 1
-                  клик (включая авто-подсказку <strong>1-бит Ч/Б</strong> для распознанных сканов с
-                  синими печатями). Если ведомство прислало формальную отписку — используйте шаблон{' '}
-                  <strong>Шаблоны → Разбор отписки (2-я волна)</strong>.
-                </p>
-                <p>
-                  <strong className="text-slate-900">Подсказки через любого ИИ-агента:</strong> если
-                  трудно разобраться в настройках, передайте своему ИИ-ассистенту файл{' '}
-                  <code className="font-mono">AI_AGENT_GUIDE.md</code> или{' '}
-                  <code className="font-mono">/llms.txt</code> — там в структурированном виде
-                  описаны назначение мастера, матрица режимов сжатия и пошаговые сценарии.
+                  <code className="font-mono">src/data/portalPresets.json</code>), смотрите{' '}
+                  <strong>Карту веса по разделам</strong> и используйте шаблон{' '}
+                  <strong>Шаблоны → Разбор отписки (2-я волна)</strong> при формальных отписках.
                 </p>
               </div>
               <div className="space-y-2">
                 <p>
                   <strong className="text-slate-900">
-                    Браузерный API и локальный <code className="font-mono">stdio</code> MCP-сервер:
+                    Независимый <code className="font-mono">stdio</code> MCP без портов и скилы
+                    (разделён с портом <code className="font-mono">3000</code>):
                   </strong>{' '}
-                  браузерные ИИ-агенты управляют мастером через{' '}
-                  <code className="font-mono">window.__APPEAL_COMPILER_API__</code> (в том числе
-                  внутри офлайн-файла <code className="font-mono">Appeal_Compiler_Local.html</code>
-                  ). Для локальных агентов в IDE/терминале (Claude Desktop, Gemini CLI, Cursor)
-                  доступна команда <code className="font-mono">npm run mcp</code> — локальный{' '}
-                  <code className="font-mono">stdio</code> MCP-сервер (7 инструментов, 3 ресурса,
-                  без открытых сетевых портов и без мутирующего HTTP API).
+                  запуск веб-сервера (<code className="font-mono">npm run dev</code> / порт{' '}
+                  <code className="font-mono">3000</code>) намеренно <strong>не поднимает</strong>{' '}
+                  MCP по HTTP/TCP — это исключает кросс-сайтовые CSRF-атаки на{' '}
+                  <code className="font-mono">localhost</code>. Десктопные и IDE-агенты (Claude
+                  Desktop, Gemini CLI, Cursor, Codex) запускают{' '}
+                  <code className="font-mono">npm run mcp</code> отдельно через{' '}
+                  <code className="font-mono">stdin/stdout</code> (8 инструментов, включая{' '}
+                  <code className="font-mono">inspect_pdf_file</code>, 3 ресурса, 0 открытых
+                  портов — работает даже при выключенном порте <code className="font-mono">3000</code>)
+                  в связке с <code className="font-mono">AI_AGENT_GUIDE.md</code>,{' '}
+                  <code className="font-mono">/llms.txt</code>, <code className="font-mono">AGENTS.md</code>{' '}
+                  и 5 переносимыми <code className="font-mono">agentskills.io</code>-скилами из{' '}
+                  <code className="font-mono">.agents/skills/</code>.
                 </p>
                 <p>
                   <strong className="text-slate-900">Свободная лицензия MIT:</strong> открытый код
-                  свободен для использования, адаптации и интеграции в любых проектах.{' '}
+                  свободен для использования, адаптации и заимствования как эталон приватных
+                  AI-ready веб-приложений.{' '}
                   <span className="font-medium text-slate-800">
                     Copyright © 2026 Lebedev Igor Viktorovich + Gemini.
                   </span>

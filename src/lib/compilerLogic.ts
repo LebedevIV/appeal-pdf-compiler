@@ -29,6 +29,7 @@ import type {
 } from '../types/compiler';
 import { type AppLocale, getDefaultProjectTitle } from '../i18n/locale';
 import { loadPortalPresets } from './portalPresets';
+import { normalizeRedactionList, sanitizeRedactionsForPublicTemplate } from './pdfRedaction';
 
 export const PORTAL_PRESETS: PortalPreset[] = loadPortalPresets('ru');
 
@@ -266,6 +267,9 @@ export function sanitizeProjectTemplateForPublicPdf(
           sourcesMeta: sec.sourcesMeta.map((m) => {
             const copy = { ...m };
             delete copy.absolutePath;
+            if (copy.redactions && copy.redactions.length > 0) {
+              copy.redactions = sanitizeRedactionsForPublicTemplate(copy.redactions);
+            }
             return copy;
           }),
         };
@@ -2837,6 +2841,9 @@ export function serializeProjectConfig(
           : {}),
         ...(src.excluded ? { excluded: true } : {}),
         ...(src.pdfDiagnostics ? { pdfDiagnostics: { ...src.pdfDiagnostics } } : {}),
+        ...(src.redactions && src.redactions.length > 0
+          ? { redactions: src.redactions.map((r) => ({ ...r })) }
+          : {}),
         ...(src.kind === 'web_doc'
           ? {
               sourceUrl: src.sourceUrl || '',
@@ -2938,6 +2945,7 @@ function normalizeImportedSourceEntry(
   const sourceExcluded =
     rawSrcExcluded !== undefined ? rawSrcExcluded : rawSrcIncluded === false;
   const pdfDiagnostics = normalizePdfLayerDiagnostics(rawEntry.pdfDiagnostics);
+  const redactions = normalizeRedactionList(rawEntry.redactions);
 
   const isInlineKind =
     rawKind === 'inline_text' ||
@@ -3042,6 +3050,7 @@ function normalizeImportedSourceEntry(
         ...(sourceRotation !== 0 ? { rotation: sourceRotation } : {}),
         ...(sourceExcluded ? { excluded: true } : {}),
         ...(pdfDiagnostics ? { pdfDiagnostics } : {}),
+        ...(redactions.length > 0 ? { redactions } : {}),
         webFetchStatus: 'idle',
         webError: '',
         cache: createEmptyCache(),
@@ -3134,6 +3143,7 @@ function normalizeImportedSourceEntry(
       ...(sourceRotation !== 0 ? { rotation: sourceRotation } : {}),
       ...(sourceExcluded ? { excluded: true } : {}),
       ...(pdfDiagnostics ? { pdfDiagnostics } : {}),
+      ...(redactions.length > 0 ? { redactions } : {}),
       cache: createEmptyCache(),
     },
     isMissingFile: true,

@@ -16,6 +16,7 @@ import {
   Download,
   FileCode2,
   FilePlus2,
+  FileSearch,
   FileText,
   FolderOpen,
   FolderSync,
@@ -183,6 +184,9 @@ interface CompilerWorkspaceProps {
   onCompile: () => void;
   onCompileDualBundle: () => void;
   onCompileMultiVolume: () => void;
+  onExportReleaseZip: () => void;
+  isExportingZip?: boolean;
+  onOpenRedaction: (sectionId: number, sourceId: number) => void;
   onCancelCompile: () => void;
   onDownloadPdf: () => void;
   onDownloadDualBundle: (target: 'official' | 'public_no_pii' | 'both') => void;
@@ -275,6 +279,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onCompile,
   onCompileDualBundle,
   onCompileMultiVolume,
+  onExportReleaseZip,
+  isExportingZip = false,
+  onOpenRedaction,
   onCancelCompile,
   onDownloadPdf,
   onDownloadDualBundle,
@@ -290,17 +297,158 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   );
   const intlTag = getIntlLocaleTag(locale);
   const [isDragging, setIsDragging] = useState(false);
+  const [isWindowDraggingFiles, setIsWindowDraggingFiles] = useState(false);
+  const windowDragDepthRef = useRef(0);
+  const processDroppedDataTransferRef = useRef<((dt: DataTransfer) => Promise<void>) | null>(null);
   const [selectedPreviewIdx, setSelectedPreviewIdx] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [moreAddMenuOpen, setMoreAddMenuOpen] = useState(false);
+  const moreAddMenuRef = useRef<HTMLDivElement | null>(null);
+  const [section3Tab, setSection3Tab] = useState<'preview' | 'summary' | 'webform'>('summary');
+  const [isSection3Expanded, setIsSection3Expanded] = useState<boolean>(() =>
+    Boolean(compilation || summaryText),
+  );
+  const userToggledNavRef = useRef(false);
+  const prevSectionCountRef = useRef(sections.length);
   const [isNavOpen, setIsNavOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
+    typeof window !== 'undefined'
+      ? window.innerWidth >= 1280 && !(uiMode === 'simple' && sections.length === 0)
+      : true,
   );
   const [navWidth, setNavWidth] = useState<number>(() => loadSavedNavWidth());
   const [showIntroBanner, setShowIntroBanner] = useState(false);
   const [sectionSearchQuery, setSectionSearchQuery] = useState('');
   const [sectionQuickFilter, setSectionQuickFilter] = useState<SectionQuickFilter>('all');
   const [collapsedSectionIds, setCollapsedSectionIds] = useState<Record<number, boolean>>({});
+
+  // Auto-manage left nav drawer for a calmer Simple-mode empty state (respects manual user toggles)
+  useEffect(() => {
+    const prevCount = prevSectionCountRef.current;
+    prevSectionCountRef.current = sections.length;
+    if (userToggledNavRef.current) return;
+    if (typeof window === 'undefined' || window.innerWidth < 1280) return;
+
+    if (uiMode === 'simple' && sections.length === 0) {
+      setIsNavOpen(false);
+    } else if (
+      (prevCount === 0 && sections.length > 0) ||
+      uiMode === 'advanced'
+    ) {
+      setIsNavOpen(true);
+    }
+  }, [uiMode, sections.length]);
+
+  // Auto-close the left nav drawer whenever the window shrinks across the 1280px desktop
+  // breakpoint (e.g., snapping to split-screen), so it never pops a blocking modal backdrop.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let wasDesktop = window.innerWidth >= 1280;
+    const handleResize = () => {
+      const isDesktopNow = window.innerWidth >= 1280;
+      if (wasDesktop && !isDesktopNow) {
+        setIsNavOpen(false);
+      }
+      wasDesktop = isDesktopNow;
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Auto-expand Section 3 and pick the best initial tab right after compilation
+  useEffect(() => {
+    if (!compilation) return;
+    setIsSection3Expanded(true);
+    setSection3Tab(compilation.previews.length > 0 ? 'preview' : 'summary');
+  }, [compilation]);
+
+  // Close "+ More" quick-add dropdown on outside click or Escape
+  useEffect(() => {
+    if (!moreAddMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (moreAddMenuRef.current && !moreAddMenuRef.current.contains(e.target as Node)) {
+        setMoreAddMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreAddMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreAddMenuOpen]);
+
+  // Global window-level external file drag-and-drop miss protection & visual overlay.
+  // Uses capture-phase dragenter/dragleave/drop so SectionCard stopPropagation() never
+  // desynchronizes depth counting, while bubble-phase drop catches missed drops safely.
+  useEffect(() => {
+    const hasFilesTransfer = (e: DragEvent): boolean => {
+      const types = e.dataTransfer?.types;
+      return Boolean(types && Array.from(types).includes('Files'));
+    };
+
+    const resetOverlay = () => {
+      windowDragDepthRef.current = 0;
+      setIsWindowDraggingFiles(false);
+    };
+
+    const onDragEnterCapture = (e: DragEvent) => {
+      if (!hasFilesTransfer(e)) return;
+      windowDragDepthRef.current += 1;
+      setIsWindowDraggingFiles(true);
+    };
+
+    const onDragLeaveCapture = (e: DragEvent) => {
+      if (!hasFilesTransfer(e)) return;
+      windowDragDepthRef.current = Math.max(0, windowDragDepthRef.current - 1);
+      if (windowDragDepthRef.current === 0) {
+        setIsWindowDraggingFiles(false);
+      }
+    };
+
+    const onDropCapture = () => {
+      resetOverlay();
+    };
+
+    const onDragOverBubble = (e: DragEvent) => {
+      if (!hasFilesTransfer(e)) return;
+      const alreadyHandled = e.defaultPrevented;
+      e.preventDefault();
+      if (e.dataTransfer && !alreadyHandled) {
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    };
+
+    const onDropBubble = (e: DragEvent) => {
+      if (!hasFilesTransfer(e)) return;
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      if (e.dataTransfer && processDroppedDataTransferRef.current) {
+        void processDroppedDataTransferRef.current(e.dataTransfer);
+      }
+    };
+
+    window.addEventListener('dragenter', onDragEnterCapture, true);
+    window.addEventListener('dragleave', onDragLeaveCapture, true);
+    window.addEventListener('drop', onDropCapture, true);
+    window.addEventListener('dragover', onDragOverBubble, false);
+    window.addEventListener('drop', onDropBubble, false);
+    window.addEventListener('dragend', resetOverlay, true);
+    window.addEventListener('blur', resetOverlay);
+
+    return () => {
+      window.removeEventListener('dragenter', onDragEnterCapture, true);
+      window.removeEventListener('dragleave', onDragLeaveCapture, true);
+      window.removeEventListener('drop', onDropCapture, true);
+      window.removeEventListener('dragover', onDragOverBubble, false);
+      window.removeEventListener('drop', onDropBubble, false);
+      window.removeEventListener('dragend', resetOverlay, true);
+      window.removeEventListener('blur', resetOverlay);
+    };
+  }, []);
 
   const sectionFilterCounts = useMemo(
     () => computeSectionFilterCounts(sections),
@@ -423,6 +571,14 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
       }
       return;
     }
+    if (anchorId === 'compiler-summary') {
+      setIsSection3Expanded(true);
+      setSection3Tab('summary');
+      requestAnimationFrame(() => {
+        scrollCenterPaneToElement(document.getElementById(anchorId));
+      });
+      return;
+    }
     scrollCenterPaneToElement(document.getElementById(anchorId));
   };
 
@@ -463,14 +619,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
     quickFileInputRef.current?.click();
   };
 
-  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-
-    const dt = e.dataTransfer;
-    if (!dt) return;
-
+  const processDroppedDataTransfer = async (dt: DataTransfer) => {
     // Browsers clear DataTransferItemList immediately when yielding on `await`.
     // Snapshot all items, files, and handle promises synchronously BEFORE awaiting.
     const rawItems = dt.items ? Array.from(dt.items) : [];
@@ -563,6 +712,18 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
     }
   };
 
+  processDroppedDataTransferRef.current = processDroppedDataTransfer;
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    await processDroppedDataTransfer(dt);
+  };
+
   const handleCopySummary = async () => {
     if (!summaryText) return;
     try {
@@ -591,10 +752,13 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
       {/* Compact Collapsible Project Toolbar (saves vertical space) */}
       <div className="shrink-0 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2.5 px-4 py-2 sm:px-5">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex min-w-[280px] flex-1 flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setIsNavOpen((prev) => !prev)}
+              onClick={() => {
+                userToggledNavRef.current = true;
+                setIsNavOpen((prev) => !prev);
+              }}
               aria-expanded={isNavOpen}
               data-testid="toggle-section-nav-btn"
               title={t(
@@ -613,7 +777,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
               </span>
             </button>
 
-            <div className="relative flex min-w-[200px] max-w-lg flex-1 items-center gap-1.5">
+            <div className="relative flex min-w-[140px] max-w-lg flex-1 items-center gap-1.5">
               <label htmlFor="project-title-input" className="sr-only">
                 {t(
                   'Название проекта обращения (используется для имени файла проекта и PDF)',
@@ -762,46 +926,6 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                     : t('Автосохранение', 'Auto-save')}
               </span>
             )}
-            <div
-              role="group"
-              aria-label={t('Режим интерфейса', 'Interface mode')}
-              className="inline-flex shrink-0 items-center rounded-md border border-slate-300 bg-slate-100 p-0.5 text-[11px] font-medium"
-            >
-              <button
-                type="button"
-                data-testid="ui-mode-simple-btn"
-                aria-pressed={uiMode === 'simple'}
-                onClick={() => onChangeUiMode('simple')}
-                title={t(
-                  'Упрощённый интерфейс: только основные кнопки для быстрой сборки PDF',
-                  'Simple mode: core controls only for fast petition PDF assembly',
-                )}
-                className={`rounded px-2 py-1 transition-colors ${
-                  uiMode === 'simple'
-                    ? 'bg-white font-semibold text-[#0f2942] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t('Простой', 'Simple')}
-              </button>
-              <button
-                type="button"
-                data-testid="ui-mode-advanced-btn"
-                aria-pressed={uiMode === 'advanced'}
-                onClick={() => onChangeUiMode('advanced')}
-                title={t(
-                  'Продвинутый интерфейс: Google Docs/URL, CORS-прокси, Досье, Облачные зеркала, ползунки сжатия, ротация и пути файлов',
-                  'Advanced mode: Google Docs/URL, custom CORS proxy, Dossier, Cloud Mirrors, manual compression sliders, rotation & OS paths',
-                )}
-                className={`rounded px-2 py-1 transition-colors ${
-                  uiMode === 'advanced'
-                    ? 'bg-white font-semibold text-[#0f2942] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t('Продвинутый', 'Advanced')}
-              </button>
-            </div>
             <button
               type="button"
               onClick={onExportProject}
@@ -835,6 +959,21 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
               <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
               {t('Открыть проект (JSON / PDF)', 'Open project (JSON / PDF)')}
             </button>
+            {uiFeatures.showPdfInspectorShortcut && (
+              <button
+                type="button"
+                onClick={onOpenPrivacyView}
+                data-testid="verify-pdf-shortcut-btn"
+                title={t(
+                  'Открыть локальный верификатор SHA-256 и аудит метаданных PDF (ФЗ-152)',
+                  'Open local PDF SHA-256 verifier & metadata privacy auditor',
+                )}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <FileSearch className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                {t('Проверить PDF', 'Verify PDF')}
+              </button>
+            )}
             {uiFeatures.showOfflineHtmlExport && (
               <button
                 type="button"
@@ -920,7 +1059,10 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           showChapterDividerButton={uiFeatures.showAdvancedAddButtons}
           onResizeWidth={handleResizeNavWidth}
           onResetWidth={() => handleResizeNavWidth(DEFAULT_NAV_WIDTH)}
-          onClose={() => setIsNavOpen(false)}
+          onClose={() => {
+            userToggledNavRef.current = true;
+            setIsNavOpen(false);
+          }}
           onJumpToSection={handleJumpToSection}
           onJumpToAnchor={handleJumpToAnchor}
           onQuickAddSection={() =>
@@ -1016,6 +1158,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                     </button>
                     <button
                       type="button"
+                      data-testid="load-demo-btn"
                       onClick={onLoadDemoPackage}
                       className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
                     >
@@ -1109,58 +1252,26 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                   className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-300 bg-emerald-50/80 px-2 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100/80"
                 >
                   <ClipboardPaste className="h-3 w-3 text-emerald-700" aria-hidden="true" />
-                  {t('+ Вставить из буфера (Docs/Word)', '+ Paste (Docs/Word)')}
+                  {t('+ Вставить (Docs/Word)', '+ Paste (Docs/Word)')}
                 </button>
                 {uiFeatures.showAdvancedAddButtons && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onCreateWebDocSection(
-                          t(
-                            'Документ из Google Docs / Веб-источник',
-                            'Google Doc / Web Document',
-                          ),
-                        )
-                      }
-                      data-testid="add-web-doc-section-btn"
-                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50/70 px-2 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100/80"
-                    >
-                      <Globe className="h-3 w-3 text-sky-700" aria-hidden="true" />
-                      {t('+ Google Док / URL', '+ Google Doc / URL')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onCreateCompositeSection(
-                          t(
-                            'Приложение (составное из нескольких файлов)',
-                            'Appendix (composite multi-file section)',
-                          ),
-                        )
-                      }
-                      data-testid="add-composite-section-btn"
-                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50"
-                    >
-                      <Layers className="h-3 w-3 text-slate-600" aria-hidden="true" />
-                      {t('+ Составное приложение', '+ Composite appendix')}
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCreateWebDocSection(
+                        t(
+                          'Документ из Google Docs / Веб-источник',
+                          'Google Doc / Web Document',
+                        ),
+                      )
+                    }
+                    data-testid="add-web-doc-section-btn"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50/70 px-2 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100/80"
+                  >
+                    <Globe className="h-3 w-3 text-sky-700" aria-hidden="true" />
+                    {t('+ Google Док / URL', '+ Google Doc / URL')}
+                  </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCreateCompositeSection(
-                      t(
-                        'Подписные листы к коллективному обращению',
-                        'Signature Sheets for Collective Petition',
-                      ),
-                    )
-                  }
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50"
-                >
-                  {t('+ Подписной лист', '+ Signature sheet')}
-                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -1176,24 +1287,94 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                   <FileText className="h-3 w-3 text-slate-600" aria-hidden="true" />
                   {t('+ Текстовый раздел', '+ Text section')}
                 </button>
-                {uiFeatures.showAdvancedAddButtons && (
+                {!uiFeatures.showAdvancedAddButtons ? (
                   <button
                     type="button"
                     onClick={() =>
-                      onCreateChapterDivider(
-                        t('Раздел II. Доказательная база', 'Part II. Evidentiary Exhibits'),
+                      onCreateCompositeSection(
+                        t(
+                          'Подписные листы к коллективному обращению',
+                          'Signature Sheets for Collective Petition',
+                        ),
                       )
                     }
-                    data-testid="add-chapter-divider-btn"
-                    title={t(
-                      'Вставить 1-страничный векторный титульный лист-разделитель с перечнем приложений этой главы',
-                      'Insert a 1-page vector chapter title divider listing the sections that follow',
-                    )}
-                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#0f2942]/30 bg-slate-100/80 px-2 py-1 text-[11px] font-semibold text-[#0f2942] hover:bg-slate-200/70"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50"
                   >
-                    <Bookmark className="h-3 w-3 text-[#0f2942]" aria-hidden="true" />
-                    {t('+ Глава-разделитель', '+ Chapter divider')}
+                    {t('+ Подписной лист', '+ Signature sheet')}
                   </button>
+                ) : (
+                  <div ref={moreAddMenuRef} className="relative">
+                    <button
+                      type="button"
+                      data-testid="add-more-sections-btn"
+                      aria-expanded={moreAddMenuOpen}
+                      aria-haspopup="menu"
+                      onClick={() => setMoreAddMenuOpen((v) => !v)}
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <span>{t('+ Ещё', '+ More')}</span>
+                      <ChevronDown className="h-3 w-3 text-slate-500" aria-hidden="true" />
+                    </button>
+
+                    {moreAddMenuOpen && (
+                      <div
+                        role="menu"
+                        data-testid="add-more-sections-menu"
+                        className="absolute left-0 top-full z-30 mt-1 min-w-[225px] rounded-md border border-slate-200 bg-white p-1 shadow-lg sm:left-auto sm:right-0"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="add-composite-section-btn"
+                          onClick={() => {
+                            setMoreAddMenuOpen(false);
+                            onCreateCompositeSection(
+                              t(
+                                'Приложение (составное из нескольких файлов)',
+                                'Appendix (composite multi-file section)',
+                              ),
+                            );
+                          }}
+                          className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100"
+                        >
+                          <Layers className="h-3.5 w-3.5 shrink-0 text-slate-600" aria-hidden="true" />
+                          <span>{t('Составное приложение', 'Composite appendix')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMoreAddMenuOpen(false);
+                            onCreateCompositeSection(
+                              t(
+                                'Подписные листы к коллективному обращению',
+                                'Signature Sheets for Collective Petition',
+                              ),
+                            );
+                          }}
+                          className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100"
+                        >
+                          <FilePlus2 className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                          <span>{t('Подписной лист (ПДн)', 'Signature sheet (PII)')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="add-chapter-divider-btn"
+                          onClick={() => {
+                            setMoreAddMenuOpen(false);
+                            onCreateChapterDivider(
+                              t('Раздел II. Доказательная база', 'Part II. Evidentiary Exhibits'),
+                            );
+                          }}
+                          className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs font-medium text-[#0f2942] hover:bg-slate-100"
+                        >
+                          <Bookmark className="h-3.5 w-3.5 shrink-0 text-[#0f2942]" aria-hidden="true" />
+                          <span>{t('Глава-разделитель', 'Chapter divider')}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </section>
@@ -1671,6 +1852,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                           onMoveSource={onMoveSource}
                           onRemoveSource={onRemoveSource}
                           onExtractSource={onExtractSourceToSection}
+                          onOpenRedaction={onOpenRedaction}
                         />
                       );
                     })}
@@ -1678,151 +1860,264 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                 )}
               </section>
 
-              {/* Preview & Automatic SHA-256 Summary */}
+              {/* Preview, SHA-256 Inventory & Portal Web-Form (Tabbed with Progressive Disclosure) */}
               <section
                 id="compiler-summary"
                 aria-label={t(
-                  'Визуальный контроль и текстовая опись с SHA-256',
-                  'Visual inspection and SHA-256 package inventory',
+                  'Визуальный контроль, текстовая опись с SHA-256 и веб-анкета',
+                  'Visual inspection, SHA-256 package inventory, and web-form text',
                 )}
                 className="rounded-lg border border-slate-200 bg-white p-4"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    {t(
-                      '3. Контроль качества и текстовая опись приложений (SHA-256)',
-                      '3. Quality Inspection & Exhibit Inventory (SHA-256)',
-                    )}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={handleCopySummary}
-                    disabled={!summaryText}
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+                {!isSection3Expanded && !compilation && !summaryText ? (
+                  <div
+                    data-testid="section3-collapsed-placeholder"
+                    className="flex flex-wrap items-center justify-between gap-2"
                   >
-                    {copiedSummary ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-                        {t('Скопировано', 'Copied')}
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t('Копировать опись', 'Copy inventory')}
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="mt-3">
-                  <label
-                    htmlFor="summary-textarea"
-                    className="mb-1.5 block text-xs font-medium text-slate-600"
-                  >
-                    {t(
-                      'Опись для вставки в конец текста обращения и в описание релиза (GitHub / GitVerse):',
-                      'Ready-to-paste inventory for the petition body and release notes (GitHub / GitLab):',
-                    )}
-                  </label>
-                  <textarea
-                    id="summary-textarea"
-                    data-testid="summary-textarea"
-                    rows={5}
-                    readOnly
-                    value={summaryText}
-                    placeholder={t(
-                      'После компиляции здесь появится перечень разделов с облачными зеркалами и криптографическая контрольная сумма SHA-256...',
-                      'After compilation, the numbered exhibit inventory, cloud mirrors, and SHA-256 digest will appear here...',
-                    )}
-                    className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs leading-relaxed text-slate-800 focus:outline-none"
-                  />
-                </div>
-
-                {/* Portal Web-Form Plain Text Helper (55,000-char State Duma / 5,000-char Regulations.gov budget) */}
-                <PortalWebFormHelper
-                  sections={sections}
-                  selectedPreset={selectedPortalPreset}
-                  summaryText={summaryText}
-                  extractPlainText={extractSectionPlainText}
-                />
-
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="preview-select"
-                      className="text-xs font-semibold text-slate-700"
-                    >
-                      {t('Визуальный контроль растровых страниц:', 'Visual check of rasterized pages:')}
-                    </label>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <select
-                        id="preview-select"
-                        value={previews.length > 0 ? String(safePreviewIndex) : ''}
-                        onChange={(e) => setSelectedPreviewIdx(Number(e.target.value))}
-                        disabled={previews.length === 0}
-                        className="max-w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
-                      >
-                        {previews.length === 0 ? (
-                          <option value="">
-                            {compilation
-                              ? t(
-                                  'Все страницы сохранены в чистом векторном качестве',
-                                  'All pages preserved in pure vector quality',
-                                )
-                              : t('Сначала выполните компиляцию', 'Compile first to preview')}
-                          </option>
-                        ) : (
-                          previews.map((p, idx) => (
-                            <option key={idx} value={String(idx)}>
-                              {p.label}
-                            </option>
-                          ))
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-semibold text-slate-800">
+                        {t(
+                          '3. Результаты сборки: Превью · Опись SHA-256 · Веб-анкета',
+                          '3. Build Outputs: Preview · SHA-256 Inventory · Web Form',
                         )}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => setIsLightboxOpen(true)}
-                        disabled={previews.length === 0}
-                        data-testid="open-preview-lightbox-btn"
-                        title={t(
-                          'Открыть страницу на весь экран для проверки печатей и подписей (Esc — закрыть)',
-                          'Open full-screen page inspection lightbox for stamps and signatures (Esc to close)',
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {t(
+                          'Раскроется автоматически после компиляции PDF (или можно открыть сейчас для подготовки текста веб-анкеты).',
+                          'Expands automatically after compiling PDF (or open now to prepare portal web-form plain text).',
                         )}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t('Увеличить', 'Zoom')}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="paper-preview mt-2.5 flex min-h-[110px] max-h-[440px] items-center justify-center overflow-auto rounded-md border border-slate-200 bg-slate-100 p-3">
-                    {previews[safePreviewIndex] ? (
-                      <img
-                        src={previews[safePreviewIndex].dataUrl}
-                        alt={previews[safePreviewIndex].label}
-                        onClick={() => setIsLightboxOpen(true)}
-                        title={t(
-                          'Нажмите, чтобы увеличить страницу на весь экран',
-                          'Click to open full-screen zoom view',
-                        )}
-                        className="max-w-full cursor-zoom-in bg-white shadow-sm transition-transform hover:ring-2 hover:ring-sky-400"
-                      />
-                    ) : (
-                      <p className="text-xs text-slate-500">
-                        {compilation
-                          ? t(
-                              'В скомпилированном пакете нет растровых страниц — весь текст сохранён векторно.',
-                              'No rasterized pages in this compiled package — all text and tables are preserved as vector graphics.',
-                            )
-                          : t(
-                              'Превью растровых страниц и сжатых фото появится здесь после компиляции.',
-                              'Previews of compressed scans and photos will appear here after compilation.',
-                            )}
                       </p>
-                    )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="section3-expand-btn"
+                      onClick={() => {
+                        setIsSection3Expanded(true);
+                        setSection3Tab(sections.length > 0 ? 'webform' : 'summary');
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <span>{t('Развернуть', 'Expand')}</span>
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                    </button>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                      <h2 className="text-sm font-semibold text-slate-900">
+                        {t(
+                          '3. Контроль качества, опись SHA-256 и веб-анкета',
+                          '3. Quality Check, SHA-256 Inventory & Web Form',
+                        )}
+                      </h2>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div
+                          role="tablist"
+                          aria-label={t('Вкладки результатов сборки', 'Build output tabs')}
+                          className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 p-0.5 text-xs"
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={section3Tab === 'preview'}
+                            data-testid="section3-tab-preview"
+                            onClick={() => setSection3Tab('preview')}
+                            className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                              section3Tab === 'preview'
+                                ? 'bg-white font-semibold text-[#0f2942] shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {t('Превью', 'Preview')}
+                            {previews.length > 0 && (
+                              <span className="ml-1 font-mono text-[10px] opacity-75">
+                                ({previews.length})
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={section3Tab === 'summary'}
+                            data-testid="section3-tab-summary"
+                            onClick={() => setSection3Tab('summary')}
+                            className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                              section3Tab === 'summary'
+                                ? 'bg-white font-semibold text-[#0f2942] shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {t('Опись SHA-256', 'SHA-256')}
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={section3Tab === 'webform'}
+                            data-testid="section3-tab-webform"
+                            onClick={() => setSection3Tab('webform')}
+                            className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                              section3Tab === 'webform'
+                                ? 'bg-white font-semibold text-[#0f2942] shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {t('Веб-анкета', 'Web form')}
+                          </button>
+                        </div>
+                        {!compilation && !summaryText && (
+                          <button
+                            type="button"
+                            onClick={() => setIsSection3Expanded(false)}
+                            title={t('Свернуть секцию', 'Collapse section')}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                          >
+                            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Tab 1: Visual Page Preview */}
+                    {section3Tab === 'preview' && (
+                      <div role="tabpanel" className="mt-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor="preview-select"
+                            className="text-xs font-semibold text-slate-700"
+                          >
+                            {t('Визуальный контроль растровых страниц:', 'Visual check of rasterized pages:')}
+                          </label>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <select
+                              id="preview-select"
+                              value={previews.length > 0 ? String(safePreviewIndex) : ''}
+                              onChange={(e) => setSelectedPreviewIdx(Number(e.target.value))}
+                              disabled={previews.length === 0}
+                              className="max-w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
+                            >
+                              {previews.length === 0 ? (
+                                <option value="">
+                                  {compilation
+                                    ? t(
+                                        'Все страницы сохранены в чистом векторном качестве',
+                                        'All pages preserved in pure vector quality',
+                                      )
+                                    : t('Сначала выполните компиляцию', 'Compile first to preview')}
+                                </option>
+                              ) : (
+                                previews.map((p, idx) => (
+                                  <option key={idx} value={String(idx)}>
+                                    {p.label}
+                                  </option>
+                                ))
+                              )}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => setIsLightboxOpen(true)}
+                              disabled={previews.length === 0}
+                              data-testid="open-preview-lightbox-btn"
+                              title={t(
+                                'Открыть страницу на весь экран для проверки печатей и подписей (Esc — закрыть)',
+                                'Open full-screen page inspection lightbox for stamps and signatures (Esc to close)',
+                              )}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t('Увеличить', 'Zoom')}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="paper-preview mt-2.5 flex min-h-[110px] max-h-[440px] items-center justify-center overflow-auto rounded-md border border-slate-200 bg-slate-100 p-3">
+                          {previews[safePreviewIndex] ? (
+                            <img
+                              src={previews[safePreviewIndex].dataUrl}
+                              alt={previews[safePreviewIndex].label}
+                              onClick={() => setIsLightboxOpen(true)}
+                              title={t(
+                                'Нажмите, чтобы увеличить страницу на весь экран',
+                                'Click to open full-screen zoom view',
+                              )}
+                              className="max-w-full cursor-zoom-in bg-white shadow-sm transition-transform hover:ring-2 hover:ring-sky-400"
+                            />
+                          ) : (
+                            <p className="text-xs text-slate-500">
+                              {compilation
+                                ? t(
+                                    'В скомпилированном пакете нет растровых страниц — весь текст сохранён векторно.',
+                                    'No rasterized pages in this compiled package — all text and tables are preserved as vector graphics.',
+                                  )
+                                : t(
+                                    'Превью растровых страниц и сжатых фото появится здесь после компиляции.',
+                                    'Previews of compressed scans and photos will appear here after compilation.',
+                                  )}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Tab 2: SHA-256 Exhibit Inventory */}
+                    {section3Tab === 'summary' && (
+                      <div role="tabpanel" className="mt-3">
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor="summary-textarea"
+                            className="block text-xs font-medium text-slate-600"
+                          >
+                            {t(
+                              'Опись для вставки в конец текста обращения и в описание релиза (GitHub / GitVerse):',
+                              'Ready-to-paste inventory for the petition body and release notes (GitHub / GitLab):',
+                            )}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={handleCopySummary}
+                            disabled={!summaryText}
+                            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+                          >
+                            {copiedSummary ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                                {t('Скопировано', 'Copied')}
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                {t('Копировать опись', 'Copy inventory')}
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <textarea
+                          id="summary-textarea"
+                          data-testid="summary-textarea"
+                          rows={6}
+                          readOnly
+                          value={summaryText}
+                          placeholder={t(
+                            'После компиляции здесь появится перечень разделов с облачными зеркалами и криптографическая контрольная сумма SHA-256...',
+                            'After compilation, the numbered exhibit inventory, cloud mirrors, and SHA-256 digest will appear here...',
+                          )}
+                          className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs leading-relaxed text-slate-800 focus:outline-none"
+                        />
+                      </div>
+                    )}
+
+                    {/* Tab 3: Portal Web-Form Plain Text Helper */}
+                    {section3Tab === 'webform' && (
+                      <div role="tabpanel">
+                        <PortalWebFormHelper
+                          sections={sections}
+                          selectedPreset={selectedPortalPreset}
+                          summaryText={summaryText}
+                          extractPlainText={extractSectionPlainText}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
               </section>
 
               {/* Quiet footer line inside center scroll pane */}
@@ -1858,6 +2153,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           onCompile={onCompile}
           onCompileDualBundle={onCompileDualBundle}
           onCompileMultiVolume={onCompileMultiVolume}
+          onExportReleaseZip={onExportReleaseZip}
+          isExportingZip={isExportingZip}
+          onChangeUiMode={onChangeUiMode}
           onCancelCompile={onCancelCompile}
           onDownloadPdf={onDownloadPdf}
           onDownloadDualBundle={onDownloadDualBundle}
@@ -1867,6 +2165,127 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           onOpenPrivacyView={onOpenPrivacyView}
         />
       </div>
+
+      {/* Mobile / Split-Screen (<1024px) Sticky Bottom Compile Bar */}
+      <div
+        data-testid="mobile-compile-bar"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-3 py-2 shadow-[0_-4px_16px_rgba(15,41,66,0.08)] backdrop-blur-sm lg:hidden"
+      >
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const rail = document.querySelector('[data-testid="right-pane"]');
+              rail?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="flex min-w-0 flex-col text-left"
+            title={t(
+              'Перейти к лимиту приёмной и параметрам сборки',
+              'Jump to portal limit and build settings',
+            )}
+          >
+            {compilation ? (
+              <span
+                className={`truncate font-mono text-xs font-bold tabular-nums ${
+                  compilation.totalKB > settings.targetLimitKB
+                    ? 'text-red-700'
+                    : isCompilationStale
+                      ? 'text-amber-700'
+                      : 'text-emerald-700'
+                }`}
+              >
+                {compilation.totalKB.toLocaleString(intlTag)} /{' '}
+                {settings.targetLimitKB.toLocaleString(intlTag)} {t('КБ', 'KB')}
+              </span>
+            ) : (
+              <span className="truncate font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                {t(`Лимит ≤ ${settings.targetLimitKB} КБ`, `Cap ≤ ${settings.targetLimitKB} KB`)}
+              </span>
+            )}
+            <span className="truncate text-[10px] text-slate-500">
+              {compilation
+                ? isCompilationStale
+                  ? t('Есть правки — обновите PDF', 'Changes pending — rebuild PDF')
+                  : t(
+                      `${compilation.totalPages} стр. · Нажмите для параметров ↓`,
+                      `${compilation.totalPages} pp. · Tap for settings ↓`,
+                    )
+                : t(
+                    `Разделов: ${sections.length} · Нажмите для параметров ↓`,
+                    `Sections: ${sections.length} · Tap for settings ↓`,
+                  )}
+            </span>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isCompiling ? (
+              <button
+                type="button"
+                onClick={onCancelCompile}
+                data-testid="mobile-cancel-compile-btn"
+                className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('Отмена', 'Cancel')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onCompile()}
+                disabled={!hasActiveSources}
+                data-testid="mobile-compile-btn"
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3.5 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isCompilationStale && compilation
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-[#0f2942] hover:bg-[#193d60]'
+                }`}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                {isCompilationStale && compilation
+                  ? t('Пересобрать', 'Rebuild')
+                  : t('Собрать PDF', 'Compile PDF')}
+              </button>
+            )}
+
+            {compilation && !isCompiling && (
+              <button
+                type="button"
+                onClick={onDownloadPdf}
+                data-testid="mobile-download-btn"
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
+                  isCompilationStale
+                    ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                }`}
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('Скачать', 'Download')}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Spacer on <lg screens so fixed bottom compile bar never overlaps right-pane footer */}
+      <div className="h-16 shrink-0 lg:hidden" aria-hidden="true" />
+
+      {/* Global Window Drag-and-Drop Miss Protection Overlay (non-blocking pointer-events-none) */}
+      {isWindowDraggingFiles && (
+        <div
+          data-testid="window-drop-overlay"
+          className="pointer-events-none fixed inset-3 z-50 flex items-end justify-center rounded-2xl border-2 border-dashed border-sky-500 bg-sky-900/10 pb-8 backdrop-blur-[1px]"
+        >
+          <div className="flex items-center gap-2.5 rounded-xl border border-sky-300 bg-white/95 px-4 py-2.5 text-xs font-semibold text-[#0f2942] shadow-lg">
+            <Upload className="h-4 w-4 shrink-0 text-sky-600" aria-hidden="true" />
+            <span>
+              {t(
+                'Отпустите файлы или папку в любое место — они добавятся в пакет (или наведите на конкретный раздел)',
+                'Drop files or a folder anywhere to add to your package (or target a specific section)',
+              )}
+            </span>
+          </div>
+        </div>
+      )}
 
       {isLightboxOpen && previews.length > 0 && (
         <PagePreviewLightbox

@@ -21,6 +21,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  EyeOff,
   FilePlus2,
   FileText,
   FileWarning,
@@ -109,6 +110,7 @@ interface SectionCardProps {
   onMoveSource: (secIndex: number, srcIndex: number, action: ReorderAction) => void;
   onRemoveSource: (secIndex: number, srcIndex: number) => void;
   onExtractSource: (secIndex: number, srcIndex: number) => void;
+  onOpenRedaction?: (sectionId: number, sourceId: number) => void;
 }
 
 export const SectionCard: React.FC<SectionCardProps> = ({
@@ -144,6 +146,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   onMoveSource,
   onRemoveSource,
   onExtractSource,
+  onOpenRedaction,
 }) => {
   const { locale, t } = useLocale();
   const uiFeatures = getUiModeFeatures(uiMode);
@@ -152,6 +155,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   const [showDossierPanel, setShowDossierPanel] = useState(() =>
     Boolean(section.bannerNote && section.bannerNote.trim()),
   );
+  const [mirrorsExpanded, setMirrorsExpanded] = useState(false);
   const [copiedDossier, setCopiedDossier] = useState(false);
   const dragDepthRef = useRef(0);
   const hasBannerNote = Boolean(section.bannerNote && section.bannerNote.trim());
@@ -990,12 +994,17 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    onUpdateSection(section.id, { showCloudPanel: !section.showCloudPanel })
-                  }
-                  aria-expanded={section.showCloudPanel}
+                  onClick={() => {
+                    if (!section.showCloudPanel) {
+                      onUpdateSection(section.id, { showCloudPanel: true });
+                      setMirrorsExpanded(true);
+                    } else {
+                      setMirrorsExpanded((v) => !v);
+                    }
+                  }}
+                  aria-expanded={section.showCloudPanel && mirrorsExpanded}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    section.showCloudPanel
+                    section.showCloudPanel && mirrorsExpanded
                       ? 'border-sky-300 bg-sky-50 text-sky-900'
                       : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
                   }`}
@@ -1939,6 +1948,33 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {onOpenRedaction &&
+                      (src.fileType === 'image' || src.fileType === 'pdf') &&
+                      (src.kind === 'file' || src.kind === 'web_doc') &&
+                      (uiFeatures.showRedactionTools || (src.redactions?.length ?? 0) > 0) && (
+                        <button
+                          type="button"
+                          data-testid={`source-redact-btn-${src.id}`}
+                          onClick={() => onOpenRedaction(section.id, src.id)}
+                          title={t(
+                            'Визуальная замазка ПДн (ФИО, адреса, подписи) — необратимо впекается в пиксели ТОЛЬКО в публичной сборке без ПДн',
+                            'Visual PII redaction (names, addresses, signatures) — permanently burned into pixels ONLY in Public (No PII) builds',
+                          )}
+                          className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors ${
+                            (src.redactions?.length ?? 0) > 0
+                              ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            {(src.redactions?.length ?? 0) > 0
+                              ? t(`Замазка (${src.redactions!.length})`, `Redact (${src.redactions!.length})`)
+                              : t('Замазка ПДн', 'Redact PII')}
+                          </span>
+                        </button>
+                      )}
+
                     {uiFeatures.showAdvancedSourceControls && src.fileType === 'pdf' && (
                       <label className="flex items-center gap-1.5 text-slate-600">
                         <span>{t('Стр.:', 'Pages:')}</span>
@@ -2232,11 +2268,13 @@ export const SectionCard: React.FC<SectionCardProps> = ({
         </div>
       )}
 
-      {/* Cloud Mirrors Panel */}
+      {/* Cloud Mirrors Panel (collapsed to a 1-line summary bar by default) */}
       {uiFeatures.showAdvancedSectionControls && section.showCloudPanel && (
         <SectionMirrorsPanel
           section={section}
           index={index}
+          isExpanded={mirrorsExpanded}
+          onToggleExpanded={() => setMirrorsExpanded((v) => !v)}
           onUpdateSection={onUpdateSection}
           onCloudLinkChange={handleCloudLinkChange}
           onRemoveCloudLink={handleRemoveCloudLink}

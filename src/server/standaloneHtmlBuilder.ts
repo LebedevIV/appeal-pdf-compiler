@@ -185,6 +185,37 @@ async function generateStandaloneHtmlInternal(): Promise<string> {
     '  <title>Appeal PDF Compiler — Standalone Offline Edition</title>',
     `  <meta name="generator" content="Appeal PDF Compiler Standalone Builder (${builtDateIso})" />`,
     '  <meta name="description" content="Self-contained offline bilingual (EN/RU) PDF compiler for civic petitions and evidence packages (100% local, embedded DejaVu Sans vector fonts, MIT)." />',
+    '  <meta name="keywords" content="local-first, offline-html, single-file-html, ai-native-web-app, webmcp, browser-ai-agent, civic-tech, pdf-compiler, pii-redaction, sha256, privacy-first" />',
+    '  <script type="application/ld+json">',
+    JSON.stringify(
+      {
+        '@context': 'https://schema.org',
+        '@type': 'SoftwareApplication',
+        name: 'Appeal PDF Compiler (Standalone Offline Edition)',
+        applicationCategory: 'UtilitiesApplication',
+        operatingSystem: 'Web Browser (100% Offline Single-File HTML)',
+        isAccessibleForFree: true,
+        license: 'https://opensource.org/licenses/MIT',
+        author: {
+          '@type': 'Person',
+          name: 'Lebedev Igor Viktorovich + Gemini',
+        },
+        inLanguage: ['en', 'ru'],
+        keywords:
+          'local-first, offline-html, single-file-html, ai-native-web-app, webmcp, browser-ai-agent, civic-tech, pdf-compiler, pii-redaction, sha256, privacy-first',
+        description:
+          'Self-contained offline bilingual (EN/RU) PDF compiler for civic petitions and evidence packages under strict 2 MB / 5 MB / 10 MB portal limits, featuring vector HTML/DOCX rendering, 1-bit B&W Flate scan compression, Smart Compress, visual PII redaction, Release ZIP packaging, local SHA-256 PDF verifier, WebMCP (navigator.modelContext), window.__APPEAL_COMPILER_API__, and privacy-safe #appeal-agent-live-state JSON.',
+        featureList: [
+          '100% offline single-file HTML execution (zero Node.js, zero server, zero uploads)',
+          'Browser-Native AI Layer: JSON-LD passport + privacy-safe #appeal-agent-live-state JSON',
+          'Progressive WebMCP (navigator.modelContext, 11 tools) + window.__APPEAL_COMPILER_API__ v1.2.0',
+          'Vector HTML/DOCX rendering, 1-bit B&W Flate scans, Smart Compress, visual PII redaction, Release ZIP, and local SHA-256 verifier',
+        ],
+      },
+      null,
+      2,
+    ),
+    '  </script>',
     '  <style>',
     combinedCss,
     '  </style>',

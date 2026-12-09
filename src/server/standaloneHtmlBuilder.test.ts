@@ -70,5 +70,12 @@ test('getStandaloneCompilerHtml produces a valid production-mode single-file HTM
     appScript.includes('universal_signature_sheets'),
     'Standalone offline HTML must include bundled universal signature sheets template',
   );
+
+  // Verify embedded JSON-LD SoftwareApplication passport for browser AI agents
+  const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(ldMatch, 'Standalone offline HTML must include application/ld+json passport');
+  const ldJson = JSON.parse(ldMatch[1]) as { '@type'?: string; name?: string };
+  assert.equal(ldJson['@type'], 'SoftwareApplication');
+  assert.ok(ldJson.name?.includes('Appeal PDF Compiler'));
 });
 

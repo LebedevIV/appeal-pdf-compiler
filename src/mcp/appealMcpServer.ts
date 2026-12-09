@@ -5,7 +5,7 @@
 
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { handleMcpJsonRpcRequest, type JsonRpcRequest } from './mcpHandlers';
+import { handleMcpJsonRpcRequestAsync, type JsonRpcRequest } from './mcpHandlers';
 
 /**
  * Local-only Model Context Protocol (MCP) server over stdio.
@@ -22,6 +22,7 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 
 let buffer = Buffer.alloc(0);
 let useContentLengthFraming = false;
+let processingChain: Promise<void> = Promise.resolve();
 
 function writeMessage(msg: unknown) {
   const json = JSON.stringify(msg);
@@ -33,12 +34,12 @@ function writeMessage(msg: unknown) {
   }
 }
 
-function processPayload(rawJson: string) {
+async function processPayloadAsync(rawJson: string) {
   const trimmed = rawJson.trim();
   if (!trimmed) return;
   try {
     const req = JSON.parse(trimmed) as JsonRpcRequest;
-    const res = handleMcpJsonRpcRequest(req, REPO_ROOT);
+    const res = await handleMcpJsonRpcRequestAsync(req, REPO_ROOT);
     if (res) {
       writeMessage(res);
     }
@@ -52,6 +53,10 @@ function processPayload(rawJson: string) {
       },
     });
   }
+}
+
+function enqueuePayload(rawJson: string) {
+  processingChain = processingChain.then(() => processPayloadAsync(rawJson));
 }
 
 function drainBuffer() {
@@ -72,13 +77,13 @@ function drainBuffer() {
       if (buffer.length < total) return;
       const payload = buffer.toString('utf8', headerEnd + 4, total);
       buffer = buffer.subarray(total);
-      processPayload(payload);
+      enqueuePayload(payload);
     } else {
       const nl = buffer.indexOf('\n');
       if (nl === -1) return;
       const line = buffer.toString('utf8', 0, nl);
       buffer = buffer.subarray(nl + 1);
-      processPayload(line);
+      enqueuePayload(line);
     }
   }
 }
@@ -90,7 +95,9 @@ process.stdin.on('data', (chunk: Buffer) => {
 
 process.stdin.on('end', () => {
   if (buffer.length > 0) {
-    processPayload(buffer.toString('utf8'));
+    enqueuePayload(buffer.toString('utf8'));
   }
-  process.exit(0);
+  void processingChain.finally(() => {
+    process.exit(0);
+  });
 });

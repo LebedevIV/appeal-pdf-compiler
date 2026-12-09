@@ -31,15 +31,17 @@ import {
   type RebuttalRowItem,
 } from '../lib/rebuttalTemplateBuilder';
 import { buildCustomizedSignatureSheetHtml } from '../lib/signatureSheetBuilder';
+import { inspectCompiledPdfBytes } from '../lib/pdfInspector';
 
 const SUPPORTED_DOC_EXT_RE = /\.(pdf|docx|txt|md|html|htm|jpg|jpeg|png|webp|bmp)$/i;
+const MAX_INSPECT_PDF_BYTES = 100 * 1024 * 1024;
 function isSupportedDocumentName(name: string): boolean {
   return SUPPORTED_DOC_EXT_RE.test(name);
 }
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 export const MCP_SERVER_NAME = 'appeal-pdf-compiler-local';
-export const MCP_SERVER_VERSION = '5.5.0';
+export const MCP_SERVER_VERSION = '6.3.0';
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -241,6 +243,26 @@ export const MCP_TOOL_DEFINITIONS = [
         year: { type: 'string', default: '2026' },
         writeToFile: { type: 'string', description: 'Optional output .html file path.' },
       },
+    },
+  },
+  {
+    name: 'inspect_pdf_file',
+    description:
+      'Locally compute SHA-256 hash, verify against an optional expected SHA-256 digest, check 2/5/10 MB portal fit, list PDF bookmarks/outlines, and audit metadata & embedded APC1 template for OS path or PII leaks (100% local, zero uploads).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pdfFilePath: {
+          type: 'string',
+          description: 'Absolute or relative local path to a compiled PDF file.',
+        },
+        expectedSha256: {
+          type: 'string',
+          description: 'Optional 64-hex expected SHA-256 digest from an inventory or receipt.',
+        },
+        locale: { type: 'string', enum: ['en', 'ru'], default: 'en' },
+      },
+      required: ['pdfFilePath'],
     },
   },
 ];
@@ -703,9 +725,38 @@ function executeToolCall(
       };
     }
 
+    case 'inspect_pdf_file':
+      throw new Error('inspect_pdf_file is asynchronous; invoke via handleMcpJsonRpcRequestAsync.');
+
     default:
       throw new Error(`Unknown MCP tool: ${name}`);
   }
+}
+
+async function executeInspectPdfFileTool(args: Record<string, unknown>) {
+  const locale = asLocale(args.locale ?? 'en');
+  const filePath = assertSafeLocalPath(args.pdfFilePath, 'pdfFilePath');
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`PDF file not found: ${filePath}`);
+  }
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile()) {
+    throw new Error(`Path is not a file: ${filePath}`);
+  }
+  if (stat.size > MAX_INSPECT_PDF_BYTES) {
+    throw new Error(`PDF exceeds max inspection size (${MAX_INSPECT_PDF_BYTES} bytes).`);
+  }
+  const bytes = new Uint8Array(fs.readFileSync(filePath));
+  const expectedSha256 = typeof args.expectedSha256 === 'string' ? args.expectedSha256 : undefined;
+  const report = await inspectCompiledPdfBytes(bytes, path.basename(filePath), {
+    expectedSha256,
+    locale,
+  });
+  return {
+    ok: true,
+    pdfFilePath: filePath,
+    report,
+  };
 }
 
 function readResource(uri: string, repoRoot: string): { uri: string; mimeType: string; text: string } {
@@ -827,4 +878,49 @@ export function handleMcpJsonRpcRequest(
       },
     };
   }
+}
+
+/**
+ * Asynchronous JSON-RPC 2.0 dispatcher supporting both synchronous tools and
+ * async PDF cryptographic inspection (`inspect_pdf_file`).
+ */
+export async function handleMcpJsonRpcRequestAsync(
+  req: JsonRpcRequest,
+  repoRoot: string = process.cwd(),
+): Promise<JsonRpcResponse | null> {
+  const isNotification = req.id === undefined;
+  const id = req.id ?? null;
+
+  if (req.method === 'tools/call') {
+    const params = req.params || {};
+    const toolName = typeof params.name === 'string' ? params.name : '';
+    if (toolName === 'inspect_pdf_file') {
+      const toolArgs =
+        params.arguments && typeof params.arguments === 'object'
+          ? (params.arguments as Record<string, unknown>)
+          : {};
+      try {
+        const payload = await executeInspectPdfFileTool(toolArgs);
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+          },
+        };
+      } catch (err) {
+        if (isNotification) return null;
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: -32000,
+            message: err instanceof Error ? err.message : String(err),
+          },
+        };
+      }
+    }
+  }
+
+  return handleMcpJsonRpcRequest(req, repoRoot);
 }

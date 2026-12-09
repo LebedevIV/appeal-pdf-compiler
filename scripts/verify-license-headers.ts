@@ -60,15 +60,51 @@ async function collectFiles(dir: string): Promise<string[]> {
   return results;
 }
 
+function validateSkillFrontmatter(fullPath: string, content: string): string[] {
+  const issues: string[] = [];
+  const lines = content.split(/\r?\n/);
+  if (lines[0]?.trim() !== '---') {
+    issues.push('YAML frontmatter must start with "---" on line 1 (agentskills.io standard)');
+    return issues;
+  }
+  const endIdx = lines.slice(1, 30).findIndex((l) => l.trim() === '---');
+  if (endIdx === -1) {
+    issues.push('Unclosed YAML frontmatter block in SKILL.md');
+    return issues;
+  }
+  const frontmatter = lines.slice(1, endIdx + 1).join('\n');
+  const expectedName = path.basename(path.dirname(fullPath));
+  const nameMatch = /^name:\s*([a-z0-9-]+)\s*$/m.exec(frontmatter);
+  if (!nameMatch) {
+    issues.push('YAML frontmatter missing lowercase "name:"');
+  } else if (nameMatch[1] !== expectedName) {
+    issues.push(`YAML frontmatter name "${nameMatch[1]}" must match folder "${expectedName}"`);
+  }
+  if (!/^description:\s*\S+/m.test(frontmatter)) {
+    issues.push('YAML frontmatter missing "description:"');
+  }
+  if (!/^license:\s*MIT\s*$/m.test(frontmatter)) {
+    issues.push('YAML frontmatter missing "license: MIT"');
+  }
+  return issues;
+}
+
 async function main() {
   const files = (await collectFiles(ROOT_DIR)).sort();
   const failures: Array<{ file: string; missing: string[] }> = [];
 
   for (const fullPath of files) {
     const content = await fs.readFile(fullPath, 'utf-8');
-    // Only inspect the header block (first 25 lines)
-    const head = content.split(/\r?\n/).slice(0, 25).join('\n');
+    const isSkillDoc = path.basename(fullPath) === 'SKILL.md';
+    // Inspect header block (first 35 lines for SKILL.md with YAML frontmatter, 25 lines otherwise)
+    const head = content
+      .split(/\r?\n/)
+      .slice(0, isSkillDoc ? 35 : 25)
+      .join('\n');
     const missing: string[] = [];
+    if (isSkillDoc) {
+      missing.push(...validateSkillFrontmatter(fullPath, content));
+    }
     if (!head.includes(REQUIRED_SPDX)) missing.push(REQUIRED_SPDX);
     if (!head.includes(REQUIRED_AUTHOR)) missing.push(REQUIRED_AUTHOR);
     if (missing.length > 0) {

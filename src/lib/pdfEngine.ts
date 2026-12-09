@@ -128,6 +128,7 @@ import {
   type ChapterTocLinkRect,
 } from './pdf/pdfBanners';
 import {
+  cloneCanvasWithRedactions,
   encodeCanvasForPdf,
   encodeCanvasToJpeg,
   loadImageFromFile,
@@ -135,6 +136,7 @@ import {
   renderSmartImageCandidateToCanvas,
   rotateCanvasClockwise,
 } from './pdf/pdfRasterUtils';
+import { getRedactionsForPage } from './pdfRedaction';
 import { extractSectionPlainText } from './pdf/pdfPlainText';
 
 export { ensureCyrillicFontsLoaded, triggerBlobDownload, extractSectionPlainText };
@@ -1593,6 +1595,7 @@ async function ensureSourcePrepared(
   signal?: AbortSignal,
   locale: AppLocale = 'ru',
   customProxyUrl?: string,
+  buildAudience: BuildAudience = 'official',
 ): Promise<void> {
   throwIfAborted(signal);
   if (src.kind === 'missing_file') return;
@@ -1731,6 +1734,11 @@ async function ensureSourcePrepared(
     const selectedPages = parsePageRange(src.pageRange, maxP);
     src.cache.selectedPages = selectedPages;
 
+    const redactedPageNums =
+      buildAudience === 'public_no_pii' && src.redactions && src.redactions.length > 0
+        ? new Set(src.redactions.map((r) => r.page))
+        : new Set<number>();
+
     if (uncompressedMode || src.mode === 'vector' || src.mode === 'smart_images') {
       const seenOrients = new Set<'portrait' | 'landscape'>();
       const checkPages = selectedPages.slice(0, 5);
@@ -1740,12 +1748,42 @@ async function ensureSourcePrepared(
         src.cache.viewports[p] = applyRotationToDims({ width: vp.width, height: vp.height }, srcRot);
         seenOrients.add(vp.width > vp.height * 1.02 ? 'landscape' : 'portrait');
       }
+      // In Public (No PII) mode, any PDF page carrying visual redactions MUST be rasterized
+      // so solid black pixel burn-in permanently destroys underlying text/images on that page.
+      if (redactedPageNums.size > 0) {
+        const renderWidth = uncompressedMode ? Math.max(targetWidth, 1800) : targetWidth;
+        for (const p of selectedPages) {
+          if (!redactedPageNums.has(p)) continue;
+          await yieldToMain(signal);
+          const page = await pdfDocProxy.getPage(p);
+          const origVp = page.getViewport({ scale: 1.0 });
+          const rotVpDims = applyRotationToDims(
+            { width: origVp.width, height: origVp.height },
+            srcRot,
+          );
+          src.cache.viewports[p] = rotVpDims;
+          const scale = renderWidth / Math.max(1, rotVpDims.width);
+          const vp = page.getViewport({ scale });
+          const rawCanvas = document.createElement('canvas');
+          rawCanvas.width = Math.max(1, Math.floor(vp.width));
+          rawCanvas.height = Math.max(1, Math.floor(vp.height));
+          const ctx = rawCanvas.getContext('2d')!;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp, canvas: rawCanvas }).promise;
+          src.cache.canvases[p] = rotateCanvasClockwise(rawCanvas, srcRot);
+        }
+      }
       src.detectedOrientation =
         seenOrients.size > 1 ? 'mixed' : seenOrients.has('landscape') ? 'landscape' : 'portrait';
       return;
     }
 
+    const needsMissingRedactedCanvas = Array.from(redactedPageNums).some(
+      (p) => selectedPages.includes(p) && !src.cache.canvases[p],
+    );
     if (
+      !needsMissingRedactedCanvas &&
       src.cache.renderedWidth === targetWidth &&
       src.cache.renderedBw === src.bwScan &&
       (src.cache.renderedRotation ?? 0) === srcRot &&
@@ -1765,7 +1803,7 @@ async function ensureSourcePrepared(
       src.cache.viewports[p] = rotVpDims;
       seenOrients.add(origVp.width > origVp.height * 1.02 ? 'landscape' : 'portrait');
 
-      if (p === 1 && src.mode === 'hybrid_p1_vector') continue;
+      if (p === 1 && src.mode === 'hybrid_p1_vector' && !redactedPageNums.has(p)) continue;
 
       const scale = targetWidth / Math.max(1, rotVpDims.width);
       const vp = page.getViewport({ scale });
@@ -1784,7 +1822,9 @@ async function ensureSourcePrepared(
     src.cache.renderedBw = src.bwScan;
     src.cache.renderedRotation = srcRot;
   } else if (src.fileType === 'image' && src.file) {
-    if (uncompressedMode) {
+    const hasPublicImgRedactions =
+      buildAudience === 'public_no_pii' && getRedactionsForPage(src.redactions, 1).length > 0;
+    if (uncompressedMode && !hasPublicImgRedactions) {
       const img = await loadImageFromFile(src.file);
       src.detectedOrientation = img.width > img.height * 1.02 ? 'landscape' : 'portrait';
       const rotDims = applyRotationToDims({ width: img.width, height: img.height }, srcRot);
@@ -1792,8 +1832,9 @@ async function ensureSourcePrepared(
       src.cache.viewports[1] = isLand ? { ...A4_LANDSCAPE } : { ...A4_PORTRAIT };
       return;
     }
+    const effectiveImgWidth = uncompressedMode ? 4096 : targetWidth;
     if (
-      src.cache.renderedWidth === targetWidth &&
+      src.cache.renderedWidth === effectiveImgWidth &&
       src.cache.renderedBw === src.bwScan &&
       (src.cache.renderedRotation ?? 0) === srcRot &&
       src.cache.canvases[1]
@@ -1803,7 +1844,7 @@ async function ensureSourcePrepared(
     const img = await loadImageFromFile(src.file);
     src.detectedOrientation = img.width > img.height * 1.02 ? 'landscape' : 'portrait';
     const visualRawW = srcRot === 90 || srcRot === 270 ? img.height : img.width;
-    const scale = visualRawW > targetWidth ? targetWidth / visualRawW : 1;
+    const scale = visualRawW > effectiveImgWidth ? effectiveImgWidth / visualRawW : 1;
     const rawCanvas = document.createElement('canvas');
     rawCanvas.width = Math.max(1, Math.floor(img.width * scale));
     rawCanvas.height = Math.max(1, Math.floor(img.height * scale));
@@ -1815,7 +1856,7 @@ async function ensureSourcePrepared(
     const isLand = rotated.width > rotated.height * 1.02;
     src.cache.canvases[1] = rotated;
     src.cache.viewports[1] = isLand ? { ...A4_LANDSCAPE } : { ...A4_PORTRAIT };
-    src.cache.renderedWidth = targetWidth;
+    src.cache.renderedWidth = effectiveImgWidth;
     src.cache.renderedBw = src.bwScan;
     src.cache.renderedRotation = srcRot;
   }
@@ -1834,7 +1875,13 @@ async function appendSectionToPdfDoc(
   targetWidth = 1200,
   signal?: AbortSignal,
   locale: AppLocale = 'ru',
-): Promise<{ rasterBytes: number; vectorBytes: number; sourceSpans: SourceOutlineSpan[] }> {
+  buildAudience: BuildAudience = 'official',
+): Promise<{
+  rasterBytes: number;
+  vectorBytes: number;
+  sourceSpans: SourceOutlineSpan[];
+  redactedPagesCount: number;
+}> {
   const isEn = locale === 'en';
   const validLinks = sec.cloudLinks.filter((l) => l.url && l.url.trim());
   const hasTitle = sec.printTitleInBanner && sec.title && sec.title.trim();
@@ -1844,6 +1891,7 @@ async function appendSectionToPdfDoc(
 
   let rasterBytes = 0;
   let vectorBytes = 0;
+  let redactedPagesCount = 0;
   const sourceSpans: SourceOutlineSpan[] = [];
 
   if (hasHeaderContent && sec.headerMode === 'cover_page') {
@@ -2106,11 +2154,14 @@ async function appendSectionToPdfDoc(
       let vectorPageCount = 0;
 
       for (const p of selectedPages) {
+        const pageRedactions =
+          buildAudience === 'public_no_pii' ? getRedactionsForPage(src.redactions, p) : [];
         const useVectorForThisPage =
-          uncompressedMode ||
-          src.mode === 'vector' ||
-          src.mode === 'smart_images' ||
-          (p === 1 && src.mode === 'hybrid_p1_vector');
+          pageRedactions.length === 0 &&
+          (uncompressedMode ||
+            src.mode === 'vector' ||
+            src.mode === 'smart_images' ||
+            (p === 1 && src.mode === 'hybrid_p1_vector'));
         const needB = simFirstPage && needBannerOnFirstPage;
 
         if (useVectorForThisPage) {
@@ -2191,16 +2242,23 @@ async function appendSectionToPdfDoc(
         } else {
           const p = step.pageNum;
           const nativeVp = src.cache.viewports[p];
-          const c = src.cache.canvases[p];
-          if (!nativeVp || !c) continue;
+          const rawCanvas = src.cache.canvases[p];
+          if (!nativeVp || !rawCanvas) continue;
+          const pageRedactions =
+            buildAudience === 'public_no_pii' ? getRedactionsForPage(src.redactions, p) : [];
+          const c =
+            pageRedactions.length > 0
+              ? cloneCanvasWithRedactions(rawCanvas, pageRedactions)
+              : rawCanvas;
+          if (pageRedactions.length > 0) redactedPagesCount += 1;
           const targetVp = resolvePageDimensions(effectiveOrientSetting, nativeVp);
-          const encoded = await encodeCanvasForPdf(c, jpegQuality, src.bwScan);
+          const encoded = await encodeCanvasForPdf(c, jpegQuality, src.bwScan && !uncompressedMode);
           if (!encoded) continue;
           rasterBytes += encoded.bytes.byteLength + 512;
           previewsOut.push({
             label: isEn
-              ? `${sec.title} (${src.fileName}) — Page ${p}${encoded.kind === 'flate_1bit' ? ' (1-bit B&W)' : ''}`
-              : `${sec.title} (${src.fileName}) — Стр. ${p}${encoded.kind === 'flate_1bit' ? ' (1-бит Ч/Б)' : ''}`,
+              ? `${sec.title} (${src.fileName}) — Page ${p}${encoded.kind === 'flate_1bit' ? ' (1-bit B&W)' : ''}${pageRedactions.length > 0 ? ' [PII Redacted]' : ''}`
+              : `${sec.title} (${src.fileName}) — Стр. ${p}${encoded.kind === 'flate_1bit' ? ' (1-бит Ч/Б)' : ''}${pageRedactions.length > 0 ? ' [Замазка ПДн]' : ''}`,
             dataUrl: encoded.previewDataUrl,
           });
           const newPage = targetDoc.addPage([targetVp.width, targetVp.height]);
@@ -2271,7 +2329,8 @@ async function appendSectionToPdfDoc(
       src.fileType === 'image' &&
       uncompressedMode &&
       src.file &&
-      src.cache.rawBuffer
+      src.cache.rawBuffer &&
+      !(buildAudience === 'public_no_pii' && getRedactionsForPage(src.redactions, 1).length > 0)
     ) {
       const isPng = /\.png$/i.test(src.fileName) || src.file.type === 'image/png';
       let embImg;
@@ -2330,17 +2389,24 @@ async function appendSectionToPdfDoc(
         .map(Number)
         .sort((a, b) => a - b);
       for (const p of pageKeys) {
-        const c = src.cache.canvases[p];
+        const rawCanvas = src.cache.canvases[p];
         const nativeVp = src.cache.viewports[p];
-        if (!c || !nativeVp) continue;
+        if (!rawCanvas || !nativeVp) continue;
+        const pageRedactions =
+          buildAudience === 'public_no_pii' ? getRedactionsForPage(src.redactions, p) : [];
+        const c =
+          pageRedactions.length > 0
+            ? cloneCanvasWithRedactions(rawCanvas, pageRedactions)
+            : rawCanvas;
+        if (pageRedactions.length > 0) redactedPagesCount += 1;
         const vp = resolvePageDimensions(effectiveOrientSetting, nativeVp);
-        const encoded = await encodeCanvasForPdf(c, jpegQuality, src.bwScan);
+        const encoded = await encodeCanvasForPdf(c, jpegQuality, src.bwScan && !uncompressedMode);
         if (!encoded) continue;
         rasterBytes += encoded.bytes.byteLength + 512;
         previewsOut.push({
           label: isEn
-            ? `${sec.title} (${src.fileName}) — Page ${p}${encoded.kind === 'flate_1bit' ? ' (1-bit B&W)' : ''}`
-            : `${sec.title} (${src.fileName}) — Стр. ${p}${encoded.kind === 'flate_1bit' ? ' (1-бит Ч/Б)' : ''}`,
+            ? `${sec.title} (${src.fileName}) — Page ${p}${encoded.kind === 'flate_1bit' ? ' (1-bit B&W)' : ''}${pageRedactions.length > 0 ? ' [PII Redacted]' : ''}`
+            : `${sec.title} (${src.fileName}) — Стр. ${p}${encoded.kind === 'flate_1bit' ? ' (1-бит Ч/Б)' : ''}${pageRedactions.length > 0 ? ' [Замазка ПДн]' : ''}`,
           dataUrl: encoded.previewDataUrl,
         });
         const newPage = targetDoc.addPage([vp.width, vp.height]);
@@ -2382,7 +2448,7 @@ async function appendSectionToPdfDoc(
     recordSourceSpan(srcHeadings);
   }
 
-  return { rasterBytes, vectorBytes, sourceSpans };
+  return { rasterBytes, vectorBytes, sourceSpans, redactedPagesCount };
 }
 
 export async function compileSingleSectionPdf(params: {
@@ -2548,6 +2614,7 @@ export async function compilePackagePdf(params: {
     childSectionIds: number[];
   }> = [];
   let redactedPiiSectionsCount = 0;
+  let redactedPagesCount = 0;
 
   // Build effective list of sections that actually render into the PDF (for chapter TOC accuracy)
   const renderableSections = activeSections.filter((s) => {
@@ -2654,6 +2721,7 @@ export async function compilePackagePdf(params: {
           signal,
           locale,
           webDocProxyUrl,
+          buildAudience,
         );
         await yieldToMain(signal);
       }
@@ -2666,7 +2734,9 @@ export async function compilePackagePdf(params: {
         uncompressedMode ? 2200 : targetWidth,
         signal,
         locale,
+        buildAudience,
       );
+      redactedPagesCount += est.redactedPagesCount;
       const pagesAdded = mergedDoc.getPageCount() - secStartPageIndex;
       if (pagesAdded > 0) {
         sectionStartPageById.set(sec.id, secStartPageIndex);
@@ -2748,6 +2818,7 @@ export async function compilePackagePdf(params: {
     isUncompressed: Boolean(uncompressedMode),
     buildAudience,
     redactedPiiSectionsCount,
+    redactedPagesCount,
   };
 }
 

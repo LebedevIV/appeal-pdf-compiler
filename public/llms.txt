@@ -30,22 +30,30 @@
   - Pixel-level scan & blue-stamp heuristic (`src/lib/scanHeuristic.ts`) surfaces a 1-click `1-bit B&W` suggestion badge on paper scans and stamped exhibits.
 - **Open Community International Portal Presets (`src/data/portalPresets.json`)**:
   - Grouped by region (`RU`, `EU`, `US`, `UK`, `KZ`, `GLOBAL`): e.g. State Duma (2 MB / 55k chars), EU Parliament PETI (5 MB), US Regulations.gov (10 MB) & FOIA (5 MB), UK Parliament (5 MB), KZ eOtinish (10 MB), plus custom caps.
-- **Public Build Mode (No PII), Dual-Audience Bundle & Portal Web-Form Helper**:
+- **Public Build Mode (No PII), Visual PII Redaction, Dual Bundle, Release ZIP & Local SHA-256 Verifier**:
   - 1-click Build Audience switch (`official` vs `public_no_pii`) or **Build Both: Official + Public** (`compileDualBundle()`) for generating both the full agency PDF and the sanitized `_PUBLIC_NO_PII.pdf` in one pass.
+  - **Visual PII Redaction (`src/lib/pdfRedaction.ts`)**: Draw normalized `[0..1]` redaction boxes on image/PDF pages (`Redact PII` / `api.setSourceRedactions()`), irreversibly burned into raster pixels exclusively in `public_no_pii` builds while leaving Official PDFs untouched.
+  - **1-Click Offline Release ZIP (`src/lib/releaseZipBuilder.ts`)**: Packages Official + Public PDFs, combined SHA-256 inventory, web-form plain text, sanitized project JSON, and `MANIFEST.json` locally (`api.exportReleaseZip()`).
+  - **Local SHA-256 PDF Verifier & Metadata Privacy Auditor (`src/lib/pdfInspector.ts`)**: Locally verifies `SHA-256` digests, 2/5/10 MB portal fit, `/Outlines` bookmarks, embedded `APC1:` template, and flags OS disk-path or PII metadata leaks (`api.inspectCurrentPdf()` or MCP `inspect_pdf_file`).
   - **Portal Web-Form Plain Text Helper (`src/lib/portalWebForm.ts`)**: Extracts clean plain text from DOCX/HTML/PDF/Google Docs/inline text, appends the SHA-256 inventory, and tracks live remaining characters against portal text-box limits (`55,000` State Duma, `5,000` US Regulations.gov).
   - **Auto Multi-Volume PDF Split (`src/lib/pdfVolumeSplitter.ts`)**: Splits oversized dossiers into sequential volumes (`Vol. 1 of N` ≤ portal cap) by section boundaries with binary-search page-range fallback and a combined SHA-256 inventory across all volumes (`compileMultiVolume(targetLimitKB?)`).
   - Displays copyable full source paths on every file row (with optional local `projectBaseDir` setting for full OS absolute paths).
-- **Cloud Docs Offline Workflows & Simple/Advanced UI Mode**:
+- **Installable Offline PWA, Cloud Docs Workflows & Simple/Pro UI Mode**:
+  - **Installable Offline PWA (`src/lib/pwaUtils.ts`)**: Workbox precaching of app chunks, DejaVu Sans fonts, and PDF worker for zero-server offline desktop/mobile use (alongside single-file `Appeal_Compiler_Local.html`).
   - **Google Drive / Yandex.Disk Desktop Sync**: Mounting cloud folders as local desktop folders gives zero-CORS local access via `Open folder` and `stdio` MCP (`inspect_project_folder`), even in offline `Appeal_Compiler_Local.html`.
   - **Rich Clipboard Paste (`src/lib/clipboardHtml.ts`)**: Paste formatted Google Docs / Word / LibreOffice content directly into crisp vector `.html` sources with zero CORS and zero downloads.
   - **Optional Custom CORS Proxy (`settings.webDocProxyUrl`) & 1-Click Direct Download**: Supports local server (`http://127.0.0.1:3000/api/fetch-web-doc`) or personal HTTPS Cloudflare Workers; stripped automatically from Public (No-PII) PDFs.
-  - **Simple vs. Advanced UI Mode (`src/lib/uiMode.ts`)**: Toggleable in toolbar or via `window.__APPEAL_COMPILER_API__.setUiMode('simple' | 'advanced')`.
-- **Browser Automation API (`window.__APPEAL_COMPILER_API__`)**:
-  - Same-origin typed JavaScript bridge available on localhost and inside offline `Appeal_Compiler_Local.html`.
-  - Call `window.__APPEAL_COMPILER_API__.getManifest()` and `getState()` to inspect capabilities and live state, or `setUiMode`, `addTextSection`, `setSettings`, `setSectionExcluded`, `setSectionContainsPii`, `importProjectJson`, `compile()`, `compileDualBundle()`, `compileMultiVolume(targetLimitKB?)` to drive full workflows programmatically.
-- **Local `stdio` MCP Server (`npm run mcp` → `src/mcp/appealMcpServer.ts`)**:
-  - Zero-dependency JSON-RPC 2.0 MCP server over `stdin`/`stdout` (zero open network ports, no mutating HTTP API).
-  - Exposes 7 tools (`list_portal_presets`, `recommend_compression_strategy`, `inspect_project_folder`, `build_project_json`, `audit_project_privacy`, `generate_rebuttal_matrix_html`, `generate_signature_sheets_html`) and 3 resources (`appeal://guide/ai-agent`, `appeal://catalog/portal-presets`, `appeal://docs/llms-txt`).
+  - **Simple vs. Pro UI Mode (`src/lib/uiMode.ts`)**: Fixed header switch (`Simple | Pro` left of `RU | EN`) or via `window.__APPEAL_COMPILER_API__.setUiMode('simple' | 'advanced')`.
+- **Browser-Native AI Layer (Works Online on `:3000`, Installed PWA & Standalone Offline `Appeal_Compiler_Local.html` — Zero Node.js Needed)**:
+  - **Read-Only DOM Context**: JSON-LD `SoftwareApplication` passport + privacy-safe `<script id="appeal-agent-live-state" type="application/json">` (strictly omits raw petition text, PII notes, OS disk paths, and proxy URLs).
+  - **Progressive WebMCP (`navigator.modelContext`, `src/lib/webMcpBridge.ts`)**: Automatically registers 11 structured browser AI tools when supported (clean no-op otherwise).
+  - **Same-Origin Typed JS Bridge (`window.__APPEAL_COMPILER_API__` v1.2.0)**: Available on localhost and inside standalone offline `Appeal_Compiler_Local.html` — `getManifest()`, `getState()`, `setUiMode`, `addTextSection`, `setSettings`, `setSectionExcluded`, `setSectionContainsPii`, `setSourceRedactions`, `importProjectJson`, `compile()`, `compileDualBundle()`, `compileMultiVolume(targetLimitKB?)`, `exportReleaseZip()`, `inspectCurrentPdf(expectedSha256?)`.
+- **Decoupled Portless Desktop `stdio` MCP Server (`npm run mcp` → `src/mcp/appealMcpServer.ts`, v6.4+)**:
+  - Zero-dependency JSON-RPC 2.0 MCP server strictly over `stdin`/`stdout` (zero open TCP/HTTP ports, **never started on port `3000`** to prevent localhost CSRF, and runs completely independently even when the web server is stopped).
+  - Exposes **8 tools** (`list_portal_presets`, `recommend_compression_strategy`, `inspect_project_folder`, `build_project_json`, `audit_project_privacy`, `generate_rebuttal_matrix_html`, `generate_signature_sheets_html`, `inspect_pdf_file`) and 3 resources (`appeal://guide/ai-agent`, `appeal://catalog/portal-presets`, `appeal://docs/llms-txt`).
+- **Portable Agent Skills (`.agents/skills/`, `agentskills.io` Standard)**:
+  - Progressive-disclosure workflows pairing a single general-purpose AI agent with our local `stdio` MCP tools and browser APIs: `appeal-dossier-assembly`, `rebuttal-second-wave`, `privacy-public-release`, `signature-sheets-campaign`, and `repo-release-workflow`.
+- **Reference Standard Tags**: `local-first`, `offline-html`, `single-file-html`, `ai-native-web-app`, `webmcp`, `stdio-mcp`, `agent-skills`, `agents-md`, `llms-txt`, `browser-ai-agent`, `civic-tech`, `pdf-compiler`, `pii-redaction`, `sha256`, `pwa`, `privacy-first`.
 - **Standalone Printable Templates**:
   - `templates/en/universal_signature_sheets.html` & `templates/universal_signature_sheets.html`: Zero-dependency offline interactive Two-Tier Signature Sheet + Summary Registry builder (~20 KB).
   - `templates/en/appendix-table-landscape.html` & `templates/appendix-table-landscape.html`: Landscape A4 analytical appendix templates.

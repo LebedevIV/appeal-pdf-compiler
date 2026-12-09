@@ -32,22 +32,27 @@ This document describes the technical architecture, data flows, key modules, and
 |                               |    * CompileControlRail (Pre-Flight,      |  |
 |                               |      Smart KB/MB Limit, Size Budget, PII) |  |
 |                               |    * PagePreviewLightbox (Full-screen zoom)| |
+|                               |    * RedactionModal (Visual PII burn-in)    |  |
 |                               |    * ClipboardPasteModal (Rich HTML paste)  |  |
 |                               |    * PortalWebFormHelper (Char cap + SHA)   |  |
 |                               |    * OfflineIndicator (PWA offline badge)   |  |
-|                               |  - Lazy Views (React.lazy + Suspense):    |  |
-|                               |    TemplatesStudio, MethodologyReader,    |  |
-|                               |    PrivacyReleaseChecklist, HelpGuideView |  |
+|                               |  - Lazy Views (React.lazy + Suspense):      |  |
+|                               |    TemplatesStudio, MethodologyReader,      |  |
+|                               |    PrivacyReleaseChecklist (+PdfInspector), |  |
+|                               |    HelpGuideView                            |  |
 |                               +---------------------+---------------------+  |
 |                                                     |                        |
 |  +--------------------------------------------------+---------------------+  |
 |  | Pure Domain & Codec Layer (Node.js + Browser, unit-tested)             |  |
 |  |  - compilerLogic.ts      (grouping, ordinal sort, JSON v1-v6, SHA-256) |  |
+|  |  - pdfRedaction.ts       (normalized [0..1] PII masks & bleed mapping) |  |
+|  |  - releaseZipBuilder.ts  (1-click offline JSZip release packager)      |  |
+|  |  - pdfInspector.ts       (SHA-256 verifier, APC1 & FЗ-152 meta audit)  |  |
 |  |  - clipboardHtml.ts      (Google Docs/Word HTML sanitizer & wrapper)   |  |
 |  |  - portalWebForm.ts      (HTML->plain text, char-cap, dual filenames)  |  |
 |  |  - pdfVolumeSplitter.ts  (multi-volume planner & combined SHA-256)     |  |
 |  |  - pwaUtils.ts           (PWA runtime, standalone HTML & iOS guards)   |  |
-|  |  - uiMode.ts             (Simple vs Advanced UI mode feature flags)    |  |
+|  |  - uiMode.ts             (Simple vs Pro UI mode feature flags)         |  |
 |  |  - historyStack.ts       (zero-copy 40-step structural undo/redo)      |  |
 |  |  - sectionFilter.ts      (instant multi-token search + status filters) |  |
 |  |  - limitInput.ts         (free-form KB/MB portal limit parser/clamp)   |  |
@@ -56,7 +61,8 @@ This document describes the technical architecture, data flows, key modules, and
 |  |  - sizeBudget.ts         (per-section KB shares + 1-click hints)       |  |
 |  |  - scanHeuristic.ts      (paper scan & blue ink stamp classifier)      |  |
 |  |  - rebuttalTemplateBuilder.ts (Second-Wave Rebuttal Matrix HTML)       |  |
-|  |  - agentApi.ts           (window.__APPEAL_COMPILER_API__ + manifest)   |  |
+|  |  - agentApi.ts           (window.__APPEAL_COMPILER_API__ + live JSON)  |  |
+|  |  - webMcpBridge.ts       (progressive WebMCP navigator.modelContext)   |  |
 |  |  - bw1BitEncoder.ts      (1-bit Flate adaptive B&W scan encoder)       |  |
 |  |  - htmlPdfLayout.ts      (@page orientation + HTML block/table parser) |  |
 |  |  - pdfOutlines.ts        (ISO 32000 multi-level /Outlines bookmarks)   |  |
@@ -77,7 +83,7 @@ This document describes the technical architecture, data flows, key modules, and
                                      v
 +------------------------------------------------------------------------------+
 |                        Express Server (server.ts)                            |
-|  - GET  /api/fetch-web-doc         (SSRF-hardened public URL / GDocs proxy)  |
+|  - POST /api/fetch-web-doc         (SSRF-hardened public URL / GDocs proxy)  |
 |  - GET  /api/export-standalone-html (builds self-contained offline HTML)     |
 |  - Vite dev middleware (dev) / static dist/ + public/ (production)           |
 |  - NO mutating HTTP control endpoints                                        |
@@ -86,7 +92,7 @@ This document describes the technical architecture, data flows, key modules, and
 +------------------------------------------------------------------------------+
 |             Optional Local stdio MCP Server (npm run mcp)                    |
 |  - src/mcp/appealMcpServer.ts + src/mcp/mcpHandlers.ts (JSON-RPC 2.0)        |
-|  - Strictly stdin/stdout (zero open network ports); 7 tools + 3 resources    |
+|  - Strictly stdin/stdout (zero open network ports); 8 tools + 3 resources    |
 +------------------------------------------------------------------------------+
 ```
 
@@ -123,11 +129,13 @@ This document describes the technical architecture, data flows, key modules, and
    - **Cloud Mirror Banners & Page-1 Dossier Frame**: Page-1 top/bottom vector banners (shifting underlying content so nothing overlaps), framed legal dossier notes (`bannerNote`), or dedicated cover pages with clickable `/URI` PDF annotations.
 4. **Adaptive Auto-Fit (`calculateAutoTuneStep`)**: Two-phase narrowing search over pixel width and JPEG quality (down to `600 px` / `0.15`) to fit strictly beneath `targetLimitKB` while maximizing visual quality.
 5. **Cryptographic Digest**: Computes `SHA-256` via Web Crypto API (`crypto.subtle.digest`) and formats the localized attachment inventory (`buildSummaryText`).
-6. **Browser AI-Agent API (`window.__APPEAL_COMPILER_API__`)**: Exposes a typed, same-origin, 100% browser-local programmatic API (`src/lib/agentApi.ts`, documented in `AI_AGENT_GUIDE.md` and indexed by `public/llms.txt`) for external browser agents to inspect capabilities/state, edit/exclude sections, import/export JSON, compile PDFs, and trigger downloads without introducing localhost HTTP control attack surfaces.
+6. **AI-Native Local-First Reference Standard (Decoupled Browser AI Layer vs. Portless `stdio` MCP)**:
+   - **Browser-Native AI Layer (works identically on `:3000`, installed PWA, and single-file offline `Appeal_Compiler_Local.html` with zero Node.js)**: exposes (a) a JSON-LD `SoftwareApplication` passport (with keywords & featureList) + `<link rel="alternate" href="/llms.txt">`, (b) a privacy-safe live DOM JSON summary (`<script id="appeal-agent-live-state" type="application/json">`, updated via `.textContent` and strictly omitting petition text, PII notes, OS disk paths, and proxy URLs), (c) a progressive **WebMCP** (`navigator.modelContext`) bridge registering 11 structured tools when supported (`src/lib/webMcpBridge.ts`), and (d) the typed same-origin JS API (`src/lib/agentApi.ts`: compile, Dual Bundle, Multi-Volume, `setSourceRedactions`, `exportReleaseZip`, `inspectCurrentPdf`).
+   - **Independent Portless Desktop `stdio` MCP (`npm run mcp`)**: runs strictly as a child process over `stdin`/`stdout` (zero open TCP/HTTP ports, completely independent of port `3000`), paired with the 5 progressive-disclosure **`.agents/skills/`** (`agentskills.io`) playbooks. Running `server.ts` on port `3000` intentionally never launches MCP or mutating HTTP control endpoints.
 
 ### 3.4 Standalone Offline HTML Exporter (`standaloneHtmlBuilder.ts`)
 - Runs an in-memory Vite production build (`format: 'iife'`, `cssCodeSplit: false`, `jsxRuntime: 'automatic'`) and inlines:
-  - Production JS & CSS bundles (escaped against `</script` and `<!--` injection).
+  - Production JS & CSS bundles (escaped against `</script` and `<!--` injection) plus a JSON-LD `SoftwareApplication` passport for offline browser AI sidebars.
   - Base64-encoded `DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`, and `pdf.worker.min.mjs` under `window.__APPEAL_EMBEDDED_ASSETS__`.
 - Produces a single portable `Appeal_Compiler_Local.html` file that runs offline via double-click with zero network requests.
 
@@ -152,6 +160,7 @@ This document describes the technical architecture, data flows, key modules, and
 | **SSRF on `/api/fetch-web-doc`** | Strict `http:`/`https:` protocol allowlist, blocked hostnames (`localhost`, `.local`, `.internal`), DNS resolution check against RFC 1918 / loopback / link-local / CGNAT / IPv6 ULA ranges on every redirect hop (`redirect: 'manual'`), 5-hop cap, 20s timeout, 25 MB size cap. |
 | **HTML/JS injection in Offline Export** | `escapeInlineScript` & `escapeInlineStyle` escape `</script`, `</style`, and `<!--` sequences; verified by unit tests. |
 | **Accidental PII publication** | Built-in `scanPrivacyRisks` flags signature sheets, email addresses, phone numbers, and apartment/suite identifiers before repository/release publishing. |
+| **Localhost CSRF / unauthorized AI control** | `server.ts` (`:3000`) exposes zero mutating HTTP control endpoints and never binds MCP to a TCP port. Browser AI agents use in-page WebMCP / `window.__APPEAL_COMPILER_API__` (works offline in `Appeal_Compiler_Local.html`), while desktop/IDE agents spawn portless `stdio` MCP (`npm run mcp`) independently. |
 | **Browser sandbox boundaries** | Graceful fallback when File System Access API or write permissions are unavailable in iframes, `file://`, Firefox, or Safari. |
 
 ## 6. Licensing & Attribution

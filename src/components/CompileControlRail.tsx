@@ -8,9 +8,11 @@ import {
   AlertTriangle,
   BookCopy,
   Building2,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Download,
   ExternalLink,
   FileArchive,
@@ -19,6 +21,8 @@ import {
   HardDrive,
   Info,
   Layers,
+  Loader2,
+  Package,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -87,6 +91,9 @@ interface CompileControlRailProps {
   onCompile: () => void;
   onCompileDualBundle: () => void;
   onCompileMultiVolume: () => void;
+  onExportReleaseZip: () => void;
+  isExportingZip?: boolean;
+  onChangeUiMode?: (mode: UiMode) => void;
   onCancelCompile: () => void;
   onDownloadPdf: () => void;
   onDownloadDualBundle: (target: 'official' | 'public_no_pii' | 'both') => void;
@@ -114,6 +121,9 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   onCompile,
   onCompileDualBundle,
   onCompileMultiVolume,
+  onExportReleaseZip,
+  isExportingZip = false,
+  onChangeUiMode,
   onCancelCompile,
   onDownloadPdf,
   onDownloadDualBundle,
@@ -166,6 +176,10 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
     skipNextBlur: false,
   });
   const [preflightExpanded, setPreflightExpanded] = useState(false);
+  const [batchExportOpen, setBatchExportOpen] = useState(false);
+  const [pathsProxyOpen, setPathsProxyOpen] = useState(false);
+  const [copiedQuickSha, setCopiedQuickSha] = useState(false);
+  const rightScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isEditingLimit) {
@@ -186,6 +200,9 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   const { activePii } = countPiiSections(sections);
   const pct = compilation ? Math.min(100, Math.round((totalKB / limitKB) * 100)) : 0;
   const isOverLimit = compilation !== null && !isCompiledMaster && totalKB > limitKB;
+  const hasCustomPathsOrProxy = Boolean((settings.projectBaseDir ?? '').trim() || rawProxyDraft);
+  const showBatchExport = batchExportOpen || isOverLimit || isExportingZip;
+  const showPathsProxy = pathsProxyOpen || isProxyUrlInvalid;
 
   const commitLimitDraft = () => {
     setIsEditingLimit(false);
@@ -207,6 +224,21 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
     onCompile();
   };
 
+  const handleCopyQuickSha = async () => {
+    if (!compilation?.sha256Hex) return;
+    try {
+      await navigator.clipboard.writeText(compilation.sha256Hex);
+      setCopiedQuickSha(true);
+      window.setTimeout(() => setCopiedQuickSha(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted contexts
+    }
+  };
+
+  const handleFocusModeSettings = () => {
+    rightScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const showPreflightDetails =
     preflightExpanded || (preflight.blockerCount > 0 && preflight.issues.length <= 3);
 
@@ -219,162 +251,59 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
       data-testid="right-pane"
       className="relative flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:h-full lg:w-[375px] lg:overflow-hidden lg:border-l lg:border-t-0 xl:w-[405px]"
     >
-      {/* STATIC ALWAYS-VISIBLE ACTION DOCK */}
+      {/* STATIC ALWAYS-VISIBLE ACTION DOCK (lean & laptop-friendly) */}
       <div
         data-testid="compile-action-dock"
-        className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50/70 p-3.5"
+        className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50/70 p-3"
       >
-        {/* Row 1: 2-Mode Segmented Compile Switch */}
-        <div
-          role="group"
-          aria-label={t('Режим сборки PDF', 'PDF compilation mode')}
-          className="grid grid-cols-2 gap-0.5 rounded-md border border-slate-300/90 bg-slate-200/70 p-0.5"
-        >
-          <button
-            type="button"
-            data-testid="compile-mode-compressed"
-            aria-pressed={!isMasterModeSelected}
-            disabled={isCompiling}
-            onClick={() => onChangeSettings({ compileMode: 'compressed' })}
-            title={t(
-              `Сжатие фото и сканов под лимит приёмной ${limitKB} КБ (векторный текст остаётся текстом)`,
-              `Compress photos & scans to fit the ${limitKB} KB portal limit (vector text stays selectable)`,
-            )}
-            className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
-              !isMasterModeSelected
-                ? 'bg-white text-[#0f2942] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="truncate tabular-nums">
-              {t(`Сжатие ≤ ${limitKB} КБ`, `Fit ≤ ${limitKB} KB`)}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="compile-mode-uncompressed"
-            aria-pressed={isMasterModeSelected}
-            disabled={isCompiling}
-            onClick={() => onChangeSettings({ compileMode: 'uncompressed' })}
-            title={t(
-              'Сборка эталонного PDF БЕЗ СЖАТИЯ (100% оригиналы для облачного архива)',
-              'Compile UNCOMPRESSED Master PDF (100% originals for cloud archive)',
-            )}
-            className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
-              isMasterModeSelected
-                ? 'bg-white text-[#0f2942] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <FileArchive className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">
-              {t('Без сжатия (эталон)', 'Master (100%)')}
-            </span>
-          </button>
-        </div>
-
-        {/* Row 1b: Build Audience Switch (Official Full vs Public / Supporters No-PII) */}
-        <div
-          role="group"
-          data-testid="build-audience-switch"
-          aria-label={t(
-            'Назначение сборки (официальная или публичная без ПДн)',
-            'Build audience (Official full or Public without PII)',
-          )}
-          className="grid grid-cols-2 gap-0.5 rounded-md border border-slate-300/90 bg-slate-200/70 p-0.5"
-        >
-          <button
-            type="button"
-            data-testid="audience-official-btn"
-            aria-pressed={!isPublicNoPii}
-            disabled={isCompiling}
-            onClick={() => onChangeSettings({ buildAudience: 'official' })}
-            title={t(
-              'Полный пакет для отправки в ведомство (включает подписные листы и все включённые разделы)',
-              'Full submission package for authorities (includes signature sheets and all enabled sections)',
-            )}
-            className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
-              !isPublicNoPii
-                ? 'bg-white text-[#0f2942] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t('Для ведомства', 'Official (Full)')}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="audience-public-btn"
-            aria-pressed={isPublicNoPii}
-            disabled={isCompiling}
-            onClick={() => onChangeSettings({ buildAudience: 'public_no_pii' })}
-            title={t(
-              'Публичная копия для группы поддержки и обсуждения: автоматически скрывает разделы с ПДн (подписные листы), не трогая ваши выключатели',
-              'Public review copy for supporters & sharing: automatically redacts PII sections (signature sheets) without changing your manual toggles',
-            )}
-            className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
-              isPublicNoPii
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t('Публичная (без ПДн)', 'Public (No PII)')}</span>
-            {activePii > 0 && (
-              <span
-                className={`shrink-0 rounded px-1 py-0 font-mono text-[9px] tabular-nums ${
-                  isPublicNoPii
-                    ? 'bg-white/20 text-white'
-                    : 'bg-amber-100 text-amber-900'
-                }`}
-              >
-                −{activePii}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {isPublicNoPii && (
-          <div
-            data-testid="public-mode-banner"
-            className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50/90 px-2.5 py-2 text-[11px] text-amber-950"
-          >
-            <p className="leading-snug">
-              {activePii > 0
-                ? t(
-                    `Режим для группы поддержки: разделов с ПДн будет скрыто — ${activePii}. Имя файла получит суффикс _PUBLIC_NO_PII.pdf.`,
-                    `Supporters review mode: ${activePii} PII section(s) will be redacted. Filename adds _PUBLIC_NO_PII.pdf.`,
-                  )
-                : t(
-                    'Режим без ПДн активен (_PUBLIC_NO_PII.pdf). Пометьте нужные разделы кнопкой «ПДн», чтобы скрыть их.',
-                    'Public No-PII mode active (_PUBLIC_NO_PII.pdf). Click "Mark PII" on any sensitive section to redact it.',
-                  )}
-            </p>
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-amber-950">
-              <input
-                type="checkbox"
-                data-testid="pii-placeholders-checkbox"
-                checked={insertPiiPlaceholders}
-                disabled={isCompiling}
-                onChange={(e) =>
-                  onChangeSettings({ insertPiiPlaceholders: e.target.checked })
-                }
-                className="h-3.5 w-3.5 rounded border-amber-400 accent-amber-700"
-              />
-              <span>
-                {t(
-                  'Вставлять лист-заглушку (ФЗ-152 / GDPR)',
-                  'Insert redaction notice page (GDPR / 152-FZ)',
+        {/* Compact active-mode status strip (Pro mode) */}
+        {uiFeatures.showDualAndVolumeActions && (
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white px-1.5 py-0.5 font-semibold text-[#0f2942] ring-1 ring-slate-200 tabular-nums">
+                {isMasterModeSelected ? (
+                  <>
+                    <FileArchive className="h-3 w-3" aria-hidden="true" />
+                    {t('Эталон 100%', 'Master 100%')}
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    {`≤ ${limitKB} ${t('КБ', 'KB')}`}
+                  </>
                 )}
               </span>
-            </label>
+              <span
+                className={`inline-flex min-w-0 items-center gap-1 truncate rounded px-1.5 py-0.5 font-semibold ring-1 ${
+                  isPublicNoPii
+                    ? 'bg-amber-50 text-amber-900 ring-amber-300'
+                    : 'bg-white text-slate-700 ring-slate-200'
+                }`}
+              >
+                {isPublicNoPii ? (
+                  <>
+                    <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t('Публичная без ПДн', 'Public (No PII)')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t('Для ведомства', 'Official (Full)')}</span>
+                  </>
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleFocusModeSettings}
+              className="shrink-0 text-[10px] font-medium text-slate-500 underline-offset-2 hover:text-[#0f2942] hover:underline"
+            >
+              {t('Режим ↓', 'Mode ↓')}
+            </button>
           </div>
         )}
 
-        {/* Row 2: Single Dominant Primary Compile CTA + Cancel */}
+        {/* Row 1: Single Dominant Primary Compile CTA + Cancel */}
         <div className="flex items-stretch gap-1.5">
           <button
             type="button"
@@ -422,63 +351,232 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
           )}
         </div>
 
-        {/* Row 2a: Secondary 1-Click Bundles — Dual-Audience & Multi-Volume Split */}
-        <div className="grid grid-cols-2 gap-1.5">
+        {/* Row 2: Output Actions (Download PDF + Open PDF + 1-click Copy SHA-256) */}
+        <div className="flex items-stretch gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              if (isEditingLimit) {
-                limitSessionRef.current.skipNextBlur = true;
-                commitLimitDraft();
-              }
-              onCompileDualBundle();
-            }}
-            disabled={isCompiling || !hasActiveSources}
-            data-testid="compile-dual-bundle-btn"
-            title={t(
-              'Собрать за один проход сразу два PDF: полный для ведомства и публичный (_PUBLIC_NO_PII.pdf) без подписных листов и ПДн для группы поддержки',
-              'Compile both PDFs in one pass: full Official PDF for the agency + redacted Public (_PUBLIC_NO_PII.pdf) for supporters without personal data',
-            )}
-            className="flex min-w-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
-            <span className="truncate">
-              {t('Ведомству + Без ПДн', 'Official + No PII')}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (isEditingLimit) {
-                limitSessionRef.current.skipNextBlur = true;
-                commitLimitDraft();
-              }
-              onCompileMultiVolume();
-            }}
-            disabled={isCompiling || !hasActiveSources}
-            data-testid="split-volumes-btn"
-            title={t(
-              `Автоматически разбить досье на последовательные тома (Том 1 из N, Том 2 из N) строго ≤ ${limitKB} КБ со сводной SHA-256 описью`,
-              `Automatically split dossier into sequential PDF volumes (Vol. 1 of N, Vol. 2 of N) strictly ≤ ${limitKB} KB with a combined SHA-256 inventory`,
-            )}
-            className={`flex min-w-0 items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-              isOverLimit
-                ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                : 'border-slate-300 bg-white text-slate-800 hover:border-[#0f2942]/40 hover:bg-slate-50'
+            onClick={onDownloadPdf}
+            disabled={!compilation || isCompiling}
+            data-testid="download-pdf-btn"
+            title={
+              !compilation
+                ? t('Активируется после компиляции PDF', 'Enabled after PDF compilation')
+                : isCompilationStale
+                  ? t(
+                      'Состав пакета изменился после последней сборки — рекомендуется перекомпилировать',
+                      'Package changed since last build — recompile recommended',
+                    )
+                  : isCompiledMaster
+                    ? t('Скачать эталонный PDF (без сжатия)', 'Download Master PDF (uncompressed)')
+                    : t('Скачать скомпилированный PDF', 'Download compiled PDF')
+            }
+            className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+              compilation && !isCompiling
+                ? isCompilationStale
+                  ? 'border border-amber-400 bg-emerald-700 text-white hover:bg-emerald-800'
+                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                : 'border border-slate-200 bg-slate-100 text-slate-400'
             }`}
           >
-            <BookCopy
-              className={`h-3.5 w-3.5 shrink-0 ${isOverLimit ? 'text-amber-700' : 'text-[#0f2942]'}`}
-              aria-hidden="true"
-            />
+            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate tabular-nums">
-              {t(`На тома ≤ ${limitKB} КБ`, `Split ≤ ${limitKB} KB`)}
+              {t('Скачать PDF', 'Download PDF')}
             </span>
           </button>
+
+          {compiledPdfUrl && !isCompiling ? (
+            <a
+              href={compiledPdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="open-pdf-new-tab-btn"
+              title={t(
+                'Открыть скомпилированный PDF в новой вкладке браузера для просмотра',
+                'Open compiled PDF in a new browser tab for viewing',
+              )}
+              className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-700/45 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100/90"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
+            </a>
+          ) : (
+            <span
+              aria-disabled="true"
+              data-testid="open-pdf-new-tab-btn"
+              title={t(
+                'Открыть PDF в новой вкладке (активируется после компиляции)',
+                'Open PDF in new tab (enabled after compilation)',
+              )}
+              className="inline-flex min-w-0 flex-1 cursor-not-allowed items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-400"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
+            </span>
+          )}
+
+          {compilation && !isCompiling && (
+            <button
+              type="button"
+              onClick={() => void handleCopyQuickSha()}
+              data-testid="copy-sha256-quick-btn"
+              title={t(
+                `Скопировать SHA-256: ${compilation.sha256Hex}`,
+                `Copy SHA-256: ${compilation.sha256Hex}`,
+              )}
+              aria-label={t('Скопировать SHA-256 собранного PDF', 'Copy compiled PDF SHA-256')}
+              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50"
+            >
+              {copiedQuickSha ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              )}
+              <span>{copiedQuickSha ? t('OK', 'OK') : 'SHA'}</span>
+            </button>
+          )}
         </div>
 
-        {/* Row 2b: Auto-fit toggle (in compressed mode) or Master mode caption */}
+        {/* Row 3: Collapsible Batch Export Drawer (Dual Bundle / Multi-Volume / Release ZIP, Pro mode) */}
+        {uiFeatures.showDualAndVolumeActions && (
+          <div className="rounded-md border border-slate-200 bg-white">
+            <button
+              type="button"
+              data-testid="batch-export-menu-btn"
+              aria-expanded={showBatchExport}
+              onClick={() => setBatchExportOpen((v) => !v)}
+              className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                isOverLimit
+                  ? 'bg-amber-50/80 text-amber-950 hover:bg-amber-100/70'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <Package
+                  className={`h-3.5 w-3.5 shrink-0 ${isOverLimit ? 'text-amber-700' : 'text-sky-700'}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">
+                  {t('Пакетный экспорт (2 PDF · Тома · ZIP)', 'Batch Export (Dual · Volumes · ZIP)')}
+                </span>
+              </span>
+              {showBatchExport ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+              )}
+            </button>
+
+            {showBatchExport && (
+              <div className="space-y-1.5 border-t border-slate-200 p-2">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isEditingLimit) {
+                        limitSessionRef.current.skipNextBlur = true;
+                        commitLimitDraft();
+                      }
+                      onCompileDualBundle();
+                    }}
+                    disabled={isCompiling || !hasActiveSources}
+                    data-testid="compile-dual-bundle-btn"
+                    title={t(
+                      'Собрать за один проход сразу два PDF: полный для ведомства и публичный (_PUBLIC_NO_PII.pdf) без подписных листов и ПДн для группы поддержки',
+                      'Compile both PDFs in one pass: full Official PDF for the agency + redacted Public (_PUBLIC_NO_PII.pdf) for supporters without personal data',
+                    )}
+                    className="flex min-w-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                    <span className="truncate">
+                      {t('Ведомству + Без ПДн', 'Official + No PII')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isEditingLimit) {
+                        limitSessionRef.current.skipNextBlur = true;
+                        commitLimitDraft();
+                      }
+                      onCompileMultiVolume();
+                    }}
+                    disabled={isCompiling || !hasActiveSources}
+                    data-testid="split-volumes-btn"
+                    title={t(
+                      `Автоматически разбить досье на последовательные тома (Том 1 из N, Том 2 из N) строго ≤ ${limitKB} КБ со сводной SHA-256 описью`,
+                      `Automatically split dossier into sequential PDF volumes (Vol. 1 of N, Vol. 2 of N) strictly ≤ ${limitKB} KB with a combined SHA-256 inventory`,
+                    )}
+                    className={`flex min-w-0 items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                      isOverLimit
+                        ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                        : 'border-slate-300 bg-white text-slate-800 hover:border-[#0f2942]/40 hover:bg-slate-50'
+                    }`}
+                  >
+                    <BookCopy
+                      className={`h-3.5 w-3.5 shrink-0 ${isOverLimit ? 'text-amber-700' : 'text-[#0f2942]'}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate tabular-nums">
+                      {t(`На тома ≤ ${limitKB} КБ`, `Split ≤ ${limitKB} KB`)}
+                    </span>
+                  </button>
+                </div>
+
+                {uiFeatures.showReleaseZipExport && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isEditingLimit) {
+                        limitSessionRef.current.skipNextBlur = true;
+                        commitLimitDraft();
+                      }
+                      onExportReleaseZip();
+                    }}
+                    disabled={isCompiling || isExportingZip || !hasActiveSources}
+                    data-testid="export-release-zip-btn"
+                    title={t(
+                      'Собрать полный пакет релиза (.zip) локально в браузере: официальный PDF, публичный PDF без ПДн, опись SHA-256, текст для веб-анкеты, шаблон project.json и MANIFEST.json',
+                      'Build a complete Release Package (.zip) 100% locally in browser: Official PDF, Public No-PII PDF, SHA-256 inventory, portal web-form text, sanitized project.json, and MANIFEST.json',
+                    )}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-sky-300 bg-sky-50/75 px-2.5 py-1.5 text-[11px] font-semibold text-[#0f2942] transition-colors hover:bg-sky-100/80 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {isExportingZip ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-700" aria-hidden="true" />
+                    ) : (
+                      <Package className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
+                    )}
+                    <span className="truncate">
+                      {isExportingZip
+                        ? t('Упаковка ZIP-релиза...', 'Packing Release ZIP...')
+                        : t('Собрать ZIP-релиз (PDF + опись + анкета)', 'Export Release ZIP (PDF + SHA-256 + form)')}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {!uiFeatures.showDualAndVolumeActions && onChangeUiMode && (
+          <div
+            data-testid="simple-mode-pro-hint"
+            className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600"
+          >
+            <span className="truncate">
+              {t('Тома, замазка ПДн, ZIP-релиз?', 'Volumes, PII redaction, ZIP?')}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChangeUiMode('advanced')}
+              className="shrink-0 font-semibold text-[#0f2942] underline underline-offset-2 hover:text-sky-700"
+            >
+              {t('Профессиональный', 'Pro mode')}
+            </button>
+          </div>
+        )}
+
+        {/* Row 4: Auto-fit toggle (in compressed mode) or Master mode caption */}
         {!isMasterModeSelected ? (
           <label
             className="flex cursor-pointer items-center justify-between gap-2 rounded px-0.5 text-[11px] text-slate-700"
@@ -512,70 +610,6 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
             )}
           </p>
         )}
-
-        {/* Row 3: Two Equal Output Actions (Download PDF + Open PDF) */}
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={onDownloadPdf}
-            disabled={!compilation || isCompiling}
-            data-testid="download-pdf-btn"
-            title={
-              !compilation
-                ? t('Активируется после компиляции PDF', 'Enabled after PDF compilation')
-                : isCompilationStale
-                  ? t(
-                      'Состав пакета изменился после последней сборки — рекомендуется перекомпилировать',
-                      'Package changed since last build — recompile recommended',
-                    )
-                  : isCompiledMaster
-                    ? t('Скачать эталонный PDF (без сжатия)', 'Download Master PDF (uncompressed)')
-                    : t('Скачать скомпилированный PDF', 'Download compiled PDF')
-            }
-            className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
-              compilation && !isCompiling
-                ? isCompilationStale
-                  ? 'border border-amber-400 bg-emerald-700 text-white hover:bg-emerald-800'
-                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
-                : 'border border-slate-200 bg-slate-100 text-slate-400'
-            }`}
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate tabular-nums">
-              {t('Скачать PDF', 'Download PDF')}
-            </span>
-          </button>
-
-          {compiledPdfUrl && !isCompiling ? (
-            <a
-              href={compiledPdfUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="open-pdf-new-tab-btn"
-              title={t(
-                'Открыть скомпилированный PDF в новой вкладке браузера для просмотра',
-                'Open compiled PDF in a new browser tab for viewing',
-              )}
-              className="inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-700/45 bg-emerald-50/80 px-2.5 py-2 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100/90"
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
-            </a>
-          ) : (
-            <span
-              aria-disabled="true"
-              data-testid="open-pdf-new-tab-btn"
-              title={t(
-                'Открыть PDF в новой вкладке (активируется после компиляции)',
-                'Open PDF in new tab (enabled after compilation)',
-              )}
-              className="inline-flex min-w-0 cursor-not-allowed items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-400"
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
-            </span>
-          )}
-        </div>
 
         {/* Dual-Audience Bundle Download Card (when both Official & Public PDFs are built) */}
         {dualBundle && !isCompiling && (
@@ -794,6 +828,7 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
 
       {/* SCROLLABLE SETTINGS, PRE-FLIGHT, TELEMETRY & PRIVACY AREA */}
       <div
+        ref={rightScrollRef}
         data-testid="right-scroll-pane"
         className="pane-scroll flex-1 lg:overflow-y-auto"
       >
@@ -891,6 +926,159 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
             </div>
 
             <div className="mt-3 space-y-3 text-xs">
+              {/* Pro Mode: Compilation Mode & Build Audience Switches (moved from sticky dock for calmer height) */}
+              {uiFeatures.showDualAndVolumeActions && (
+                <div className="space-y-1.5">
+                  <div
+                    role="group"
+                    aria-label={t('Режим сборки PDF', 'PDF compilation mode')}
+                    className="grid grid-cols-2 gap-0.5 rounded-md border border-slate-300/90 bg-slate-200/70 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      data-testid="compile-mode-compressed"
+                      aria-pressed={!isMasterModeSelected}
+                      disabled={isCompiling}
+                      onClick={() => onChangeSettings({ compileMode: 'compressed' })}
+                      title={t(
+                        `Сжатие фото и сканов под лимит приёмной ${limitKB} КБ (векторный текст остаётся текстом)`,
+                        `Compress photos & scans to fit the ${limitKB} KB portal limit (vector text stays selectable)`,
+                      )}
+                      className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
+                        !isMasterModeSelected
+                          ? 'bg-white text-[#0f2942] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate tabular-nums">
+                        {t(`Сжатие ≤ ${limitKB} КБ`, `Fit ≤ ${limitKB} KB`)}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="compile-mode-uncompressed"
+                      aria-pressed={isMasterModeSelected}
+                      disabled={isCompiling}
+                      onClick={() => onChangeSettings({ compileMode: 'uncompressed' })}
+                      title={t(
+                        'Сборка эталонного PDF БЕЗ СЖАТИЯ (100% оригиналы для облачного архива)',
+                        'Compile UNCOMPRESSED Master PDF (100% originals for cloud archive)',
+                      )}
+                      className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
+                        isMasterModeSelected
+                          ? 'bg-white text-[#0f2942] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <FileArchive className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {t('Без сжатия (эталон)', 'Master (100%)')}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div
+                    role="group"
+                    data-testid="build-audience-switch"
+                    aria-label={t(
+                      'Назначение сборки (официальная или публичная без ПДн)',
+                      'Build audience (Official full or Public without PII)',
+                    )}
+                    className="grid grid-cols-2 gap-0.5 rounded-md border border-slate-300/90 bg-slate-200/70 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      data-testid="audience-official-btn"
+                      aria-pressed={!isPublicNoPii}
+                      disabled={isCompiling}
+                      onClick={() => onChangeSettings({ buildAudience: 'official' })}
+                      title={t(
+                        'Полный пакет для отправки в ведомство (включает подписные листы и все включённые разделы)',
+                        'Full submission package for authorities (includes signature sheets and all enabled sections)',
+                      )}
+                      className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
+                        !isPublicNoPii
+                          ? 'bg-white text-[#0f2942] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{t('Для ведомства', 'Official (Full)')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="audience-public-btn"
+                      aria-pressed={isPublicNoPii}
+                      disabled={isCompiling}
+                      onClick={() => onChangeSettings({ buildAudience: 'public_no_pii' })}
+                      title={t(
+                        'Публичная копия для группы поддержки и обсуждения: автоматически скрывает разделы с ПДн (подписные листы), не трогая ваши выключатели',
+                        'Public review copy for supporters & sharing: automatically redacts PII sections (signature sheets) without changing your manual toggles',
+                      )}
+                      className={`flex min-w-0 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-all disabled:opacity-60 ${
+                        isPublicNoPii
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{t('Публичная (без ПДн)', 'Public (No PII)')}</span>
+                      {activePii > 0 && (
+                        <span
+                          className={`shrink-0 rounded px-1 py-0 font-mono text-[9px] tabular-nums ${
+                            isPublicNoPii
+                              ? 'bg-white/20 text-white'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          −{activePii}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {isPublicNoPii && (
+                    <div
+                      data-testid="public-mode-banner"
+                      className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50/90 px-2.5 py-2 text-[11px] text-amber-950"
+                    >
+                      <p className="leading-snug">
+                        {activePii > 0
+                          ? t(
+                              `Режим для группы поддержки: разделов с ПДн будет скрыто — ${activePii}. Имя файла получит суффикс _PUBLIC_NO_PII.pdf.`,
+                              `Supporters review mode: ${activePii} PII section(s) will be redacted. Filename adds _PUBLIC_NO_PII.pdf.`,
+                            )
+                          : t(
+                              'Режим без ПДн активен (_PUBLIC_NO_PII.pdf). Пометьте нужные разделы кнопкой «ПДн», чтобы скрыть их.',
+                              'Public No-PII mode active (_PUBLIC_NO_PII.pdf). Click "Mark PII" on any sensitive section to redact it.',
+                            )}
+                      </p>
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-amber-950">
+                        <input
+                          type="checkbox"
+                          data-testid="pii-placeholders-checkbox"
+                          checked={insertPiiPlaceholders}
+                          disabled={isCompiling}
+                          onChange={(e) =>
+                            onChangeSettings({ insertPiiPlaceholders: e.target.checked })
+                          }
+                          className="h-3.5 w-3.5 rounded border-amber-400 accent-amber-700"
+                        />
+                        <span>
+                          {t(
+                            'Вставлять лист-заглушку (ФЗ-152 / GDPR)',
+                            'Insert redaction notice page (GDPR / 152-FZ)',
+                          )}
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div>
                 <label
                   htmlFor="portal-preset"
@@ -1161,112 +1349,150 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
                     </span>
                   </label>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2">
-                    <label
-                      htmlFor="project-base-dir"
-                      className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-800"
+                  {/* Collapsible Disk Path & CORS Proxy Spoiler (configured once per project) */}
+                  <div className="rounded-md border border-slate-200 bg-slate-50/70">
+                    <button
+                      type="button"
+                      data-testid="paths-proxy-spoiler-btn"
+                      aria-expanded={showPathsProxy}
+                      onClick={() => setPathsProxyOpen((v) => !v)}
+                      className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-[11px] font-medium text-slate-700 hover:text-slate-900"
                     >
-                      <HardDrive className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
-                      <span>
-                        {t(
-                          'Базовый путь папки на диске (опц.)',
-                          'Base disk folder path (optional)',
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <HardDrive className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                        <span className="truncate">
+                          {t('Пути на диске и CORS-прокси (опц.)', 'Disk paths & CORS proxy (optional)')}
+                        </span>
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1.5">
+                        {isProxyUrlInvalid ? (
+                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
+                            {t('Ошибка URL', 'Invalid URL')}
+                          </span>
+                        ) : hasCustomPathsOrProxy ? (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                            {t('Настроено', 'Configured')}
+                          </span>
+                        ) : null}
+                        {showPathsProxy ? (
+                          <ChevronUp className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                         )}
                       </span>
-                    </label>
-                    <input
-                      id="project-base-dir"
-                      data-testid="project-base-dir-input"
-                      type="text"
-                      value={settings.projectBaseDir ?? ''}
-                      onChange={(e) =>
-                        onChangeSettings({ projectBaseDir: e.target.value })
-                      }
-                      placeholder={t(
-                        'Например: D:\\Обращения\\2026 или /Users/name/Appeals',
-                        'e.g. C:\\Appeals\\2026 or /Users/name/Appeals',
-                      )}
-                      className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-[#0f2942] focus:outline-none"
-                    />
-                    <p className="mt-1 text-[10px] leading-snug text-slate-500">
-                      {t(
-                        'Браузеры скрывают букву диска из соображений безопасности. Укажите путь один раз — в каждом разделе отобразятся полные пути файлов с копированием (в публичный PDF этот путь не попадает).',
-                        'Browsers hide OS drive paths for security. Set your folder path once to display & copy full absolute paths in every section (never embedded into Public PDFs).',
-                      )}
-                    </p>
-                  </div>
+                    </button>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-2">
-                    <label
-                      htmlFor="web-doc-proxy-url"
-                      className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-800"
-                    >
-                      <Globe className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
-                      <span>
-                        {t(
-                          'CORS-прокси URL для Web-документов (опц.)',
-                          'Custom CORS proxy URL for Web Docs (optional)',
-                        )}
-                      </span>
-                    </label>
-                    <input
-                      id="web-doc-proxy-url"
-                      data-testid="web-doc-proxy-input"
-                      type="url"
-                      value={settings.webDocProxyUrl ?? ''}
-                      onChange={(e) =>
-                        onChangeSettings({ webDocProxyUrl: e.target.value })
-                      }
-                      placeholder="http://127.0.0.1:3000/api/fetch-web-doc"
-                      className={`w-full rounded border bg-white px-2 py-1 font-mono text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none ${
-                        isProxyUrlInvalid
-                          ? 'border-rose-400 focus:border-rose-600'
-                          : 'border-slate-300 focus:border-[#0f2942]'
-                      }`}
-                    />
-                    {isProxyUrlInvalid ? (
-                      <p
-                        role="alert"
-                        data-testid="web-doc-proxy-error"
-                        className="mt-1 text-[10px] leading-snug text-rose-700"
-                      >
-                        {t(
-                          'Разрешены только https:// (личный Cloudflare Worker) или локальный http://127.0.0.1 / http://localhost.',
-                          'Only https:// (personal Cloudflare Worker) or loopback http://127.0.0.1 / http://localhost URLs are allowed.',
-                        )}
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-[10px] leading-snug text-slate-500">
-                        {t(
-                          'Нужен только для загрузки Google Docs по URL из локального HTML без CORS. Пусто = 100% локально; в публичный PDF не попадает.',
-                          'Only needed to fetch Google Docs by URL from standalone offline HTML (bypasses CORS). Empty = 100% local; never embedded in Public PDFs.',
-                        )}
-                      </p>
-                    )}
-                    <details className="mt-1.5 text-[10px] text-slate-600">
-                      <summary className="cursor-pointer font-medium text-sky-800 hover:underline">
-                        {t(
-                          'Как подключить без скачивания (локальный сервер / Worker)',
-                          'How to configure (local server / Cloudflare Worker)',
-                        )}
-                      </summary>
-                      <div className="mt-1 space-y-1 rounded border border-slate-200 bg-white p-2 leading-relaxed">
-                        <p>
-                          <strong>1. {t('Локально:', 'Local:')}</strong>{' '}
-                          {t(
-                            'запустите `npm run dev` и укажите `http://127.0.0.1:3000/api/fetch-web-doc`.',
-                            'run `npm run dev` and enter `http://127.0.0.1:3000/api/fetch-web-doc`.',
+                    {showPathsProxy && (
+                      <div className="space-y-3 border-t border-slate-200 px-2.5 py-2.5">
+                        <div>
+                          <label
+                            htmlFor="project-base-dir"
+                            className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-800"
+                          >
+                            <HardDrive className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                            <span>
+                              {t(
+                                'Базовый путь папки на диске (опц.)',
+                                'Base disk folder path (optional)',
+                              )}
+                            </span>
+                          </label>
+                          <input
+                            id="project-base-dir"
+                            data-testid="project-base-dir-input"
+                            type="text"
+                            value={settings.projectBaseDir ?? ''}
+                            onChange={(e) =>
+                              onChangeSettings({ projectBaseDir: e.target.value })
+                            }
+                            placeholder={t(
+                              'Например: D:\\Обращения\\2026 или /Users/name/Appeals',
+                              'e.g. C:\\Appeals\\2026 or /Users/name/Appeals',
+                            )}
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-[#0f2942] focus:outline-none"
+                          />
+                          <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                            {t(
+                              'Браузеры скрывают букву диска. Укажите путь один раз — в разделах появятся полные пути файлов (в публичный PDF не попадает).',
+                              'Browsers hide OS drive paths. Set once to show & copy full paths per section (never embedded into Public PDFs).',
+                            )}
+                          </p>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="web-doc-proxy-url"
+                            className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-800"
+                          >
+                            <Globe className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
+                            <span>
+                              {t(
+                                'CORS-прокси URL для Web-документов (опц.)',
+                                'Custom CORS proxy URL for Web Docs (optional)',
+                              )}
+                            </span>
+                          </label>
+                          <input
+                            id="web-doc-proxy-url"
+                            data-testid="web-doc-proxy-input"
+                            type="url"
+                            value={settings.webDocProxyUrl ?? ''}
+                            onChange={(e) =>
+                              onChangeSettings({ webDocProxyUrl: e.target.value })
+                            }
+                            placeholder="http://127.0.0.1:3000/api/fetch-web-doc"
+                            className={`w-full rounded border bg-white px-2 py-1 font-mono text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                              isProxyUrlInvalid
+                                ? 'border-rose-400 focus:border-rose-600'
+                                : 'border-slate-300 focus:border-[#0f2942]'
+                            }`}
+                          />
+                          {isProxyUrlInvalid ? (
+                            <p
+                              role="alert"
+                              data-testid="web-doc-proxy-error"
+                              className="mt-1 text-[10px] leading-snug text-rose-700"
+                            >
+                              {t(
+                                'Разрешены только https:// (личный Cloudflare Worker) или локальный http://127.0.0.1 / http://localhost.',
+                                'Only https:// (personal Cloudflare Worker) or loopback http://127.0.0.1 / http://localhost URLs are allowed.',
+                              )}
+                            </p>
+                          ) : (
+                            <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                              {t(
+                                'Нужен только для загрузки Google Docs по URL из локального HTML без CORS. Пусто = 100% локально; в публичный PDF не попадает.',
+                                'Only needed to fetch Google Docs by URL from standalone offline HTML (bypasses CORS). Empty = 100% local; never embedded in Public PDFs.',
+                              )}
+                            </p>
                           )}
-                        </p>
-                        <p>
-                          <strong>2. {t('Личный Cloudflare Worker:', 'Personal Cloudflare Worker:')}</strong>{' '}
-                          {t(
-                            'укажите HTTPS-адрес вашего воркера (`https://...workers.dev`), который принимает `?url=` и добавляет заголовок `Access-Control-Allow-Origin: *`.',
-                            'enter your personal HTTPS Worker URL (`https://...workers.dev`) accepting `?url=` and returning `Access-Control-Allow-Origin: *`.',
-                          )}
-                        </p>
+                          <details className="mt-1.5 text-[10px] text-slate-600">
+                            <summary className="cursor-pointer font-medium text-sky-800 hover:underline">
+                              {t(
+                                'Как подключить без скачивания (локальный сервер / Worker)',
+                                'How to configure (local server / Cloudflare Worker)',
+                              )}
+                            </summary>
+                            <div className="mt-1 space-y-1 rounded border border-slate-200 bg-white p-2 leading-relaxed">
+                              <p>
+                                <strong>1. {t('Локально:', 'Local:')}</strong>{' '}
+                                {t(
+                                  'запустите `npm run dev` и укажите `http://127.0.0.1:3000/api/fetch-web-doc`.',
+                                  'run `npm run dev` and enter `http://127.0.0.1:3000/api/fetch-web-doc`.',
+                                )}
+                              </p>
+                              <p>
+                                <strong>2. {t('Личный Cloudflare Worker:', 'Personal Cloudflare Worker:')}</strong>{' '}
+                                {t(
+                                  'укажите HTTPS-адрес вашего воркера (`https://...workers.dev`), который принимает `?url=` и добавляет заголовок `Access-Control-Allow-Origin: *`.',
+                                  'enter your personal HTTPS Worker URL (`https://...workers.dev`) accepting `?url=` and returning `Access-Control-Allow-Origin: *`.',
+                                )}
+                              </p>
+                            </div>
+                          </details>
+                        </div>
                       </div>
-                    </details>
+                    )}
                   </div>
                 </>
               )}

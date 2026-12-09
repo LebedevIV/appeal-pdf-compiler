@@ -13,6 +13,10 @@
       content="Open-source bilingual (EN/RU) browser-local PDF compiler for civic petitions and official appeals under strict portal size limits (2 MB / 5 MB / 10 MB), with vector HTML tables, clickable cloud mirrors, SHA-256 inventories, and offline HTML export. MIT."
     />
     <meta
+      name="keywords"
+      content="local-first, offline-html, single-file-html, ai-native-web-app, webmcp, mcp-server, agent-skills, agents-md, llms-txt, browser-ai-agent, civic-tech, pdf-compiler, pii-redaction, sha256, pwa, privacy-first"
+    />
+    <meta
       property="og:title"
       content="Appeal PDF Compiler — Civic Petition &amp; Evidence Package Studio"
     />
@@ -29,6 +33,41 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="alternate"
+      type="text/plain"
+      href="/llms.txt"
+      title="LLMs.txt AI Agent Discovery Index"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Appeal PDF Compiler",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Web Browser (100% Local-First / Offline HTML / PWA)",
+        "isAccessibleForFree": true,
+        "license": "https://opensource.org/licenses/MIT",
+        "author": {
+          "@type": "Person",
+          "name": "Lebedev Igor Viktorovich + Gemini"
+        },
+        "inLanguage": ["en", "ru"],
+        "keywords": "local-first, offline-html, single-file-html, ai-native-web-app, webmcp, stdio-mcp, agent-skills, agents-md, llms-txt, civic-tech, pdf-compiler, pii-redaction, sha256, pwa",
+        "description": "100% browser-local bilingual (EN/RU) PDF compiler for civic petitions and evidence packages under strict 2 MB / 5 MB / 10 MB portal limits, featuring vector HTML/DOCX rendering, 1-bit B&W Flate scan compression, Smart Compress, visual PII redaction, Release ZIP packaging, local SHA-256 PDF verifier, WebMCP (navigator.modelContext), and window.__APPEAL_COMPILER_API__.",
+        "featureList": [
+          "100% browser-local PDF compilation (zero file uploads)",
+          "Vector text, DOCX, HTML tables, and multi-level PDF Outlines",
+          "1-bit B&W Flate scan encoder preserving blue stamps and signatures",
+          "Smart Compress preserving selectable text while shrinking embedded photos",
+          "Visual PII Redaction with irreversible burn-in in Public (No-PII) builds",
+          "1-click Dual Official + Public build, Multi-Volume Splitter, and Release ZIP",
+          "Local SHA-256 PDF Verifier and Metadata Privacy Auditor",
+          "Browser-Native AI Layer working offline in single-file HTML (JSON-LD, privacy-safe #appeal-agent-live-state, WebMCP navigator.modelContext, window.__APPEAL_COMPILER_API__)",
+          "Decoupled portless desktop stdio MCP server (npm run mcp) + portable .agents/skills/ workflows"
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

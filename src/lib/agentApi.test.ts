@@ -9,6 +9,7 @@ import {
   AGENT_API_VERSION,
   buildAgentCapabilityManifest,
   buildAgentStateSnapshot,
+  buildSafeDomLiveState,
 } from './agentApi';
 import { DEFAULT_SETTINGS, createDemoSections } from './compilerLogic';
 
@@ -24,6 +25,9 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.methods.includes('compile({ mode?, autoFit? })'));
   assert.ok(manifestEn.methods.includes('compileDualBundle()'));
   assert.ok(manifestEn.methods.includes('compileMultiVolume(targetLimitKB?)'));
+  assert.ok(manifestEn.methods.includes('exportReleaseZip()'));
+  assert.ok(manifestEn.methods.includes('inspectCurrentPdf(expectedSha256?)'));
+  assert.ok(manifestEn.methods.includes('setSourceRedactions(sectionId, sourceId, rects)'));
   assert.ok(manifestEn.methods.includes('setSectionExcluded(sectionId, excluded)'));
   assert.ok(manifestEn.methods.includes('setSectionContainsPii(sectionId, containsPii)'));
   assert.ok(manifestEn.methods.includes('setUiMode(mode)'));
@@ -34,7 +38,7 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestRu.portalPresets.some((p) => p.label.includes('Госдума')));
 });
 
-test('buildAgentStateSnapshot serializes sections, excluded counts, PII counts, and compilation summary cleanly', () => {
+test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while stripping raw text and disk paths', () => {
   let secId = 1;
   let srcId = 1;
   const demo = createDemoSections(
@@ -44,6 +48,11 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, PII counts, 
   );
   demo[1].excluded = true;
   demo[0].containsPii = true;
+  demo[0].bannerNote = 'SECRET_BANNER_NOTE_DO_NOT_LEAK';
+  demo[0].sources[0].inlineText = 'PRIVATE_PETITION_BODY_PHONE_79991112233';
+  demo[0].sources[0].redactions = [
+    { id: 'r1', page: 1, x: 0.1, y: 0.2, w: 0.3, h: 0.1 },
+  ];
 
   const snap = buildAgentStateSnapshot({
     locale: 'en',
@@ -51,7 +60,12 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, PII counts, 
     activeView: 'compiler',
     projectTitle: 'Collective Petition',
     isProjectTitleLocked: true,
-    settings: { ...DEFAULT_SETTINGS, buildAudience: 'public_no_pii' },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      buildAudience: 'public_no_pii',
+      projectBaseDir: 'C:\\Users\\PrivateCitizen\\Cases',
+      webDocProxyUrl: 'https://private-worker.example.dev',
+    },
     isCompiling: false,
     statusTone: 'ok',
     statusMessage: 'Ready',
@@ -67,6 +81,7 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, PII counts, 
   assert.equal(snap.apiVersion, AGENT_API_VERSION);
   assert.equal(snap.uiMode, 'simple');
   assert.equal(snap.hasActiveSources, true);
+  assert.equal(snap.sections[0].sources[0].redactionsCount, 1);
   assert.deepEqual(snap.excludedCounts, {
     excludedSections: 1,
     excludedSources: 0,
@@ -93,4 +108,14 @@ test('buildAgentStateSnapshot serializes sections, excluded counts, PII counts, 
   assert.equal(snap.preflight.blockerCount, 0);
   assert.ok(snap.preflight.issues.some((item) => item.code === 'not_compiled'));
   assert.equal(snap.compilation, null);
+
+  const safeDom = buildSafeDomLiveState(snap);
+  const serialized = JSON.stringify(safeDom);
+  assert.equal(safeDom.sectionCount, 2);
+  assert.equal(safeDom.sections[0].redactionsTotal, 1);
+  assert.equal(safeDom.automation.browserApiGlobal, 'window.__APPEAL_COMPILER_API__');
+  assert.ok(!serialized.includes('PRIVATE_PETITION_BODY'));
+  assert.ok(!serialized.includes('SECRET_BANNER_NOTE'));
+  assert.ok(!serialized.includes('PrivateCitizen'));
+  assert.ok(!serialized.includes('private-worker.example.dev'));
 });

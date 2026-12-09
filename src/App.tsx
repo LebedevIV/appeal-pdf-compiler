@@ -11,6 +11,7 @@ import type {
   DualBundleResult,
   MultiVolumeResult,
   ProcessingMode,
+  RedactionRect,
   ReorderAction,
   SectionItem,
   SourceItem,
@@ -49,6 +50,7 @@ import {
   parseAppealProjectJsonCandidate,
   reorderArray,
   runAdaptiveAutoTune,
+  sanitizeProjectTemplateForPublicPdf,
   scanPrivacyRisks,
   selectLatestProjectJsonCandidate,
   serializeProjectConfig,
@@ -79,7 +81,10 @@ import {
   refreshAllFilesFromDisk,
   triggerBlobDownload,
 } from './lib/pdfEngine';
-import { buildDualBundleFilenames } from './lib/portalWebForm';
+import { buildDualBundleFilenames, buildPortalWebFormReport } from './lib/portalWebForm';
+import { buildReleaseZipBytes } from './lib/releaseZipBuilder';
+import { inspectCompiledPdfBytes } from './lib/pdfInspector';
+import { normalizeRedactionList } from './lib/pdfRedaction';
 import { recommendModeFromPdfDiagnostics } from './lib/pdfSmartImageRecompress';
 import {
   extractLegacyStructureFromPdf,
@@ -89,20 +94,19 @@ import {
   AGENT_API_VERSION,
   buildAgentCapabilityManifest,
   buildAgentStateSnapshot,
+  buildSafeDomLiveState,
+  type AgentReleaseZipResult,
   type AppealCompilerAgentApi,
 } from './lib/agentApi';
-import {
-  createEmptyHistoryState,
-  pushHistoryEntry,
-  stepRedoHistory,
-  stepUndoHistory,
-  type WorkspaceHistoryState,
-} from './lib/historyStack';
+import { registerWebMcpTools } from './lib/webMcpBridge';
 import { TopNav, type AppView } from './components/TopNav';
 import { CompilerWorkspace } from './components/CompilerWorkspace';
 import { ClipboardPasteModal } from './components/ClipboardPasteModal';
+import { RedactionModal } from './components/RedactionModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { buildClipboardDocument, type ParsedClipboardDocument } from './lib/clipboardHtml';
+import { useUiMode } from './hooks/useUiMode';
+import { useProjectHistory } from './hooks/useProjectHistory';
 
 const TemplatesStudio = lazy(() =>
   import('./components/TemplatesStudio').then((m) => ({ default: m.TemplatesStudio })),
@@ -118,7 +122,7 @@ const PrivacyReleaseChecklist = lazy(() =>
 const HelpGuideView = lazy(() =>
   import('./components/HelpGuideView').then((m) => ({ default: m.HelpGuideView })),
 );
-import { UI_MODE_STORAGE_KEY, normalizeUiMode, type UiMode } from './lib/uiMode';
+import type { UiMode } from './lib/uiMode';
 import { useLocale } from './i18n/LocaleContext';
 import {
   type AppLocale,
@@ -205,18 +209,15 @@ export default function App() {
   const [pendingFolderFiles, setPendingFolderFiles] = useState<CollectedFolderFile[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
   const [settings, setSettings] = useState<CompilerSettings>(DEFAULT_SETTINGS);
-  const [uiMode, setUiMode] = useState<UiMode>(() => {
-    if (typeof window === 'undefined') return 'advanced';
-    try {
-      return normalizeUiMode(window.localStorage.getItem(UI_MODE_STORAGE_KEY));
-    } catch {
-      return 'advanced';
-    }
-  });
+  const { uiMode, setUiMode } = useUiMode();
   const [clipboardModalState, setClipboardModalState] = useState<{
     open: boolean;
     targetSectionId: number | null;
   }>({ open: false, targetSectionId: null });
+  const [redactionTarget, setRedactionTarget] = useState<{
+    sectionId: number;
+    sourceId: number;
+  } | null>(null);
   const [compilation, setCompilation] = useState<CompilationResult | null>(null);
   const [dualBundle, setDualBundle] = useState<DualBundleResult | null>(null);
   const [multiVolume, setMultiVolume] = useState<MultiVolumeResult | null>(null);
@@ -231,6 +232,7 @@ export default function App() {
   } | null>(null);
   const [isCompiling, setIsCompiling] = useState(false);
   const [isExportingHtml, setIsExportingHtml] = useState(false);
+  const [isExportingZip, setIsExportingZip] = useState(false);
   const [hasRestorableHandles, setHasRestorableHandles] = useState(false);
   const [selectedSectionId, setSelectedSectionId] = useState<number | null>(null);
   const [highlightedSectionId, setHighlightedSectionId] = useState<number | null>(null);
@@ -241,9 +243,6 @@ export default function App() {
     previousSections: SectionItem[];
     label: string;
   } | null>(null);
-  const [historyState, setHistoryState] = useState<WorkspaceHistoryState>(() =>
-    createEmptyHistoryState(),
-  );
 
   const nextSecIdRef = useRef(1);
   const nextSrcIdRef = useRef(1);
@@ -259,8 +258,6 @@ export default function App() {
   projectTitleRef.current = projectTitle;
   const isProjectTitleLockedRef = useRef(isProjectTitleLocked);
   isProjectTitleLockedRef.current = isProjectTitleLocked;
-  const historyRef = useRef<WorkspaceHistoryState>(historyState);
-  historyRef.current = historyState;
   const activeProjectDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
   const folderFallbackReasonRef = useRef<
     'iframe_sandbox' | 'file_protocol' | 'unsupported_browser' | null
@@ -406,6 +403,24 @@ export default function App() {
     setDualBundle(null);
     setMultiVolume(null);
   };
+
+  const { historyState, historyRef, recordHistory, handleUndo, handleRedo } = useProjectHistory({
+    sectionsRef,
+    projectTitleRef,
+    isProjectTitleLockedRef,
+    isCompilingRef,
+    setSections,
+    setProjectTitle,
+    setIsProjectTitleLocked,
+    clearLastMergeUndo: () => setLastMergeUndo(null),
+    markStaleIfCompiled,
+    showActionToast,
+    setStatus: (tone, msg) => {
+      setStatusTone(tone);
+      setStatusMessage(msg);
+    },
+    t,
+  });
 
   const flashSection = (secId: number) => {
     setHighlightedSectionId(secId);
@@ -1295,63 +1310,44 @@ export default function App() {
     }
   };
 
-  const recordHistory = (label: string) => {
-    const nextHistory = pushHistoryEntry(historyRef.current, {
-      sections: sectionsRef.current,
-      projectTitle: projectTitleRef.current,
-      isProjectTitleLocked: isProjectTitleLockedRef.current,
-      label,
-    });
-    historyRef.current = nextHistory;
-    setHistoryState(nextHistory);
+  const handleOpenRedaction = (sectionId: number, sourceId: number) => {
+    setRedactionTarget({ sectionId, sourceId });
   };
 
-  const handleUndo = (): boolean => {
-    const { history: next, restored } = stepUndoHistory(historyRef.current, {
-      sections: sectionsRef.current,
-      projectTitle: projectTitleRef.current,
-      isProjectTitleLocked: isProjectTitleLockedRef.current,
-    });
-    if (!restored) return false;
-    historyRef.current = next;
-    setHistoryState(next);
-    sectionsRef.current = restored.sections;
-    setSections(restored.sections);
-    setProjectTitle(restored.projectTitle);
-    setIsProjectTitleLocked(restored.isProjectTitleLocked);
-    setLastMergeUndo(null);
+  const handleSaveRedactions = (nextRedactions: RedactionRect[]) => {
+    if (!redactionTarget) return;
+    recordHistory(
+      t('Редактирование замазки ПДн', 'Edit PII redaction masks'),
+    );
+    const { sectionId, sourceId } = redactionTarget;
+    setSections((prev) =>
+      prev.map((sec) =>
+        sec.id !== sectionId
+          ? sec
+          : {
+              ...sec,
+              sources: sec.sources.map((src) =>
+                src.id !== sourceId
+                  ? src
+                  : {
+                      ...src,
+                      redactions: nextRedactions.length > 0 ? nextRedactions : undefined,
+                    },
+              ),
+            },
+      ),
+    );
     markStaleIfCompiled();
-    const msg = t(`Отменено: ${restored.label}`, `Undone: ${restored.label}`);
-    showActionToast('neutral', msg);
-    if (!isCompilingRef.current) {
-      setStatusTone('neutral');
-      setStatusMessage(msg);
-    }
-    return true;
-  };
-
-  const handleRedo = (): boolean => {
-    const { history: next, restored } = stepRedoHistory(historyRef.current, {
-      sections: sectionsRef.current,
-      projectTitle: projectTitleRef.current,
-      isProjectTitleLocked: isProjectTitleLockedRef.current,
-    });
-    if (!restored) return false;
-    historyRef.current = next;
-    setHistoryState(next);
-    sectionsRef.current = restored.sections;
-    setSections(restored.sections);
-    setProjectTitle(restored.projectTitle);
-    setIsProjectTitleLocked(restored.isProjectTitleLocked);
-    setLastMergeUndo(null);
-    markStaleIfCompiled();
-    const msg = t(`Повторено: ${restored.label}`, `Redone: ${restored.label}`);
-    showActionToast('neutral', msg);
-    if (!isCompilingRef.current) {
-      setStatusTone('neutral');
-      setStatusMessage(msg);
-    }
-    return true;
+    setRedactionTarget(null);
+    showActionToast(
+      'ok',
+      nextRedactions.length > 0
+        ? t(
+            `Сохранено масок ПДн: ${nextRedactions.length}. Они необратимо впекутся в сборке «Публичный без ПДн».`,
+            `Saved ${nextRedactions.length} PII redaction mask(s). Permanently burned into "Public (No PII)" builds.`,
+          )
+        : t('Все маски замазки ПДн сняты с этого файла.', 'Cleared all PII redaction masks on this file.'),
+    );
   };
 
   const handleCreateCompositeSection = (defaultTitle: string) => {
@@ -2944,6 +2940,7 @@ export default function App() {
 
       return {
         ok: true,
+        bundle,
         official: {
           fileName: officialFileName,
           totalKB: officialPass.result.totalKB,
@@ -3001,6 +2998,145 @@ export default function App() {
           'application/pdf',
         );
       }, 260);
+    }
+  };
+
+  const handleExportReleaseZip = async (): Promise<AgentReleaseZipResult> => {
+    if (!hasActiveSources || isCompilingRef.current || isExportingZip) {
+      return { ok: false, error: 'No active sources or export already in progress.' };
+    }
+
+    try {
+      let activeBundle: DualBundleResult | null =
+        dualBundle && !isCompilationStale ? dualBundle : null;
+
+      if (!activeBundle) {
+        const dualRes = await handleCompileDualBundle();
+        if (!dualRes.ok || !('bundle' in dualRes) || !dualRes.bundle) {
+          return { ok: false, error: dualRes.error || 'Dual bundle compilation did not complete.' };
+        }
+        activeBundle = dualRes.bundle;
+      }
+
+      setIsExportingZip(true);
+      setStatusTone('neutral');
+      setStatusMessage(
+        t(
+          'Упаковка оффлайн ZIP-релиза (Official + Public PDF, опись SHA-256, текст веб-формы, шаблон JSON)...',
+          'Packaging offline Release ZIP (Official + Public PDFs, SHA-256 inventory, web-form text, JSON template)...',
+        ),
+      );
+
+      const sectionsSnapshot = sectionsRef.current;
+      const officialSummary = buildSummaryText({
+        sections: sectionsSnapshot,
+        totalPages: activeBundle.official.totalPages,
+        totalKB: activeBundle.official.totalKB,
+        sha256Hex: activeBundle.official.sha256Hex,
+        locale,
+        buildAudience: 'official',
+        redactedPiiSectionsCount: 0,
+      });
+      const publicHashBlock =
+        locale === 'en'
+          ? `\n\n--- PUBLIC (NO PII) PDF ---\nFile: ${activeBundle.publicFileName}\nPages: ${activeBundle.publicNoPii.totalPages} | Size: ${activeBundle.publicNoPii.totalKB} KB\nSHA-256: ${activeBundle.publicNoPii.sha256Hex}\nRedacted PII sections: ${activeBundle.publicNoPii.redactedPiiSectionsCount ?? 0} | Visually redacted pages: ${activeBundle.publicNoPii.redactedPagesCount ?? 0}`
+          : `\n\n--- ПУБЛИЧНЫЙ PDF (БЕЗ ПДн) ---\nФайл: ${activeBundle.publicFileName}\nСтраниц: ${activeBundle.publicNoPii.totalPages} | Размер: ${activeBundle.publicNoPii.totalKB} КБ\nSHA-256: ${activeBundle.publicNoPii.sha256Hex}\nСкрыто ПДн-разделов: ${activeBundle.publicNoPii.redactedPiiSectionsCount ?? 0} | Страниц с замазкой ПДн: ${activeBundle.publicNoPii.redactedPagesCount ?? 0}`;
+      const combinedSummary = `${officialSummary}${publicHashBlock}`;
+
+      let webFormText = '';
+      const activeNonDividers = sectionsSnapshot.filter(
+        (sec) => !sec.excluded && !isChapterDivider(sec) && isSectionCompilable(sec),
+      );
+      const preferredTextSec =
+        activeNonDividers.find(
+          (sec) =>
+            !sec.containsPii &&
+            sec.sources.some(
+              (src) =>
+                !src.excluded &&
+                (src.fileType === 'text' ||
+                  src.fileType === 'docx' ||
+                  src.fileType === 'inline_text' ||
+                  src.kind === 'web_doc' ||
+                  src.kind === 'inline_text'),
+            ),
+        ) ?? activeNonDividers.find((sec) => !sec.containsPii) ?? activeNonDividers[0];
+
+      if (preferredTextSec) {
+        try {
+          const rawBody = await extractSectionPlainText(preferredTextSec);
+          if (rawBody.trim()) {
+            const report = buildPortalWebFormReport({
+              bodyText: rawBody,
+              summaryText: combinedSummary,
+              includeSummary: false,
+              locale,
+            });
+            webFormText = report.combinedText;
+          }
+        } catch {
+          // Non-fatal: omit web-form plain text if the primary section has no extractable text
+        }
+      }
+
+      const rawConfig = serializeProjectConfig(
+        { ...settings, buildAudience: 'public_no_pii' },
+        sectionsSnapshot,
+        projectTitle,
+        projectFolderName,
+        isProjectTitleLocked,
+        { createdAtUnix: projectCreatedAtUnix },
+        locale,
+      );
+      const sanitizedConfig = sanitizeProjectTemplateForPublicPdf(rawConfig, locale);
+
+      const zipResult = await buildReleaseZipBytes({
+        projectTitle,
+        locale,
+        official: {
+          fileName: activeBundle.officialFileName,
+          result: activeBundle.official,
+        },
+        publicNoPii: {
+          fileName: activeBundle.publicFileName,
+          result: activeBundle.publicNoPii,
+        },
+        multiVolume: !isCompilationStale ? multiVolume : null,
+        summaryText: combinedSummary,
+        webFormText: webFormText || undefined,
+        sanitizedProjectConfig: sanitizedConfig,
+      });
+
+      triggerBlobDownload(
+        new Uint8Array(zipResult.zipBytes),
+        zipResult.fileName,
+        'application/zip',
+      );
+
+      const okMsg = t(
+        `ZIP-релиз «${zipResult.fileName}» (${zipResult.sizeKB} КБ, файлов: ${zipResult.entryPaths.length}) собран локально и скачан.`,
+        `Release ZIP "${zipResult.fileName}" (${zipResult.sizeKB} KB, ${zipResult.entryPaths.length} files) built locally and downloaded.`,
+      );
+      setStatusTone('ok');
+      setStatusMessage(okMsg);
+      showActionToast('ok', okMsg);
+      return {
+        ok: true,
+        fileName: zipResult.fileName,
+        sizeKB: zipResult.sizeKB,
+        entryPaths: zipResult.entryPaths,
+        officialSha256: activeBundle.official.sha256Hex,
+        publicSha256: activeBundle.publicNoPii.sha256Hex,
+      };
+    } catch (err) {
+      const msg = (err as Error)?.message || String(err);
+      setStatusTone('warn');
+      setStatusMessage(
+        t(`Ошибка упаковки ZIP-релиза: ${msg}`, `Release ZIP error: ${msg}`),
+      );
+      return { ok: false, error: msg };
+    } finally {
+      setIsExportingZip(false);
     }
   };
 
@@ -3280,13 +3416,7 @@ export default function App() {
   const isCompilerView = activeView === 'compiler';
 
   const handleChangeUiMode = (nextMode: UiMode) => {
-    const normalized = normalizeUiMode(nextMode);
-    setUiMode(normalized);
-    try {
-      window.localStorage.setItem(UI_MODE_STORAGE_KEY, normalized);
-    } catch {
-      // Ignore storage errors in private / file:// contexts
-    }
+    setUiMode(nextMode);
   };
 
   const handleInsertClipboardDocument = (
@@ -3590,6 +3720,15 @@ export default function App() {
       handleUpdateSource(sectionId, sourceId, { excluded: excluded ? true : undefined });
       return true;
     },
+    setSourceRedactions: (sectionId, sourceId, rects) => {
+      const sec = sectionsRef.current.find((s) => s.id === sectionId);
+      if (!sec || !sec.sources.some((src) => src.id === sourceId)) return false;
+      const cleaned = normalizeRedactionList(rects);
+      handleUpdateSource(sectionId, sourceId, {
+        redactions: cleaned.length > 0 ? cleaned : undefined,
+      });
+      return true;
+    },
     enableAll: () => handleEnableAllItems(),
     reorderSection: (fromIndex, toIndex) => {
       const len = sectionsRef.current.length;
@@ -3692,6 +3831,36 @@ export default function App() {
     },
     compileDualBundle: async () => handleCompileDualBundle(),
     compileMultiVolume: async (targetLimitKB) => handleCompileMultiVolume(targetLimitKB),
+    exportReleaseZip: async () => handleExportReleaseZip(),
+    inspectCurrentPdf: async (expectedSha256) => {
+      if (!compilation?.pdfBytes) {
+        return {
+          ok: false,
+          error: t(
+            'Сначала скомпилируйте PDF, чтобы проверить его контрольную сумму и метаданные.',
+            'Compile a PDF first before inspecting its SHA-256 and metadata.',
+          ),
+        };
+      }
+      try {
+        const names = buildDualBundleFilenames(
+          projectTitle,
+          Boolean(compilation.isUncompressed),
+          locale,
+        );
+        const fileName =
+          (compilation.buildAudience ?? 'official') === 'public_no_pii'
+            ? names.publicFileName
+            : names.officialFileName;
+        const report = await inspectCompiledPdfBytes(compilation.pdfBytes, fileName, {
+          expectedSha256,
+          locale,
+        });
+        return { ok: true, report };
+      } catch (err) {
+        return { ok: false, error: (err as Error)?.message || String(err) };
+      }
+    },
     downloadPdf: () => {
       if (!compilation) return false;
       handleDownloadPdf();
@@ -3718,6 +3887,8 @@ export default function App() {
       setSectionContainsPii: (id, pii) => agentBridgeRef.current!.setSectionContainsPii(id, pii),
       setSourceExcluded: (secId, srcId, excl) =>
         agentBridgeRef.current!.setSourceExcluded(secId, srcId, excl),
+      setSourceRedactions: (secId, srcId, rects) =>
+        agentBridgeRef.current!.setSourceRedactions(secId, srcId, rects),
       enableAll: () => agentBridgeRef.current!.enableAll(),
       reorderSection: (from, to) => agentBridgeRef.current!.reorderSection(from, to),
       removeSection: (id) => agentBridgeRef.current!.removeSection(id),
@@ -3731,15 +3902,48 @@ export default function App() {
       compile: (opts) => agentBridgeRef.current!.compile(opts),
       compileDualBundle: () => agentBridgeRef.current!.compileDualBundle(),
       compileMultiVolume: (limitKB) => agentBridgeRef.current!.compileMultiVolume(limitKB),
+      exportReleaseZip: () => agentBridgeRef.current!.exportReleaseZip(),
+      inspectCurrentPdf: (expectedSha) => agentBridgeRef.current!.inspectCurrentPdf(expectedSha),
       downloadPdf: () => agentBridgeRef.current!.downloadPdf(),
     };
     window.__APPEAL_COMPILER_API__ = proxy;
+    const webMcp = registerWebMcpTools(proxy);
     return () => {
+      webMcp.unregister();
       if (window.__APPEAL_COMPILER_API__ === proxy) {
         delete window.__APPEAL_COMPILER_API__;
       }
     };
   }, []);
+
+  // Keep a privacy-safe JSON state summary updated in the DOM for read-only browser side-panel AI chats.
+  // Uses textContent on a non-executing application/json script node (strictly omits raw text, PII & disk paths).
+  const liveAgentStateScriptRef = useRef<HTMLScriptElement | null>(null);
+  useEffect(() => {
+    const el = liveAgentStateScriptRef.current;
+    if (!el || !agentBridgeRef.current) return;
+    try {
+      const safeState = buildSafeDomLiveState(agentBridgeRef.current.getState());
+      el.textContent = JSON.stringify(safeState);
+    } catch {
+      // Ignore serialization errors cleanly
+    }
+  }, [
+    locale,
+    uiMode,
+    activeView,
+    projectTitle,
+    isProjectTitleLocked,
+    settings,
+    isCompiling,
+    statusTone,
+    statusMessage,
+    sections,
+    privacyRisks,
+    compilation,
+    summaryText,
+    isCompilationStale,
+  ]);
 
   // Lock root viewport height on desktop compiler view so only the 3 panes scroll
   // and no outer page scrollbar or empty bottom void can ever appear.
@@ -3767,7 +3971,12 @@ export default function App() {
         isCompilerView ? 'lg:fixed lg:inset-0 lg:h-full lg:min-h-0 lg:overflow-hidden' : ''
       }`}
     >
-      <TopNav activeView={activeView} onSelectView={setActiveView} />
+      <TopNav
+        activeView={activeView}
+        onSelectView={setActiveView}
+        uiMode={uiMode}
+        onChangeUiMode={handleChangeUiMode}
+      />
 
       {/* Hidden inputs for section-specific file selection and missing-slot attachment */}
       <input
@@ -3920,6 +4129,7 @@ export default function App() {
             onDismissActionToast={dismissActionToast}
             isCompiling={isCompiling}
             isExportingHtml={isExportingHtml}
+            isExportingZip={isExportingZip}
             hasRestorableHandles={hasRestorableHandles}
             privacyRisks={privacyRisks}
             selectedSectionId={selectedSectionId}
@@ -3996,6 +4206,7 @@ export default function App() {
             onUpdateSource={handleUpdateSource}
             onMoveSource={handleMoveSource}
             onRemoveSource={handleRemoveSource}
+            onOpenRedaction={handleOpenRedaction}
             onEnableAllItems={handleEnableAllItems}
             onApplySectionOptimization={handleApplySectionOptimization}
             onFlashSection={flashSection}
@@ -4003,6 +4214,7 @@ export default function App() {
             onCompile={() => void handlePrimaryCompile()}
             onCompileDualBundle={() => void handleCompileDualBundle()}
             onCompileMultiVolume={() => void handleCompileMultiVolume()}
+            onExportReleaseZip={() => void handleExportReleaseZip()}
             onCancelCompile={handleCancelCompile}
             onDownloadPdf={handleDownloadPdf}
             onDownloadDualBundle={handleDownloadDualBundle}
@@ -4028,6 +4240,7 @@ export default function App() {
               <PrivacyReleaseChecklist
                 privacyRisks={privacyRisks}
                 compilation={compilation}
+                projectTitle={projectTitle}
               />
             )}
 
@@ -4065,7 +4278,25 @@ export default function App() {
           handleInsertClipboardDocument(doc, clipboardModalState.targetSectionId)
         }
       />
+      <RedactionModal
+        isOpen={redactionTarget !== null}
+        sectionTitle={
+          redactionTarget !== null
+            ? sections.find((s) => s.id === redactionTarget.sectionId)?.title ?? ''
+            : ''
+        }
+        source={
+          redactionTarget !== null
+            ? sections
+                .find((s) => s.id === redactionTarget.sectionId)
+                ?.sources.find((src) => src.id === redactionTarget.sourceId) ?? null
+            : null
+        }
+        onClose={() => setRedactionTarget(null)}
+        onSave={handleSaveRedactions}
+      />
       <OfflineIndicator />
+      <script ref={liveAgentStateScriptRef} id="appeal-agent-live-state" type="application/json" />
     </div>
   );
 }

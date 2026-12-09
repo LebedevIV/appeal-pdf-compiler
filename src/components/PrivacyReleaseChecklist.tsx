@@ -7,15 +7,18 @@ import React, { useMemo, useState } from 'react';
 import { Check, Copy, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { CompilationResult, PrivacyRisk } from '../types/compiler';
 import { useLocale } from '../i18n/LocaleContext';
+import { PdfInspectorPanel } from './PdfInspectorPanel';
 
 interface PrivacyReleaseChecklistProps {
   privacyRisks: PrivacyRisk[];
   compilation: CompilationResult | null;
+  projectTitle?: string;
 }
 
 export const PrivacyReleaseChecklist: React.FC<PrivacyReleaseChecklistProps> = ({
   privacyRisks,
   compilation,
+  projectTitle,
 }) => {
   const { locale, t } = useLocale();
   const isEn = locale === 'en';
@@ -162,6 +165,10 @@ export const PrivacyReleaseChecklist: React.FC<PrivacyReleaseChecklistProps> = (
             {t('Генератор описания релиза с SHA-256', 'SHA-256 Release Notes Generator')}
           </span>
         </div>
+      </div>
+
+      <div className="mb-6">
+        <PdfInspectorPanel compilation={compilation} projectTitle={projectTitle} />
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">

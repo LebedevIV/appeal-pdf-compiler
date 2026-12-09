@@ -98,7 +98,9 @@
   background-color: #0f172a;
 }
 
-.dark .bg-white\/95:not(.paper-preview):not(.paper-preview *) {
+.dark .bg-white\/95:not(.paper-preview):not(.paper-preview *),
+.dark .bg-white\/90:not(.paper-preview):not(.paper-preview *),
+.dark .bg-white\/80:not(.paper-preview):not(.paper-preview *) {
   background-color: rgba(15, 23, 42, 0.95);
 }
 
@@ -108,15 +110,18 @@
 
 .dark .bg-slate-50\/90:not(.paper-preview):not(.paper-preview *),
 .dark .bg-slate-50\/80:not(.paper-preview):not(.paper-preview *),
+.dark .bg-slate-50\/75:not(.paper-preview):not(.paper-preview *),
 .dark .bg-slate-50\/70:not(.paper-preview):not(.paper-preview *),
 .dark .bg-slate-50\/60:not(.paper-preview):not(.paper-preview *),
 .dark .bg-slate-50\/50:not(.paper-preview):not(.paper-preview *),
-.dark .bg-slate-50\/40:not(.paper-preview):not(.paper-preview *) {
+.dark .bg-slate-50\/40:not(.paper-preview):not(.paper-preview *),
+.dark .bg-slate-50\/30:not(.paper-preview):not(.paper-preview *) {
   background-color: rgba(30, 41, 59, 0.55);
 }
 
 .dark .bg-slate-100:not(.paper-preview):not(.paper-preview *),
-.dark .bg-slate-100\/80:not(.paper-preview):not(.paper-preview *) {
+.dark .bg-slate-100\/80:not(.paper-preview):not(.paper-preview *),
+.dark .hover\:bg-slate-100\/70:hover:not(.paper-preview):not(.paper-preview *) {
   background-color: #1e293b;
 }
 
@@ -130,6 +135,7 @@
 .dark .bg-sky-50\/90:not(.paper-preview):not(.paper-preview *),
 .dark .bg-sky-50\/85:not(.paper-preview):not(.paper-preview *),
 .dark .bg-sky-50\/80:not(.paper-preview):not(.paper-preview *),
+.dark .bg-sky-50\/75:not(.paper-preview):not(.paper-preview *),
 .dark .bg-sky-50\/70:not(.paper-preview):not(.paper-preview *),
 .dark .bg-sky-50\/50:not(.paper-preview):not(.paper-preview *),
 .dark .bg-sky-50\/40:not(.paper-preview):not(.paper-preview *),
@@ -158,6 +164,7 @@
 .dark .bg-amber-50:not(.paper-preview):not(.paper-preview *),
 .dark .bg-amber-50\/90:not(.paper-preview):not(.paper-preview *),
 .dark .bg-amber-50\/80:not(.paper-preview):not(.paper-preview *),
+.dark .bg-amber-50\/75:not(.paper-preview):not(.paper-preview *),
 .dark .bg-amber-50\/70:not(.paper-preview):not(.paper-preview *),
 .dark .bg-amber-50\/60:not(.paper-preview):not(.paper-preview *),
 .dark .bg-amber-50\/25:not(.paper-preview):not(.paper-preview *),
@@ -167,6 +174,8 @@
 
 .dark .bg-emerald-50:not(.paper-preview):not(.paper-preview *),
 .dark .bg-emerald-50\/90:not(.paper-preview):not(.paper-preview *),
+.dark .bg-emerald-50\/80:not(.paper-preview):not(.paper-preview *),
+.dark .bg-emerald-50\/75:not(.paper-preview):not(.paper-preview *),
 .dark .bg-emerald-50\/70:not(.paper-preview):not(.paper-preview *),
 .dark .bg-emerald-100:not(.paper-preview):not(.paper-preview *),
 .dark .bg-emerald-100\/80:not(.paper-preview):not(.paper-preview *) {
@@ -175,7 +184,10 @@
 
 .dark .bg-red-50:not(.paper-preview):not(.paper-preview *),
 .dark .bg-red-50\/90:not(.paper-preview):not(.paper-preview *),
-.dark .bg-red-100:not(.paper-preview):not(.paper-preview *) {
+.dark .bg-red-50\/75:not(.paper-preview):not(.paper-preview *),
+.dark .bg-red-100:not(.paper-preview):not(.paper-preview *),
+.dark .bg-rose-50:not(.paper-preview):not(.paper-preview *),
+.dark .bg-rose-100:not(.paper-preview):not(.paper-preview *) {
   background-color: rgba(220, 38, 38, 0.2);
 }
 
@@ -213,6 +225,22 @@
 
 .dark .border-teal-300:not(.paper-preview):not(.paper-preview *) {
   border-color: rgba(20, 184, 166, 0.5);
+}
+
+.dark .border-rose-200:not(.paper-preview):not(.paper-preview *),
+.dark .border-rose-300:not(.paper-preview):not(.paper-preview *),
+.dark .border-rose-400:not(.paper-preview):not(.paper-preview *),
+.dark .border-red-200:not(.paper-preview):not(.paper-preview *),
+.dark .border-red-300:not(.paper-preview):not(.paper-preview *) {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.dark .ring-slate-200:not(.paper-preview):not(.paper-preview *) {
+  --tw-ring-color: #334155;
+}
+
+.dark .ring-amber-300:not(.paper-preview):not(.paper-preview *) {
+  --tw-ring-color: rgba(245, 158, 11, 0.5);
 }
 
 .dark .border-\[\#0f2942\]:not(.paper-preview):not(.paper-preview *),
@@ -290,7 +318,11 @@
 .dark .text-red-950:not(.paper-preview):not(.paper-preview *),
 .dark .text-red-900:not(.paper-preview):not(.paper-preview *),
 .dark .text-red-800:not(.paper-preview):not(.paper-preview *),
-.dark .text-red-700:not(.paper-preview):not(.paper-preview *) {
+.dark .text-red-700:not(.paper-preview):not(.paper-preview *),
+.dark .text-rose-950:not(.paper-preview):not(.paper-preview *),
+.dark .text-rose-900:not(.paper-preview):not(.paper-preview *),
+.dark .text-rose-800:not(.paper-preview):not(.paper-preview *),
+.dark .text-rose-700:not(.paper-preview):not(.paper-preview *) {
   color: #fca5a5;
 }
 
@@ -304,11 +336,18 @@
   background-color: #334155;
 }
 
-.dark .hover\:bg-emerald-100\/80:hover:not(.paper-preview):not(.paper-preview *) {
+.dark .hover\:bg-sky-100:hover:not(.paper-preview):not(.paper-preview *),
+.dark .hover\:bg-sky-100\/80:hover:not(.paper-preview):not(.paper-preview *) {
+  background-color: rgba(14, 116, 144, 0.34);
+}
+
+.dark .hover\:bg-emerald-100\/80:hover:not(.paper-preview):not(.paper-preview *),
+.dark .hover\:bg-emerald-100\/90:hover:not(.paper-preview):not(.paper-preview *) {
   background-color: rgba(16, 185, 129, 0.28);
 }
 
-.dark .hover\:bg-amber-100:hover:not(.paper-preview):not(.paper-preview *) {
+.dark .hover\:bg-amber-100:hover:not(.paper-preview):not(.paper-preview *),
+.dark .hover\:bg-amber-100\/70:hover:not(.paper-preview):not(.paper-preview *) {
   background-color: rgba(217, 119, 6, 0.28);
 }
 

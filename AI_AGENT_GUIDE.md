@@ -46,21 +46,44 @@ When advising citizens who edit petitions in **Google Docs / Word / Yandex Docs*
 
 1. **Google Drive / Yandex.Disk Desktop Sync (Best Local-File Workflow):** Install **Google Drive for Desktop** or **Yandex.Disk** on the user's computer so cloud documents and exhibit folders are mounted as ordinary local folders. Opening that folder via **Open folder** reads `.docx`, `.pdf`, `.html`, and scans directly as local files — **zero CORS**, automatic reload on every compile, full support in offline `Appeal_Compiler_Local.html`, and direct compatibility with the local `stdio` MCP tool `inspect_project_folder`.
 2. **Rich Clipboard Paste (`+ Paste (Docs/Word)`):** Copy formatted content (`Ctrl+A → Ctrl+C`) in Google Docs, Word, or LibreOffice and click **+ Paste (Docs/Word)** (or **Paste** inside a section). The studio sanitizes Google Docs wrapper nodes (`src/lib/clipboardHtml.ts`) and inserts a crisp vector `.html` source preserving headings, tables, bold, colors, and clickable links with zero intermediate file downloads.
-3. **Optional Custom CORS Proxy (`settings.webDocProxyUrl`) or 1-Click Direct Download:** In **Advanced** mode, standalone offline HTML users who want live URL fetching can configure `settings.webDocProxyUrl` to either their local Express server (`http://127.0.0.1:3000/api/fetch-web-doc`, which allows strictly local origins) or a personal HTTPS Cloudflare Worker (`?url=`). Any failed `web_doc` source also exposes a direct **Download directly (PDF / HTML)** link and a **Paste from clipboard** button. Note: `webDocProxyUrl` is automatically stripped from Public (No-PII) PDFs.
+3. **Optional Custom CORS Proxy (`settings.webDocProxyUrl`) or 1-Click Direct Download:** In **Pro** mode (under the collapsed *Paths & Proxy* spoiler), standalone offline HTML users who want live URL fetching can configure `settings.webDocProxyUrl` to either their local Express server (`http://127.0.0.1:3000/api/fetch-web-doc`, which allows strictly local origins) or a personal HTTPS Cloudflare Worker (`?url=`). Any failed `web_doc` source also exposes a direct **Download directly (PDF / HTML)** link and a **Paste from clipboard** button. Note: `webDocProxyUrl` is automatically stripped from Public (No-PII) PDFs.
 
-### Simple vs. Advanced UI Mode (`uiMode: 'simple' | 'advanced'`)
+### Simple vs. Pro UI Mode (`uiMode: 'simple' | 'advanced'`)
 
-| Area | Simple Mode (`simple`) | Added in Advanced Mode (`advanced`) |
+The fixed **Simple | Pro** (`Простой | Профессиональный`) toggle lives in the top header directly to the left of the `RU | EN` language switcher.
+
+| Area | Simple Mode (`simple`) | Added in Pro Mode (`advanced`) |
 | :--- | :--- | :--- |
-| **Adding Sources** | Open folder (incl. Google Drive / Yandex.Disk), Drag & drop, `+ Paste (Docs/Word)`, `+ Text`, Undo/Redo, Search & filters | `+ Google Doc / URL`, `+ Composite appendix`, `+ Chapter divider`, `Offline HTML` export |
-| **Section Cards** | Exclude toggle, PII shield, Files / Paste / Text, 1-bit B&W scan toggle & suggestion, reorder, collapse | Orientation & 90° rotation, page range, per-file PDF compression mode, Page-1 Dossier, Cloud Mirrors, full OS disk paths, single-section download, extract `↗` |
-| **Right Control Rail** | Build Audience (`Official` / `Public No PII`), Portal preset & smart KB/MB limit, Compressed/Master, Auto-fit, Pre-Flight Check, Page Zoom Lightbox, SHA-256 inventory | Manual `resPx` / `jpegQual` sliders, Size Budget Breakdown bar, Embed template in PDF, Base disk folder path, Custom CORS Proxy URL |
+| **Header & Adding Sources** | Open folder (incl. Google Drive / Yandex.Disk), Global window Drag & Drop, `+ Paste (Docs/Word)`, `+ Text`, Undo/Redo, Search & filters | `+ More` dropdown (`+ Google Doc / URL`, `+ Composite appendix`, `+ Signature Sheet`, `+ Chapter divider`), `Verify PDF (SHA-256)` shortcut, `Offline HTML` export |
+| **Section Cards** | Exclude toggle, PII shield, Files / Paste / Text, 1-bit B&W scan toggle & suggestion, reorder, collapse | Visual `Redact PII` canvas editor, orientation & 90° rotation, page range, per-file PDF compression mode, Page-1 Dossier, collapsible Cloud Mirrors strip, full OS disk paths, single-section download, extract `↗` |
+| **Right Compile Dock & Results** | Portal preset & smart KB/MB limit, Auto-fit, Pre-Flight Check, 3-tab Results (*Preview + Zoom Lightbox*, *SHA-256 + quick `SHA` copy*, *Portal Web-Form Helper*) | Build Mode (`Compressed / Master`), Audience (`Official / Public No PII`), collapsible Batch Export (`Official + Public`, `Split ≤ limit`, `Release ZIP`), manual `resPx` / `jpegQual` sliders, Size Budget Breakdown bar, Embed template in PDF, `Paths & Proxy` spoiler |
+
+---
+
+## 2.6. Browser Side-Panel AI Chats (3-Tier Access Model — Online & Offline HTML)
+
+When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Operator side-panel chats) alongside either the live web app **or** the standalone offline **`Appeal_Compiler_Local.html`**, the page is designed to be immediately understandable and controllable across **three progressive access tiers**:
+
+1. **Tier 1 — Read-Only DOM / Context Sidebars (Zero JS Execution Required):**
+   - **`<script type="application/ld+json">`** (`SoftwareApplication` passport) & `<link rel="alternate" type="text/plain" href="/llms.txt">` explain the app's exact purpose, license, and local-first privacy boundary immediately on page load (the JSON-LD passport is also embedded inside offline `Appeal_Compiler_Local.html`).
+   - **`<script id="appeal-agent-live-state" type="application/json">`**: a live, compact JSON snapshot automatically kept in sync with the workspace (updated safely via `.textContent`). It exposes `apiVersion`, `locale`, `uiMode`, `activeView`, `projectTitle`, `preset`, `targetLimitKB`, `compileMode`, `buildAudience`, `sectionCount`, `activeSectionCount`, `excludedSectionCount`, `piiSectionCount`, `missingFileCount`, `redactedSourcesCount`, `preflight` status/issue codes, `privacyRiskCount`, `sections` summary (`id`, `title`, `sectionKind`, `excluded`, `containsPii`, `sourceCount`, `missingCount`, `redactionsCount`), and `lastCompilation` (`totalKB`, `totalPages`, `fitsLimit`, `sha256Hex`, `audience`, `isStale`).
+   - **Strict Privacy Guarantee:** `#appeal-agent-live-state` **never** includes raw petition text (`inlineText`), `bannerNote`, detailed PII findings, local OS disk paths (`projectBaseDir` / `absolutePath`), or custom CORS proxy URLs (`webDocProxyUrl`).
+2. **Tier 2 — Click / Accessibility Browser Agents (DOM & ARIA Controls):**
+   - Every control uses semantic `<button>` / `<input>` / `<select>` elements with bilingual visible labels or explicit `aria-label`s plus stable `data-testid` hooks:
+     - Mode & language: `ui-mode-simple`, `ui-mode-advanced`, `verify-pdf-shortcut-btn`.
+     - Quick-add & dropzone: `more-add-actions-btn` (reveals Composite Appendix, Signature Sheet, Chapter Divider in Pro mode), plus window-wide drag-and-drop.
+     - Right compile dock & split-screen bar: `batch-export-toggle`, `quick-copy-sha-btn`, `mobile-bottom-compile-bar` (`< 1024px`).
+     - Tabbed Section 3 results: `results-tab-preview`, `results-tab-sha`, `results-tab-webform`.
+     - Section tools: `section-mirrors-summary-bar`, visual redaction trigger (`Redact PII` / `Замазка ПДн`).
+3. **Tier 3 — Structured Tool Calling (`WebMCP` + `window.__APPEAL_COMPILER_API__`):**
+   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **11 structured tools** (`appeal_get_state`, `appeal_get_manifest`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_toggle_section`, `appeal_compile_pdf`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`). On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
+   - **Direct Page Bridge**: Agents with page-script execution can call `window.__APPEAL_COMPILER_API__` directly (see Section 3 below).
 
 ---
 
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
-Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.0.0"`).
+Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.2.0"`).
 
 ### Available Methods
 
@@ -109,8 +132,11 @@ api.addChapterDivider({
   includeToc: true,
 });
 
-// 5. Mark PII sections (signature sheets are auto-detected) or exclude individual sections/sources
+// 5. Mark PII sections, apply visual PII redaction boxes, or exclude sections/sources
 api.setSectionContainsPii(appendixId, true);  // redacted automatically in 'public_no_pii' mode
+api.setSourceRedactions(sectionId, sourceId, [
+  { id: 'r1', page: 1, x: 0.1, y: 0.8, w: 0.35, h: 0.08, label: 'Phone number' },
+]); // burned irreversibly into pixels during 'public_no_pii' builds (Official PDF stays untouched)
 api.setSectionExcluded(appendixId, true);
 api.setSectionExcluded(appendixId, false);
 api.setSourceExcluded(sectionId, sourceId, true);
@@ -127,7 +153,7 @@ api.redo();
 const projectJson = api.exportProjectJson();
 api.importProjectJson(projectJson);
 
-// 8. Check pre-flight readiness, compile PDF (or dual Official + Public bundle), and retrieve SHA-256
+// 8. Check pre-flight readiness, compile PDF / Dual Bundle / Volumes / Release ZIP, and verify SHA-256
 const preflight = api.getState().preflight; // { status: 'ready'|'warn'|'blocker'|'empty', blockerCount, warnCount, issues }
 const result = await api.compile({ mode: 'compressed', autoFit: true });
 // -> { ok: true, totalKB: 412, totalPages: 18, vectorKB: 95, rasterKB: 317, sha256Hex: '...', summaryText: '...' }
@@ -135,6 +161,10 @@ const dual = await api.compileDualBundle();
 // -> { ok: true, official: { fileName, totalKB, totalPages, sha256Hex }, publicNoPii: { fileName, totalKB, totalPages, sha256Hex, redactedPiiSectionsCount } }
 const volumes = await api.compileMultiVolume(1945);
 // -> { ok: true, targetLimitKB: 1945, totalPages, totalKB, combinedSummaryText, volumes: [{ volumeIndex, totalVolumes, fileName, totalKB, totalPages, sha256Hex, sectionTitles, exceedsLimit }] }
+const zipResult = await api.exportReleaseZip();
+// -> { ok: true, fileName: '..._Release_Package.zip', sizeKB: 810, filesCount: 6, entries: [...] }
+const inspection = await api.inspectCurrentPdf(result.sha256Hex);
+// -> { ok: true, fileName, sizeKB, pageCount, sha256Hex, sha256Match: 'match', hasEmbeddedTemplate, outlineCount, portalFit, findings }
 
 // 9. Trigger PDF download or switch studio tabs ('compiler' | 'templates' | 'methodology' | 'publish' | 'help')
 api.downloadPdf();
@@ -147,11 +177,14 @@ An AI agent running in a terminal (without a browser) can also generate a valid 
 
 ---
 
-## 4. Local `stdio` MCP Server (`npm run mcp`)
+## 4. Local `stdio` MCP Server (`npm run mcp`) — Independent of Port `3000` & Offline HTML
 
-For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, Cline**), Appeal PDF Compiler ships a **zero-dependency, `stdio`-only Model Context Protocol (MCP) server** (`src/mcp/appealMcpServer.ts`, protocol `2024-11-05`).
+For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, Cline, Codex CLI**), Appeal PDF Compiler ships a **zero-dependency, `stdio`-only Model Context Protocol (MCP) server** (`src/mcp/appealMcpServer.ts`, protocol `2024-11-05`).
 
-> **Security by design:** The MCP server communicates strictly over `stdin`/`stdout` between your local AI client and local filesystem. It opens **zero network ports** and exposes **no mutating HTTP API**.
+> **Reference Standard — Clean Separation of Browser AI vs. Local `stdio` MCP:**
+> 1. **Not started on port `3000`:** Running `npm run dev` or `npm start` **never** starts MCP over HTTP/TCP. Exposing zero mutating localhost HTTP endpoints prevents any malicious browser tab from controlling local files via cross-site `localhost` CSRF.
+> 2. **Works completely independently:** Your desktop/IDE AI client launches `npm run mcp` as a child process over `stdin`/`stdout` (zero open network ports) — it works even when the web server on port `3000` is stopped.
+> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` + `window.__APPEAL_COMPILER_API__` v1.2.0**), requiring zero Node.js and zero server.
 
 ### MCP Client Configuration Example
 
@@ -169,7 +202,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 
 *(Alternatively, run `"command": "npx"`, `"args": ["tsx", "src/mcp/appealMcpServer.ts"]`.)*
 
-### Available MCP Tools (7)
+### Available MCP Tools (8)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -180,12 +213,27 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 | `audit_project_privacy` | Audits a project JSON against PII/privacy rules (`scanPrivacyRisks`) before public open-source release (flags signature sheets, emails, phones, apartment numbers). |
 | `generate_rebuttal_matrix_html` | Generates a printable A4 Landscape **Second-Wave Anti-Brushoff Rebuttal Matrix** (`rebuttal_brushoff_matrix.html`) in `en` or `ru` with 4-column claim-vs-fact rebuttal rows and closed `Q1–QN` questions. |
 | `generate_signature_sheets_html` | Generates the standalone offline **Two-Tier Signature Sheet + Title Summary Registry** HTML (`universal_signature_sheets.html`) in `en` or `ru`. |
+| `inspect_pdf_file` | Locally inspects a compiled PDF on disk (`pdfFilePath`, optional `expectedSha256`, `locale`): computes `SHA-256`, verifies hash match/mismatch, checks 2/5/10 MB portal fit, counts `/Outlines` bookmarks, checks embedded `APC1:` template, and audits metadata for local OS path or PII leaks. |
 
 ### Available MCP Resources (3)
 
 - `appeal://guide/ai-agent` — Full `AI_AGENT_GUIDE.md` handbook.
 - `appeal://catalog/portal-presets` — Live JSON catalog of international government portal limits (`src/data/portalPresets.json`).
 - `appeal://docs/llms-txt` — Machine-readable `public/llms.txt` discovery index.
+
+---
+
+## 4.5. Portable Agent Skills (`.agents/skills/`, `agentskills.io` Standard)
+
+Following the single-agent + progressive-disclosure **Agent Skills** architecture (supported natively by Codex, Gemini CLI, Cursor, Windsurf, Copilot, OpenCode, and Claude Code), Appeal PDF Compiler ships **5 portable `SKILL.md` workflows** under `.agents/skills/` that orchestrate our `stdio` MCP tools and browser APIs without bloating the base prompt:
+
+| Skill | Audience | Key Tools & Purpose |
+| :--- | :--- | :--- |
+| `.agents/skills/appeal-dossier-assembly/SKILL.md` | Citizens & AI assistants | End-to-end dossier assembly under 2/5/10 MB caps (`inspect_project_folder` → `list_portal_presets` → `recommend_compression_strategy` → `build_project_json` → `inspect_pdf_file`). |
+| `.agents/skills/rebuttal-second-wave/SKILL.md` | Citizens & AI assistants | Agency brush-off ("отписка") deconstruction into 4-column claim-vs-fact rows and closed `Q1–QN` questions (`generate_rebuttal_matrix_html`). |
+| `.agents/skills/privacy-public-release/SKILL.md` | Citizens & maintainers | FZ-152 / GDPR separation of Official vs. Public (No-PII) releases (`audit_project_privacy`, visual redaction, Release ZIP, `inspect_pdf_file`, sandbox folder audit). |
+| `.agents/skills/signature-sheets-campaign/SKILL.md` | Citizens & AI assistants | Two-tier collective signature collection + Title Summary Registry (`generate_signature_sheets_html`), Z-rule closure, and 1-bit B&W Flate scanning. |
+| `.agents/skills/repo-release-workflow/SKILL.md` | Coding agents & contributors | Pre-PR & release engineering checklist (pure-logic tests, RU/EN parity, offline HTML, MIT SPDX + `SKILL.md` frontmatter, sandbox cleanup, `npm run check`). |
 
 ---
 
