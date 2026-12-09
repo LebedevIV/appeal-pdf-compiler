@@ -23,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     - **Web Server (`:3000`)** intentionally never starts MCP on a TCP port or exposes mutating HTTP control endpoints (preventing cross-site `localhost` CSRF).
     - **Desktop/IDE `stdio` MCP (`npm run mcp`)** runs independently over `stdin`/`stdout` (zero open ports, works even when port `3000` is stopped) alongside `.agents/skills/`.
 
+### Fixed
+- **GitHub Actions CI `npm install` `ERESOLVE` Conflict (`vite@8.4+` vs. `esbuild@^0.25.0`)**:
+  - Removed the unused legacy `"esbuild": "^0.25.0"` devDependency from `package.json` (which conflicted with `vite@8.4+`'s `peerOptional esbuild@"^0.27.0 || ^0.28.0"`) and switched `src/server/standaloneHtmlBuilder.ts` from `minify: 'esbuild'` to Vite 8's native built-in minifier (`minify: true`).
+
 ## [6.4.0] - 2026-12-09
 
 ### Added

@@ -108,7 +108,7 @@ async function generateStandaloneHtmlInternal(): Promise<string> {
           write: false,
           cssCodeSplit: false,
           sourcemap: false,
-          minify: 'esbuild',
+          minify: true,
           assetsInlineLimit: 0,
           rolldownOptions: {
             input: entryFile,
