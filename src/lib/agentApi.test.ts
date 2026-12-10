@@ -31,6 +31,10 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.methods.includes('setSectionExcluded(sectionId, excluded)'));
   assert.ok(manifestEn.methods.includes('setSectionContainsPii(sectionId, containsPii)'));
   assert.ok(manifestEn.methods.includes('setUiMode(mode)'));
+  assert.ok(manifestEn.methods.some((m) => m.startsWith('fillSignatureSheet(')));
+  assert.ok(manifestEn.methods.includes('clearSignatureSheetRows()'));
+  assert.ok(manifestEn.methods.some((m) => m.startsWith('generateRebuttalMatrix(')));
+  assert.ok(manifestEn.methods.some((m) => m.startsWith('getPortalWebFormText(')));
   assert.ok(manifestEn.methods.includes('undo()'));
   assert.ok(manifestEn.methods.includes('redo()'));
 

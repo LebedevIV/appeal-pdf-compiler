@@ -31,12 +31,15 @@ Prepare printable, offline-ready signature blanks and certify collective signatu
      - `subject` — Concise 3–6 line summary of the petition core demands.
      - `rowCount` (default `14`), `registryRowCount` (default `10`), `blankMode` (`true` for handwritten blank lines), and optional `signingDay` / `signingMonth` / `year`.
 
-2. **Generate the Standalone Interactive HTML Blanks**
-   - Call MCP tool `generate_signature_sheets_html({ locale, addressees, initiator, initiatorShort, subject, rowCount, registryRowCount, blankMode, signingDay, signingMonth, year, writeToFile })`.
-   - Alternatively, point the user to the built-in **Templates → Signature Sheets** tab or standalone `templates/universal_signature_sheets.html` (RU) / `templates/en/universal_signature_sheets.html` (EN).
+2. **Generate or Populate the Standalone Interactive HTML Blanks**
+   - **Desktop / IDE (`stdio` MCP):** Call `generate_signature_sheets_html({ locale, addressees, initiator, initiatorShort, subject, sheetNumber, rowCount, registryRowCount, blankMode, signingDay, signingMonth, year, bulkSignatoriesText, prefilledRows, prefilledRegistryRows, writeToFile })`.
+     - If the user pastes a raw list or table of voters/signatories directly in chat (from Excel, Google Sheets, Messenger, or plain text), pass it directly to `bulkSignatoriesText` (columns separated by Tab, `;`, or `|`: `Full Name ; City & Contact ; Date` — header rows and leading numbers are stripped automatically and `rowCount` auto-expands up to `15`).
+   - **Browser AI / WebMCP / Offline `Appeal_Compiler_Local.html`:** Call WebMCP `appeal_fill_signature_sheet({ bulkText, rows, registryRows, addressees, initiator, subject, signingMonth, signingDay, year, openTemplatesView: true, downloadHtml })` or `window.__APPEAL_COMPILER_API__.fillSignatureSheet(...)` to populate and preview the live **Templates → Signature Sheets** sheet immediately (and `appeal_clear_signature_sheet` / `clearSignatureSheetRows()` to reset).
+   - **Manual UI:** Point the user to **Templates → Signature Sheets** or standalone `templates/universal_signature_sheets.html` (RU) / `templates/en/universal_signature_sheets.html` (EN).
+   - **Privacy & Wet-Ink Rules:** Leave the **Date** column as a `__.MM.YYYY` placeholder unless all signatories are signing together on a known day, and keep the **Personal Signature** column strictly blank for wet ink. When `containsPii: true` (any pre-filled signatory row), remind the user under FZ-152 / GDPR to keep the resulting HTML strictly local and never commit it to public Git repositories.
 
 3. **Instruct Volunteers on Physical Closure & Certification**
-   - **Legible entries:** Full name, city + contact (email/phone/address), date, personal wet-ink signature.
+   - **Legible entries:** Full name, city + contact (email/phone/address), date (prefer handwritten day), personal wet-ink signature.
    - **Z-Rule:** Cross out all unused rows diagonally (or with a large `Z`) before certification to prevent post-hoc additions.
    - **Per-Sheet Certification:** Fill sheet number (`#1`, `#2`, ...), signature count in digits and words (e.g., `6 (six)` / `6 (шесть)`), certifier signature, and date.
    - **Title Summary Registry:** List all certified sheets in order and record the grand total of sheets and citizen signatures.

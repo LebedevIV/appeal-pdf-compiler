@@ -9,6 +9,23 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [6.5.3] - 2026-12-10
+
+### Added
+- **Directly Editable Signature Sheet & Summary Registry Table Cells + Bulk Excel/List Pre-Fill (`src/lib/signatureSheetBuilder.ts`, `src/components/TemplatesStudio.tsx`, `templates/universal_signature_sheets.html`, `templates/en/universal_signature_sheets.html`, `src/mcp/mcpHandlers.ts`)**:
+  - Made **Full Name**, **City & Contact**, and **Date Signed** cells on Signature Sheets (and all **Summary Registry** cells on Page 2) directly editable on click (`contenteditable="true"`) in both **Templates Studio** and standalone offline HTML templates, while keeping **Personal Signature** strictly blank and non-editable for wet-ink signatures.
+  - Added plain-text-only clipboard paste sanitization (preventing messy Word/chat styles), `Tab` / `Shift+Tab` keyboard cell navigation, fixed A4 table layout with clean word-wrap (`overflow-wrap: anywhere`), crisp B&W `@media print` styling, **Clear Table Rows** action, and full preservation of manually typed rows/dates across row-count changes, date-picker updates, and **Download Customized Interactive HTML** exports.
+  - Added a collapsible **Pre-fill Signatory Rows (Excel / list)** drawer in **Templates Studio** backed by pure `parseBulkSignatoriesInput()` (supporting Excel/Google Sheets TSV, `;`, and `|` delimiters, automatic header/index-column skipping, and an automatic FZ-152 / GDPR local-print privacy warning when rows contain citizen data).
+  - **Full Human–Agent Parity Across Browser API (`v1.4.0`), WebMCP (`16` tools) & Local `stdio` MCP (`9` tools)**:
+    - Upgraded `window.__APPEAL_COMPILER_API__` to **`v1.4.0`** (36 methods): added `fillSignatureSheet({ bulkText?, rows?, registryRows?, ... })`, `clearSignatureSheetRows()`, `generateRebuttalMatrix(...)`, and `getPortalWebFormText({ sectionId?, includeSummary?, charLimit? })` wired straight into the live `TemplatesStudio` preview.
+    - Expanded progressive **WebMCP** (`navigator.modelContext`) from 12 to **16 structured tools** (`appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`).
+    - Upgraded local `stdio` MCP (`v6.5.3`) to **9 tools**: enhanced `generate_signature_sheets_html` with raw chat/Excel `bulkSignatoriesText`, `prefilledRows[]`, `prefilledRegistryRows[]`, `sheetNumber`, auto-expanded `rowCount`, and `filledRowCount` / `containsPii` metadata; added `format_portal_web_form_text` for checking `4,000` / `5,000` / `55,000`-char government web-form limits offline.
+    - Synchronized `AI_AGENT_GUIDE.md`, `public/llms.txt`, `.agents/skills/signature-sheets-campaign/SKILL.md`, `HelpGuideView.tsx`, `standaloneHtmlBuilder.ts` (JSON-LD `featureList`), `ARCHITECTURE.md`, `README.md`, and `README.ru.md`.
+- **Human–Agent Feature Parity Rule (Invariant #9), Change-Impact Synchronization Matrix (`AGENTS.md`, `CONTRIBUTING.md`, `.agents/skills/repo-release-workflow/SKILL.md`) & Refreshed README Screenshots (`docs/screenshots/`)**:
+  - Codified permanent **Invariant #9 (Human–Agent Feature Parity)** requiring every future user-facing capability to ship with synced Browser API, WebMCP, `stdio` MCP, Skills, and AI docs in the same commit.
+  - Added a trigger-based Change-Impact Synchronization Matrix linking UI, feature parity, schema, PDF engine, preset, and MCP/API edits to mandatory synced artifacts (including regenerating all four `1440×900` Light/Dark EN/RU workspace screenshots).
+  - Updated all four README workspace screenshots (`workspace-en-light.png`, `workspace-en-dark.png`, `workspace-ru-light.png`, `workspace-ru-dark.png`) and switched `README.ru.md` dark preview to the dedicated Russian dark capture.
+
 ## [6.5.2] - 2026-12-10
 
 ### Added

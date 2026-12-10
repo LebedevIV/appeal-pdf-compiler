@@ -15,10 +15,10 @@ import {
 function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
   const calls: string[] = [];
   const api = {
-    version: '1.3.0',
+    version: '1.4.0',
     getManifest: () => {
       calls.push('getManifest');
-      return { apiVersion: '1.3.0' } as never;
+      return { apiVersion: '1.4.0' } as never;
     },
     getState: () => {
       calls.push('getState');
@@ -66,6 +66,43 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
       calls.push(`inspectCurrentPdf:${expected ?? ''}`);
       return { ok: true };
     },
+    fillSignatureSheet: (input?: { bulkText?: string; signingMonth?: string }) => {
+      calls.push(`fillSignatureSheet:${input?.signingMonth ?? ''}:${input?.bulkText ?? ''}`);
+      return {
+        ok: true,
+        filledRowCount: 2,
+        rowCount: 14,
+        registryRowCount: 10,
+        containsPii: true,
+        bytes: 12000,
+        html: '<html></html>',
+        downloaded: false,
+      };
+    },
+    clearSignatureSheetRows: () => {
+      calls.push('clearSignatureSheetRows');
+      return { ok: true };
+    },
+    generateRebuttalMatrix: (input?: { oversightBody?: string }) => {
+      calls.push(`generateRebuttalMatrix:${input?.oversightBody ?? ''}`);
+      return { ok: true, bytes: 9000, html: '<html></html>', downloaded: false };
+    },
+    getPortalWebFormText: async (opts?: { charLimit?: number | null }) => {
+      calls.push(`getPortalWebFormText:${opts?.charLimit ?? 'none'}`);
+      return {
+        ok: true,
+        sectionId: 1,
+        sectionTitle: 'Petition',
+        text: 'Sample petition',
+        charCount: 15,
+        wordCount: 2,
+        limitChars: opts?.charLimit ?? null,
+        remainingChars: opts?.charLimit ? opts.charLimit - 15 : null,
+        percentUsed: 0.4,
+        status: 'ok',
+        fitsLimit: true,
+      };
+    },
   } as unknown as AppealCompilerAgentApi;
 
   return { api, calls };
@@ -94,8 +131,8 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'registerTool');
-  assert.equal(res.registeredCount, 12);
-  assert.equal(registered.length, 12);
+  assert.equal(res.registeredCount, 16);
+  assert.equal(registered.length, 16);
 
   const byName = new Map(registered.map((t) => [t.name, t]));
   await byName.get('appeal_set_ui_mode')!.execute({ mode: 'simple' });
@@ -108,6 +145,15 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
   });
   await byName.get('appeal_export_release_zip')!.execute({});
   await byName.get('appeal_inspect_current_pdf')!.execute({ expectedSha256: 'abc' });
+  await byName.get('appeal_fill_signature_sheet')!.execute({
+    signingMonth: '12',
+    bulkText: 'Ivanov I.I.; Moscow, test@example.ru',
+  });
+  await byName.get('appeal_clear_signature_sheet')!.execute({});
+  await byName.get('appeal_generate_rebuttal_matrix')!.execute({
+    oversightBody: 'Prosecutor Office',
+  });
+  await byName.get('appeal_get_portal_web_form_text')!.execute({ charLimit: 4000 });
 
   assert.ok(calls.includes('setUiMode:simple'));
   // targetLimitKB clamped to 150 floor
@@ -117,9 +163,13 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
   assert.ok(calls.includes('setSourceOutlineTitle:3:7:Ответ мэрии 18.11.2026'));
   assert.ok(calls.includes('exportReleaseZip'));
   assert.ok(calls.includes('inspectCurrentPdf:abc'));
+  assert.ok(calls.includes('fillSignatureSheet:12:Ivanov I.I.; Moscow, test@example.ru'));
+  assert.ok(calls.includes('clearSignatureSheetRows'));
+  assert.ok(calls.includes('generateRebuttalMatrix:Prosecutor Office'));
+  assert.ok(calls.includes('getPortalWebFormText:4000'));
 
   res.unregister();
-  assert.equal(unregistered.length, 12);
+  assert.equal(unregistered.length, 16);
 });
 
 test('registerWebMcpTools supports provideContext / clearContext fallback surface', () => {
@@ -128,7 +178,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
   let cleared = false;
 
   const defs = buildWebMcpToolDefinitions(api);
-  assert.equal(defs.length, 12);
+  assert.equal(defs.length, 16);
 
   const res = registerWebMcpTools(api, {
     modelContext: {
@@ -143,7 +193,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'provideContext');
-  assert.equal(providedCount, 12);
+  assert.equal(providedCount, 16);
   res.unregister();
   assert.equal(cleared, true);
 });

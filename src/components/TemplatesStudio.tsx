@@ -3,17 +3,23 @@
  * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Printer } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Download, Printer, ShieldAlert, Table2, Trash2 } from 'lucide-react';
 import {
   buildCustomizedAppendixHtml,
   buildCustomizedRebuttalHtml,
   buildCustomizedSignatureSheetHtml,
+  countFilledSignatureRows,
   getDefaultRebuttalParams,
+  getDefaultSignatureSheetParams,
   getRawTemplateHtml,
+  parseBulkSignatoriesInput,
+  resolveExpandedSignatureRowCount,
   type AppendixTemplateParams,
   type RebuttalTemplateParams,
+  type RegistryRowData,
   type SignaturePrintTarget,
+  type SignatureSheetRowData,
   type SignatureTemplateParams,
 } from '../data/templatesData';
 import { triggerBlobDownload } from '../lib/pdfEngine';
@@ -22,39 +28,20 @@ import type { AppLocale } from '../i18n/locale';
 
 type TemplateTab = 'signature' | 'appendix' | 'rebuttal';
 
-function getDefaultSigParams(locale: AppLocale): SignatureTemplateParams {
-  if (locale === 'en') {
-    return {
-      addressees: 'Parliamentary Committee, Ministry of Transport, Public Safety Authority',
-      initiator: 'Jane Doe, City, appeal-contact@example.org',
-      initiatorShort: 'Jane Doe',
-      subject:
-        'Enactment of national safety legislation (mandatory identification, verifiable telemetry, operator liability, and municipal enforcement authority)',
-      sheetNumber: '',
-      rowCount: 14,
-      registryRowCount: 10,
-      blankMode: false,
-      showZRuleFromRow: 0,
-      year: '2026',
-      signingMonth: '',
-      signingDay: '',
-    };
-  }
-  return {
-    addressees: 'Государственную Думу ФС РФ, Правительство РФ, профильное министерство',
-    initiator: 'Иванов Иван Иванович, г. Екатеринбург, appeal-contact@example.ru',
-    initiatorShort: 'Иванов И.И.',
-    subject:
-      'О принятии федерального закона о государственном регулировании (обязательная верификация, объективный контроль, ответственность операторов и полномочия муниципалитетов)',
-    sheetNumber: '',
-    rowCount: 14,
-    registryRowCount: 10,
-    blankMode: false,
-    showZRuleFromRow: 0,
-    year: '2026',
-    signingMonth: '',
-    signingDay: '',
-  };
+export interface ExternalSignatureDraftCommand {
+  revision: number;
+  params: SignatureTemplateParams;
+  bulkText?: string;
+}
+
+export interface ExternalRebuttalDraftCommand {
+  revision: number;
+  params: RebuttalTemplateParams;
+}
+
+export interface TemplatesStudioProps {
+  externalSignatureDraft?: ExternalSignatureDraftCommand | null;
+  externalRebuttalDraft?: ExternalRebuttalDraftCommand | null;
 }
 
 function getDefaultAppParams(locale: AppLocale): AppendixTemplateParams {
@@ -78,29 +65,170 @@ function getDefaultAppParams(locale: AppLocale): AppendixTemplateParams {
   };
 }
 
-export const TemplatesStudio: React.FC = () => {
+export const TemplatesStudio: React.FC<TemplatesStudioProps> = ({
+  externalSignatureDraft = null,
+  externalRebuttalDraft = null,
+}) => {
   const { locale, t } = useLocale();
-  const [tab, setTab] = useState<TemplateTab>('signature');
+  const [tab, setTab] = useState<TemplateTab>(() => {
+    const sigRev = externalSignatureDraft?.revision ?? 0;
+    const rebRev = externalRebuttalDraft?.revision ?? 0;
+    return rebRev > sigRev ? 'rebuttal' : 'signature';
+  });
   const [sigParams, setSigParams] = useState<SignatureTemplateParams>(() =>
-    getDefaultSigParams(locale),
+    externalSignatureDraft?.params ?? getDefaultSignatureSheetParams(locale),
   );
   const [appParams, setAppParams] = useState<AppendixTemplateParams>(() =>
     getDefaultAppParams(locale),
   );
   const [rebuttalParams, setRebuttalParams] = useState<RebuttalTemplateParams>(() =>
-    getDefaultRebuttalParams(locale),
+    externalRebuttalDraft?.params ?? getDefaultRebuttalParams(locale),
   );
-  const touchedRef = useRef(false);
+  const [bulkInput, setBulkInput] = useState(() => externalSignatureDraft?.bulkText ?? '');
+  const [liveFilledCount, setLiveFilledCount] = useState(() =>
+    countFilledSignatureRows(externalSignatureDraft?.params.prefilledRows),
+  );
+  const touchedRef = useRef(Boolean(externalSignatureDraft || externalRebuttalDraft));
+  const lastAppliedSigRevRef = useRef<number>(externalSignatureDraft?.revision ?? 0);
+  const lastAppliedRebuttalRevRef = useRef<number>(externalRebuttalDraft?.revision ?? 0);
+  const liveTableEditsRef = useRef<{
+    sheetRows?: SignatureSheetRowData[];
+    registryRows?: RegistryRowData[];
+  }>({
+    sheetRows: externalSignatureDraft?.params.prefilledRows,
+    registryRows: externalSignatureDraft?.params.prefilledRegistryRows,
+  });
 
   useEffect(() => {
     if (!touchedRef.current) {
-      setSigParams(getDefaultSigParams(locale));
+      setSigParams(getDefaultSignatureSheetParams(locale));
       setAppParams(getDefaultAppParams(locale));
       setRebuttalParams(getDefaultRebuttalParams(locale));
     }
   }, [locale]);
 
+  useEffect(() => {
+    if (!externalSignatureDraft) return;
+    if (externalSignatureDraft.revision === lastAppliedSigRevRef.current) return;
+    lastAppliedSigRevRef.current = externalSignatureDraft.revision;
+    touchedRef.current = true;
+    setTab('signature');
+    setSigParams(externalSignatureDraft.params);
+    liveTableEditsRef.current = {
+      sheetRows: externalSignatureDraft.params.prefilledRows ?? [],
+      registryRows: externalSignatureDraft.params.prefilledRegistryRows ?? [],
+    };
+    setLiveFilledCount(countFilledSignatureRows(externalSignatureDraft.params.prefilledRows));
+    if (externalSignatureDraft.bulkText !== undefined) {
+      setBulkInput(externalSignatureDraft.bulkText);
+    }
+  }, [externalSignatureDraft]);
+
+  useEffect(() => {
+    if (!externalRebuttalDraft) return;
+    if (externalRebuttalDraft.revision === lastAppliedRebuttalRevRef.current) return;
+    lastAppliedRebuttalRevRef.current = externalRebuttalDraft.revision;
+    touchedRef.current = true;
+    setTab('rebuttal');
+    setRebuttalParams(externalRebuttalDraft.params);
+  }, [externalRebuttalDraft]);
+
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const readLiveIframeTableState = useCallback((): {
+    sheetRows?: SignatureSheetRowData[];
+    registryRows?: RegistryRowData[];
+  } => {
+    if (tab !== 'signature') return {};
+    try {
+      const win = iframeRef.current?.contentWindow as
+        | (Window & {
+            __getSignatureSheetEditedState?: () => {
+              sheetRows?: SignatureSheetRowData[];
+              registryRows?: RegistryRowData[];
+            };
+          })
+        | null
+        | undefined;
+      if (win && typeof win.__getSignatureSheetEditedState === 'function') {
+        const snap = win.__getSignatureSheetEditedState();
+        liveTableEditsRef.current = snap;
+        return snap;
+      }
+    } catch {
+      // Fallback to last postMessage snapshot
+    }
+    return liveTableEditsRef.current;
+  }, [tab]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      const data = event.data as
+        | {
+            type?: string;
+            sheetRows?: SignatureSheetRowData[];
+            registryRows?: RegistryRowData[];
+          }
+        | null
+        | undefined;
+      if (data?.type !== 'appeal-sig-sheet-edited') return;
+      liveTableEditsRef.current = {
+        sheetRows: data.sheetRows,
+        registryRows: data.registryRows,
+      };
+      setLiveFilledCount(countFilledSignatureRows(data.sheetRows));
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  const updateSigParamsPreservingRows = useCallback(
+    (updater: (prev: SignatureTemplateParams) => SignatureTemplateParams) => {
+      touchedRef.current = true;
+      const live = readLiveIframeTableState();
+      setSigParams((prev) => {
+        const mergedPrev: SignatureTemplateParams = {
+          ...prev,
+          ...(live.sheetRows ? { prefilledRows: live.sheetRows } : {}),
+          ...(live.registryRows ? { prefilledRegistryRows: live.registryRows } : {}),
+        };
+        return updater(mergedPrev);
+      });
+    },
+    [readLiveIframeTableState],
+  );
+
+  const handleApplyBulkSignatories = () => {
+    const parsed = parseBulkSignatoriesInput(bulkInput);
+    if (parsed.length === 0) return;
+    updateSigParamsPreservingRows((prev) => {
+      const nextRowCount = resolveExpandedSignatureRowCount(prev.rowCount, parsed.length);
+      liveTableEditsRef.current = {
+        ...liveTableEditsRef.current,
+        sheetRows: parsed,
+      };
+      setLiveFilledCount(countFilledSignatureRows(parsed));
+      return {
+        ...prev,
+        rowCount: nextRowCount,
+        showZRuleFromRow: Math.min(prev.showZRuleFromRow, nextRowCount),
+        prefilledRows: parsed,
+      };
+    });
+  };
+
+  const handleClearSignatureTable = () => {
+    touchedRef.current = true;
+    liveTableEditsRef.current = { sheetRows: [], registryRows: [] };
+    setLiveFilledCount(0);
+    setBulkInput('');
+    setSigParams((prev) => ({
+      ...prev,
+      prefilledRows: [],
+      prefilledRegistryRows: [],
+    }));
+  };
 
   const previewHtml = useMemo(() => {
     if (tab === 'signature') {
@@ -127,12 +255,23 @@ export const TemplatesStudio: React.FC = () => {
   };
 
   const handleDownloadCustomized = () => {
-    const html =
-      tab === 'signature'
-        ? buildCustomizedSignatureSheetHtml(sigParams, locale, { hideEmbeddedToolbar: false })
-        : tab === 'rebuttal'
-          ? buildCustomizedRebuttalHtml(rebuttalParams, locale, { hideEmbeddedToolbar: false })
-          : previewHtml;
+    let html: string;
+    if (tab === 'signature') {
+      const live = readLiveIframeTableState();
+      html = buildCustomizedSignatureSheetHtml(
+        {
+          ...sigParams,
+          ...(live.sheetRows ? { prefilledRows: live.sheetRows } : {}),
+          ...(live.registryRows ? { prefilledRegistryRows: live.registryRows } : {}),
+        },
+        locale,
+        { hideEmbeddedToolbar: false },
+      );
+    } else if (tab === 'rebuttal') {
+      html = buildCustomizedRebuttalHtml(rebuttalParams, locale, { hideEmbeddedToolbar: false });
+    } else {
+      html = previewHtml;
+    }
     const fileName =
       tab === 'signature'
         ? 'universal_signature_sheets_custom.html'
@@ -237,10 +376,7 @@ export const TemplatesStudio: React.FC = () => {
                 <button
                   type="button"
                   data-testid="sig-mode-filled-btn"
-                  onClick={() => {
-                    touchedRef.current = true;
-                    setSigParams((prev) => ({ ...prev, blankMode: false }));
-                  }}
+                  onClick={() => updateSigParamsPreservingRows((prev) => ({ ...prev, blankMode: false }))}
                   className={`rounded px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     !sigParams.blankMode
                       ? 'bg-white text-slate-900 shadow-xs'
@@ -252,10 +388,7 @@ export const TemplatesStudio: React.FC = () => {
                 <button
                   type="button"
                   data-testid="sig-mode-blank-btn"
-                  onClick={() => {
-                    touchedRef.current = true;
-                    setSigParams((prev) => ({ ...prev, blankMode: true }));
-                  }}
+                  onClick={() => updateSigParamsPreservingRows((prev) => ({ ...prev, blankMode: true }))}
                   className={`rounded px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     sigParams.blankMode
                       ? 'bg-white text-slate-900 shadow-xs'
@@ -278,10 +411,9 @@ export const TemplatesStudio: React.FC = () => {
                   type="text"
                   disabled={sigParams.blankMode}
                   value={sigParams.addressees}
-                  onChange={(e) => {
-                    touchedRef.current = true;
-                    setSigParams((p) => ({ ...p, addressees: e.target.value }));
-                  }}
+                  onChange={(e) =>
+                    updateSigParamsPreservingRows((p) => ({ ...p, addressees: e.target.value }))
+                  }
                   className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
                 />
               </div>
@@ -298,10 +430,9 @@ export const TemplatesStudio: React.FC = () => {
                   type="text"
                   disabled={sigParams.blankMode}
                   value={sigParams.initiator}
-                  onChange={(e) => {
-                    touchedRef.current = true;
-                    setSigParams((p) => ({ ...p, initiator: e.target.value }));
-                  }}
+                  onChange={(e) =>
+                    updateSigParamsPreservingRows((p) => ({ ...p, initiator: e.target.value }))
+                  }
                   className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
                 />
               </div>
@@ -318,10 +449,9 @@ export const TemplatesStudio: React.FC = () => {
                   type="text"
                   disabled={sigParams.blankMode}
                   value={sigParams.initiatorShort}
-                  onChange={(e) => {
-                    touchedRef.current = true;
-                    setSigParams((p) => ({ ...p, initiatorShort: e.target.value }));
-                  }}
+                  onChange={(e) =>
+                    updateSigParamsPreservingRows((p) => ({ ...p, initiatorShort: e.target.value }))
+                  }
                   className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
                 />
               </div>
@@ -338,10 +468,9 @@ export const TemplatesStudio: React.FC = () => {
                   rows={4}
                   disabled={sigParams.blankMode}
                   value={sigParams.subject}
-                  onChange={(e) => {
-                    touchedRef.current = true;
-                    setSigParams((p) => ({ ...p, subject: e.target.value }));
-                  }}
+                  onChange={(e) =>
+                    updateSigParamsPreservingRows((p) => ({ ...p, subject: e.target.value }))
+                  }
                   className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
                 />
               </div>
@@ -356,9 +485,8 @@ export const TemplatesStudio: React.FC = () => {
                     data-testid="sig-rows-select"
                     value={sigParams.rowCount}
                     onChange={(e) => {
-                      touchedRef.current = true;
                       const nextRows = parseInt(e.target.value, 10) || 14;
-                      setSigParams((p) => ({
+                      updateSigParamsPreservingRows((p) => ({
                         ...p,
                         rowCount: nextRows,
                         showZRuleFromRow: Math.min(p.showZRuleFromRow, nextRows),
@@ -380,13 +508,12 @@ export const TemplatesStudio: React.FC = () => {
                     id="sig-reg-rows"
                     data-testid="sig-reg-rows-select"
                     value={sigParams.registryRowCount}
-                    onChange={(e) => {
-                      touchedRef.current = true;
-                      setSigParams((p) => ({
+                    onChange={(e) =>
+                      updateSigParamsPreservingRows((p) => ({
                         ...p,
                         registryRowCount: parseInt(e.target.value, 10) || 10,
-                      }));
-                    }}
+                      }))
+                    }
                     className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs tabular-nums"
                   >
                     <option value={10}>10</option>
@@ -403,10 +530,9 @@ export const TemplatesStudio: React.FC = () => {
                     type="text"
                     placeholder="___"
                     value={sigParams.sheetNumber}
-                    onChange={(e) => {
-                      touchedRef.current = true;
-                      setSigParams((p) => ({ ...p, sheetNumber: e.target.value }));
-                    }}
+                    onChange={(e) =>
+                      updateSigParamsPreservingRows((p) => ({ ...p, sheetNumber: e.target.value }))
+                    }
                     className="w-full rounded-md border border-slate-300 px-2 py-1.5 font-mono text-xs tabular-nums"
                   />
                 </div>
@@ -430,13 +556,12 @@ export const TemplatesStudio: React.FC = () => {
                       maxLength={2}
                       placeholder="__"
                       value={sigParams.signingDay || ''}
-                      onChange={(e) => {
-                        touchedRef.current = true;
-                        setSigParams((p) => ({
+                      onChange={(e) =>
+                        updateSigParamsPreservingRows((p) => ({
                           ...p,
                           signingDay: e.target.value.replace(/\D+/g, '').slice(0, 2),
-                        }));
-                      }}
+                        }))
+                      }
                       className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs tabular-nums"
                     />
                   </div>
@@ -448,10 +573,9 @@ export const TemplatesStudio: React.FC = () => {
                       id="sig-month"
                       data-testid="sig-month-select"
                       value={sigParams.signingMonth || ''}
-                      onChange={(e) => {
-                        touchedRef.current = true;
-                        setSigParams((p) => ({ ...p, signingMonth: e.target.value }));
-                      }}
+                      onChange={(e) =>
+                        updateSigParamsPreservingRows((p) => ({ ...p, signingMonth: e.target.value }))
+                      }
                       className="w-full rounded-md border border-slate-300 bg-white px-1.5 py-1.5 text-xs text-slate-900"
                     >
                       <option value="">{t('— (от руки)', '— (blank)')}</option>
@@ -480,24 +604,110 @@ export const TemplatesStudio: React.FC = () => {
                       maxLength={4}
                       placeholder="2026"
                       value={sigParams.year}
-                      onChange={(e) => {
-                        touchedRef.current = true;
-                        setSigParams((p) => ({
+                      onChange={(e) =>
+                        updateSigParamsPreservingRows((p) => ({
                           ...p,
                           year: e.target.value.replace(/[^\d_]/g, '').slice(0, 4),
-                        }));
-                      }}
+                        }))
+                      }
                       className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs tabular-nums"
                     />
                   </div>
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500">
                   {t(
-                    'Оптимально задать месяц и год (например, __.12.2026), чтобы подписанты вписывали от руки только число.',
-                    'Best practice: set Month + Year (e.g. 2026-12-__) and leave Day empty so each signatory handwrites only the day.',
+                    'Оптимально задать месяц и год (например, __.12.2026), чтобы подписанты вписывали от руки только число (либо отредактируйте дату прямо в ячейке).',
+                    'Best practice: set Month + Year (e.g. 2026-12-__) so each signatory handwrites the day, or click any date cell directly to type a date.',
                   )}
                 </p>
               </div>
+
+              <details
+                data-testid="sig-bulk-paste-drawer"
+                className="group rounded-md border border-slate-200 bg-slate-50/70"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-2 text-[11.5px] font-semibold text-slate-800 hover:bg-slate-100/70">
+                  <span className="flex items-center gap-1.5">
+                    <Table2 className="h-3.5 w-3.5 text-[#0f2942]" aria-hidden="true" />
+                    <span>
+                      {t(
+                        'Предзаполнить строки (Excel / список)',
+                        'Pre-fill Signatory Rows (Excel / list)',
+                      )}
+                    </span>
+                    {liveFilledCount > 0 && (
+                      <span
+                        data-testid="sig-filled-count-badge"
+                        className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-800"
+                      >
+                        {liveFilledCount}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className="h-3.5 w-3.5 text-slate-500 transition-transform group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="space-y-2 border-t border-slate-200 p-2.5">
+                  <p className="text-[11px] leading-snug text-slate-600">
+                    {t(
+                      'Можно впечатывать ФИО, город/контакт и дату прямо в ячейки таблицы справа (переход — Tab) или вставить готовый список ниже: по 1 человеку на строку через «;» или Tab из Excel. Графа «Подпись» остаётся пустой для ручки.',
+                      'Click any table cell on the right (Tab moves across cells), or paste a ready list below: 1 signatory per line separated by ";" or Excel tabs. The Signature column always stays blank for wet ink.',
+                    )}
+                  </p>
+                  <label htmlFor="sig-bulk-input" className="sr-only">
+                    {t('Список подписантов для предзаполнения таблицы', 'Signatories list for table pre-fill')}
+                  </label>
+                  <textarea
+                    id="sig-bulk-input"
+                    data-testid="sig-bulk-paste-input"
+                    rows={4}
+                    value={bulkInput}
+                    onChange={(e) => setBulkInput(e.target.value)}
+                    placeholder={t(
+                      'Петров Пётр Петрович ; г. Екатеринбург, petrov@example.ru\nСидорова Анна Олеговна ; г. Екатеринбург, ул. Примерная, 10 ; 10.12.2026',
+                      'John Smith ; Springfield, john@example.org\nMary Johnson ; Springfield, 10 Main St ; 2026-12-10',
+                    )}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-[11px] text-slate-900"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="sig-bulk-apply-btn"
+                      disabled={parseBulkSignatoriesInput(bulkInput).length === 0}
+                      onClick={handleApplyBulkSignatories}
+                      className="flex-1 rounded-md bg-[#0f2942] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#193d60] disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {t('Заполнить таблицу', 'Fill Table')}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sig-clear-table-btn"
+                      onClick={handleClearSignatureTable}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      {t('Очистить', 'Clear')}
+                    </button>
+                  </div>
+                </div>
+              </details>
+
+              {liveFilledCount > 0 && (
+                <div
+                  data-testid="sig-pii-local-notice"
+                  className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-snug text-amber-900"
+                >
+                  <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                  <span>
+                    {t(
+                      'В таблице заполнены данные граждан (ПДн, 152-ФЗ). Используйте этот файл только для локальной печати и передачи в ведомство — не публикуйте его в открытом доступе.',
+                      'Table contains signatory personal data (PII / GDPR). Use this file strictly for local printing and official submission — never publish it publicly.',
+                    )}
+                  </span>
+                </div>
+              )}
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
@@ -517,19 +727,18 @@ export const TemplatesStudio: React.FC = () => {
                   max={sigParams.rowCount}
                   step={1}
                   value={sigParams.showZRuleFromRow}
-                  onChange={(e) => {
-                    touchedRef.current = true;
-                    setSigParams((p) => ({
+                  onChange={(e) =>
+                    updateSigParamsPreservingRows((p) => ({
                       ...p,
                       showZRuleFromRow: parseInt(e.target.value, 10),
-                    }));
-                  }}
+                    }))
+                  }
                   className="w-full accent-[#0f2942]"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
                   {t(
-                    'Синие поля в предпросмотре справа можно редактировать напрямую кликом (contenteditable). Оставьте «Лист №» пустым для универсальной раздачи волонтёрам.',
-                    'Blue-highlighted fields in the live preview on the right can also be edited directly by clicking. Leave Sheet # blank for parallel distribution to volunteers.',
+                    'Кликните по синим полям или прямо по ячейкам таблицы справа (ФИО, контакт, дата, реестр), чтобы вписать данные перед печатью.',
+                    'Click blue-highlighted fields or directly inside any table cell on the right (Full Name, Contact, Date, Registry) to type before printing.',
                   )}
                 </p>
               </div>

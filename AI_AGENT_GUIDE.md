@@ -76,14 +76,14 @@ When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Ope
      - Tabbed Section 3 results: `results-tab-preview`, `results-tab-sha`, `results-tab-webform`.
      - Section tools: `section-mirrors-summary-bar`, visual redaction trigger (`Redact PII` / `Замазка ПДн`).
 3. **Tier 3 — Structured Tool Calling (`WebMCP` + `window.__APPEAL_COMPILER_API__`):**
-   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **12 structured tools** (`appeal_get_state`, `appeal_get_manifest`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_compile_pdf`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`). On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
+   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **16 structured tools** (`appeal_get_state`, `appeal_get_manifest`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_compile_pdf`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`). On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
    - **Direct Page Bridge**: Agents with page-script execution can call `window.__APPEAL_COMPILER_API__` directly (see Section 3 below).
 
 ---
 
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
-Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.3.0"`).
+Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.4.0"`, 36 methods).
 
 ### Available Methods
 
@@ -168,7 +168,34 @@ const zipResult = await api.exportReleaseZip();
 const inspection = await api.inspectCurrentPdf(result.sha256Hex);
 // -> { ok: true, fileName, sizeKB, pageCount, sha256Hex, sha256Match: 'match', hasEmbeddedTemplate, outlineCount, portalFit, findings }
 
-// 9. Trigger PDF download or switch studio tabs ('compiler' | 'templates' | 'methodology' | 'publish' | 'help')
+// 9. Populate printable Signature Sheets from a pasted chat/Excel voter list, generate Rebuttal Matrix, or extract Portal Web-Form text
+const sigSheet = api.fillSignatureSheet({
+  addressees: 'State Duma, Ministry of Transport',
+  subject: 'Collective legislative petition on urban safety',
+  signingMonth: '12',
+  year: '2026',
+  // Accepts raw TSV / semicolon / pipe / line-by-line tables copied from chat or Excel (or structured rows[]):
+  bulkText: [
+    'Ivanov Ivan Ivanovich; Yekaterinburg, contact@example.ru; 10.12.2026',
+    'Petrova Maria Sergeevna; Moscow, +7 (900) 000-00-00',
+  ].join('\n'),
+  openTemplatesView: true, // switches straight to Templates -> Signature Sheets live preview
+  downloadHtml: false,     // set true to trigger immediate local HTML download
+});
+// -> { ok: true, filledRowCount: 2, rowCount: 14, containsPii: true, bytes, html, downloaded: false }
+// Personal Signature column is always kept strictly blank for wet ink!
+api.clearSignatureSheetRows(); // clear pre-filled signatory & registry rows
+
+const rebuttal = api.generateRebuttalMatrix({
+  oversightBody: 'Prosecutor General Office',
+  originalFilingRef: 'Reg. No. 2.8-15-324522 of 07.12.2026',
+  openTemplatesView: true,
+});
+
+const webForm = await api.getPortalWebFormText({ includeSummary: true, charLimit: 4000 });
+// -> { ok: true, charCount, limitChars: 4000, remainingChars, fitsLimit, status, text }
+
+// 10. Trigger PDF download or switch studio tabs ('compiler' | 'templates' | 'methodology' | 'publish' | 'help')
 api.downloadPdf();
 api.setView('templates');
 ```
@@ -186,7 +213,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 > **Reference Standard — Clean Separation of Browser AI vs. Local `stdio` MCP:**
 > 1. **Not started on port `3000`:** Running `npm run dev` or `npm start` **never** starts MCP over HTTP/TCP. Exposing zero mutating localhost HTTP endpoints prevents any malicious browser tab from controlling local files via cross-site `localhost` CSRF.
 > 2. **Works completely independently:** Your desktop/IDE AI client launches `npm run mcp` as a child process over `stdin`/`stdout` (zero open network ports) — it works even when the web server on port `3000` is stopped.
-> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` + `window.__APPEAL_COMPILER_API__` v1.3.0**), requiring zero Node.js and zero server.
+> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` (16 tools) + `window.__APPEAL_COMPILER_API__` v1.4.0**), requiring zero Node.js and zero server.
 
 ### MCP Client Configuration Example
 
@@ -204,7 +231,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 
 *(Alternatively, run `"command": "npx"`, `"args": ["tsx", "src/mcp/appealMcpServer.ts"]`.)*
 
-### Available MCP Tools (8)
+### Available MCP Tools (9)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -214,7 +241,8 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 | `build_project_json` | Generates a valid v6 `appeal-project.json` ready to drop into the studio — including multi-file composite sections via `files[]` with per-file `relativePath` and custom `outlineTitle` PDF bookmarks, portal preset, compression flags, excluded flags, and cloud mirror links. |
 | `audit_project_privacy` | Audits a project JSON against PII/privacy rules (`scanPrivacyRisks`) before public open-source release (flags signature sheets, emails, phones, apartment numbers). |
 | `generate_rebuttal_matrix_html` | Generates a printable A4 Landscape **Second-Wave Anti-Brushoff Rebuttal Matrix** (`rebuttal_brushoff_matrix.html`) in `en` or `ru` with 4-column claim-vs-fact rebuttal rows and closed `Q1–QN` questions. |
-| `generate_signature_sheets_html` | Generates the standalone offline **Two-Tier Signature Sheet + Title Summary Registry** HTML (`universal_signature_sheets.html`) in `en` or `ru`. |
+| `generate_signature_sheets_html` | Generates the standalone offline **Two-Tier Signature Sheet + Title Summary Registry** HTML (`universal_signature_sheets.html`) in `en` or `ru`. Accepts raw pasted voter/signatory tables via `bulkSignatoriesText` (TSV / `;` / `|` from chat or Excel) or structured `prefilledRows[]` / `prefilledRegistryRows[]`, auto-expands `rowCount` up to 15, keeps **Personal Signature** strictly blank for wet ink, and reports `filledRowCount` & `containsPii`. |
+| `format_portal_web_form_text` | Converts raw HTML/plain text, a local `.html`/`.txt`/`.md` file, or an `appeal-project.json` inline section into clean portal web-form plain text and checks exact character budgets (`4,000` POS Gosuslugi / Federation Council, `5,000` Regulations.gov, `55,000` State Duma, or custom `charLimit`). |
 | `inspect_pdf_file` | Locally inspects a compiled PDF on disk (`pdfFilePath`, optional `expectedSha256`, `locale`): computes `SHA-256`, verifies hash match/mismatch, checks 2/5/10 MB portal fit, counts `/Outlines` bookmarks, checks embedded `APC1:` template, and audits metadata for local OS path or PII leaks. |
 
 ### Available MCP Resources (3)
@@ -243,9 +271,13 @@ Following the single-agent + progressive-disclosure **Agent Skills** architectur
 
 If a user is unsure how to prepare their appeal or configure settings, they can share this repository (or `/llms.txt` / `AI_AGENT_GUIDE.md`) with any AI assistant and ask:
 
-> **English:** *"Read `AI_AGENT_GUIDE.md` from Appeal PDF Compiler. Help me organize my petition folder, choose the best compression mode for my text, photo exhibits, and signature sheets so the PDF stays under 2 MB while staying sharp, and check if anything is missing before I submit."*
+> **English (Dossier):** *"Read `AI_AGENT_GUIDE.md` from Appeal PDF Compiler. Help me organize my petition folder, choose the best compression mode for my text, photo exhibits, and signature sheets so the PDF stays under 2 MB while staying sharp, and check if anything is missing before I submit."*
 >
-> **Русский:** *«Прочитай файл `AI_AGENT_GUIDE.md` проекта Appeal PDF Compiler. Помоги мне структурировать папку с обращением, выбрать оптимальные режимы сжатия для текста, фотоприложений и подписных листов (включая Ч/Б 1-бит и Умное сжатие), чтобы PDF уложился в лимит 2 МБ без потери читаемости, и проверь пакет перед подачей».*
+> **English (Fill Signatories from Chat):** *"Here is our list of signatories [paste table/list]. Fill the printable Signature Sheet using `appeal_fill_signature_sheet` (or `generate_signature_sheets_html` with `bulkSignatoriesText`), keep the Personal Signature column blank for wet ink, and remind me not to commit the pre-filled HTML to Git."*
+>
+> **Русский (Досье):** *«Прочитай файл `AI_AGENT_GUIDE.md` проекта Appeal PDF Compiler. Помоги мне структурировать папку с обращением, выбрать оптимальные режимы сжатия для текста, фотоприложений и подписных листов (включая Ч/Б 1-бит и Умное сжатие), чтобы PDF уложился в лимит 2 МБ без потери читаемости, и проверь пакет перед подачей».*
+>
+> **Русский (Заполнить подписной лист из чата):** *«Вот список голосующих граждан [вставьте таблицу или список]. Заполни подписной лист к печати через `appeal_fill_signature_sheet` (или MCP `generate_signature_sheets_html` с `bulkSignatoriesText`), оставив колонку „Личная подпись“ пустой для живой подписи, и предупреди о хранении файла локально по 152-ФЗ».*
 
 ---
 

@@ -12,9 +12,15 @@ import rebuttalMatrixTemplateEnRaw from '../../templates/en/rebuttal_brushoff_ma
 import type { AppLocale } from '../i18n/locale';
 import {
   buildCustomizedSignatureSheetHtml,
+  countFilledSignatureRows,
   escapeTemplateHtmlText,
+  getDefaultSignatureSheetParams,
+  parseBulkSignatoriesInput,
+  resolveExpandedSignatureRowCount,
+  type RegistryRowData,
   type SignatureBuildOptions,
   type SignaturePrintTarget,
+  type SignatureSheetRowData,
   type SignatureTemplateParams,
 } from '../lib/signatureSheetBuilder';
 import {
@@ -28,10 +34,16 @@ import {
 
 export {
   buildCustomizedSignatureSheetHtml,
+  countFilledSignatureRows,
+  getDefaultSignatureSheetParams,
+  parseBulkSignatoriesInput,
+  resolveExpandedSignatureRowCount,
   buildCustomizedRebuttalHtml,
   getDefaultRebuttalParams,
+  type RegistryRowData,
   type SignatureBuildOptions,
   type SignaturePrintTarget,
+  type SignatureSheetRowData,
   type SignatureTemplateParams,
   type RebuttalBuildOptions,
   type RebuttalQuestionItem,

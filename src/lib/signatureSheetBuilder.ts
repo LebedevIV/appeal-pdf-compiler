@@ -7,6 +7,18 @@ import type { AppLocale } from '../i18n/locale';
 
 export type SignaturePrintTarget = 'both' | 'only-sheet' | 'only-registry';
 
+export interface SignatureSheetRowData {
+  fullName: string;
+  contact: string;
+  date?: string;
+}
+
+export interface RegistryRowData {
+  datePeriod: string;
+  countText: string;
+  note: string;
+}
+
 export interface SignatureTemplateParams {
   addressees: string;
   initiator: string;
@@ -20,10 +32,134 @@ export interface SignatureTemplateParams {
   year: string;
   signingMonth?: string; // '' (handwritten __) or '01'..'12'
   signingDay?: string; // '' (handwritten __) or '01'..'31'
+  prefilledRows?: SignatureSheetRowData[];
+  prefilledRegistryRows?: RegistryRowData[];
 }
 
 export interface SignatureBuildOptions {
   hideEmbeddedToolbar?: boolean;
+}
+
+const HEADER_FIRST_COL_RE = /^(?:№|#|n[o°]?\.?|п\/п|фио|фамилия|full\s*name|name|signatory)$/i;
+const HEADER_SECOND_COL_RE = /^(?:фио|фамилия|full\s*name|насел[её]нн|контакт|адрес|город|city|contact|email|phone)/i;
+const LEADING_INDEX_RE = /^\d{1,3}\.?$/;
+
+/**
+ * Pure parser for bulk pasting signatory lists (Excel/Google Sheets TSV, semicolon, or pipe-separated).
+ * Supports 1, 2, or 3 columns: Full Name ; City & Contact ; Date (optional).
+ * Automatically skips a leading ordinal column (# / 1 / 2) and an optional header row.
+ */
+export function parseBulkSignatoriesInput(rawText: string): SignatureSheetRowData[] {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  const rows: SignatureSheetRowData[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let parts: string[];
+    if (line.includes('\t')) {
+      parts = line.split('\t').map((p) => p.trim());
+    } else if (line.includes(';')) {
+      parts = line.split(';').map((p) => p.trim());
+    } else if (line.includes('|')) {
+      parts = line.split('|').map((p) => p.trim());
+    } else {
+      parts = [line];
+    }
+
+    // Skip obvious column header row on first line
+    if (
+      i === 0 &&
+      parts.length >= 2 &&
+      HEADER_FIRST_COL_RE.test(parts[0]) &&
+      HEADER_SECOND_COL_RE.test(parts[1])
+    ) {
+      continue;
+    }
+
+    // If pasted from a numbered spreadsheet (e.g. "1 \t Ivanov I.I. \t City..."), drop the leading index column
+    if (parts.length >= 2 && LEADING_INDEX_RE.test(parts[0]) && parts[1].length > 0) {
+      parts = parts.slice(1);
+    }
+
+    const fullName = (parts[0] || '').trim();
+    const contact = (parts[1] || '').trim();
+    const date = (parts[2] || '').trim();
+    if (!fullName && !contact && !date) continue;
+
+    rows.push({
+      fullName,
+      contact,
+      ...(date ? { date } : {}),
+    });
+  }
+
+  return rows;
+}
+
+export function countFilledSignatureRows(rows?: SignatureSheetRowData[]): number {
+  if (!Array.isArray(rows)) return 0;
+  return rows.filter(
+    (r) =>
+      Boolean(r?.fullName?.trim()) ||
+      Boolean(r?.contact?.trim()) ||
+      Boolean(r?.date?.trim()),
+  ).length;
+}
+
+/**
+ * Shared default signature sheet template parameters (used by TemplatesStudio, Browser AI API, and local MCP).
+ */
+export function getDefaultSignatureSheetParams(locale: AppLocale = 'ru'): SignatureTemplateParams {
+  if (locale === 'en') {
+    return {
+      addressees: 'Parliamentary Committee, Ministry of Transport, Public Safety Authority',
+      initiator: 'Jane Doe, City, appeal-contact@example.org',
+      initiatorShort: 'Jane Doe',
+      subject:
+        'Enactment of national safety legislation (mandatory identification, verifiable telemetry, operator liability, and municipal enforcement authority)',
+      sheetNumber: '',
+      rowCount: 14,
+      registryRowCount: 10,
+      blankMode: false,
+      showZRuleFromRow: 0,
+      year: '2026',
+      signingMonth: '',
+      signingDay: '',
+    };
+  }
+  return {
+    addressees: 'Государственную Думу ФС РФ, Правительство РФ, профильное министерство',
+    initiator: 'Иванов Иван Иванович, г. Екатеринбург, appeal-contact@example.ru',
+    initiatorShort: 'Иванов И.И.',
+    subject:
+      'О принятии федерального закона о государственном регулировании (обязательная верификация, объективный контроль, ответственность операторов и полномочия муниципалитетов)',
+    sheetNumber: '',
+    rowCount: 14,
+    registryRowCount: 10,
+    blankMode: false,
+    showZRuleFromRow: 0,
+    year: '2026',
+    signingMonth: '',
+    signingDay: '',
+  };
+}
+
+/**
+ * Auto-expands signature sheet rowCount (10 -> 12 -> 14 -> 15) when pre-filled signatory rows exceed requested rowCount.
+ */
+export function resolveExpandedSignatureRowCount(
+  requestedRowCount: number,
+  prefilledLength: number,
+): number {
+  const base = Number.isFinite(requestedRowCount) ? Math.min(15, Math.max(10, Math.round(requestedRowCount))) : 14;
+  if (prefilledLength <= base) return base;
+  if (prefilledLength <= 12) return 12;
+  if (prefilledLength <= 14) return 14;
+  return 15;
 }
 
 const RU_MONTHS_GENITIVE: Record<string, string> = {
@@ -201,16 +337,26 @@ export function buildCustomizedSignatureSheetHtml(
 
   const sheetRowsHtml: string[] = [];
   for (let i = 1; i <= safeRows; i++) {
+    const pre = p.prefilledRows?.[i - 1];
+    const fioHtml = escapeTemplateHtmlText(pre?.fullName || '');
+    const contactHtml = escapeTemplateHtmlText(pre?.contact || '');
+    const customDate = String(pre?.date || '').trim();
+    const cellDateHtml = customDate ? escapeTemplateHtmlText(customDate) : datePlaceholder;
+    const customDateAttr = customDate ? ' data-custom-date="true"' : '';
     sheetRowsHtml.push(
-      `<tr><td class="num-col">${i}</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">${datePlaceholder}</td><td class="sign-col"></td></tr>`,
+      `<tr><td class="num-col">${i}</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="${i}">${fioHtml}</td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="${i}">${contactHtml}</td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="${i}"${customDateAttr}>${cellDateHtml}</td><td class="sign-col"></td></tr>`,
     );
   }
 
   const regRowsHtml: string[] = [];
   for (let i = 1; i <= safeRegRows; i++) {
     const label = isEn ? `Sheet #${i}` : `Лист № ${i}`;
+    const preReg = p.prefilledRegistryRows?.[i - 1];
+    const regDateHtml = escapeTemplateHtmlText(preReg?.datePeriod || '');
+    const regCountHtml = escapeTemplateHtmlText(preReg?.countText || '');
+    const regNoteHtml = escapeTemplateHtmlText(preReg?.note || '');
     regRowsHtml.push(
-      `<tr><td class="num-col">${label}</td><td style="text-align: center;"></td><td></td><td></td></tr>`,
+      `<tr><td class="num-col">${label}</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="${i}">${regDateHtml}</td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="${i}">${regCountHtml}</td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="${i}">${regNoteHtml}</td></tr>`,
     );
   }
 
@@ -274,6 +420,10 @@ export function buildCustomizedSignatureSheetHtml(
       .editable-field {
         background-color: transparent !important;
         border-bottom: none !important;
+        outline: none !important;
+      }
+      table.sig-table td.editable-cell {
+        background-color: transparent !important;
         outline: none !important;
       }
       body.print-only-sheet #registrySection { display: none !important; }
@@ -410,6 +560,7 @@ export function buildCustomizedSignatureSheetHtml(
     table.sig-table {
       width: 100%;
       border-collapse: collapse;
+      table-layout: fixed;
       margin-bottom: 8px;
     }
     table.sig-table th {
@@ -427,7 +578,22 @@ export function buildCustomizedSignatureSheetHtml(
       height: var(--row-height, 13.5mm);
       padding: 3px 6px;
       vertical-align: middle;
-      font-size: 11px;
+      font-size: 10.5px;
+      line-height: 1.18;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    table.sig-table td.editable-cell {
+      cursor: text;
+      transition: background-color 0.12s ease;
+    }
+    table.sig-table td.editable-cell:hover {
+      background-color: #f3f8ff;
+    }
+    table.sig-table td.editable-cell:focus {
+      background-color: #fffde7;
+      outline: 2px solid #142d4c;
+      outline-offset: -2px;
     }
     table.sig-table td.num-col {
       text-align: center;
@@ -440,9 +606,12 @@ export function buildCustomizedSignatureSheetHtml(
       width: 13%;
       text-align: center;
       color: #222222;
-      font-size: 10.5px;
+      font-size: 10.2px;
     }
-    table.sig-table td.sign-col { width: 15%; }
+    table.sig-table td.sign-col {
+      width: 15%;
+      user-select: none;
+    }
     .z-overlay {
       position: absolute;
       left: 6%;
@@ -479,8 +648,8 @@ export function buildCustomizedSignatureSheetHtml(
     <div>
       ${
         isEn
-          ? '<strong>Universal Signature Sheet &amp; Summary Registry Builder (Two-Tier Petition System):</strong><br>Click any <strong>blue-highlighted field</strong> below to edit addressees, petition summary, and coordinator details directly on the sheet, or switch to Blank Form mode with full-width handwritten fill lines.'
-          : '<strong>Универсальный конструктор подписных листов и Сводного реестра (ФЗ № 59-ФЗ):</strong><br>Кликните мышкой по любому <strong>подсвеченному синим полю</strong> на листе ниже, чтобы вписать своих адресатов, суть обращения и данные инициатора, либо переключите в режим пустого бланка с полноразмерными строками для заполнения от руки.'
+          ? '<strong>Universal Signature Sheet &amp; Summary Registry Builder (Two-Tier Petition System):</strong><br>Click any <strong>blue-highlighted field</strong> OR any <strong>table cell (Full Name, City &amp; Contact, Date, Registry)</strong> below to type directly (use Tab to move across cells). The <strong>Personal Signature</strong> column stays blank for wet-ink signatures.'
+          : '<strong>Универсальный конструктор подписных листов и Сводного реестра (ФЗ № 59-ФЗ):</strong><br>Кликните по любому <strong>синему полю</strong> или прямо в <strong>ячейку таблицы (ФИО, Населённый пункт и контакт, Дата, Сводный реестр)</strong>, чтобы впечатать данные перед печатью (переход — Tab). Графа <strong>«Личная подпись»</strong> всегда остаётся пустой для живой подписи ручкой.'
       }
     </div>
     <div class="toolbar-row">
@@ -491,6 +660,9 @@ export function buildCustomizedSignatureSheetHtml(
       }</button>
       <button type="button" class="btn btn-outline" onclick="setSampleMode()">${
         isEn ? 'Restore Filled Text' : 'Вернуть заполненный текст'
+      }</button>
+      <button type="button" class="btn btn-outline" onclick="clearTableRows()">${
+        isEn ? 'Clear Table Rows' : 'Очистить строки таблицы'
       }</button>
       <label>
         ${isEn ? 'Rows per Signature Sheet:' : 'Строк в подписном листе:'}
@@ -691,7 +863,9 @@ export function buildCustomizedSignatureSheetHtml(
       fieldCertifier2: ${safeInlineJson(p.initiatorShort)}
     };
     let currentDatePlaceholder = ${safeInlineJson(dateParts.rowDatePlaceholder)};
+    let previousDatePlaceholder = currentDatePlaceholder;
     const SHEET_PREFIX = ${safeInlineJson(isEn ? 'Sheet #' : 'Лист № ')};
+    let notifyTimer = null;
 
     function normalizeTwoDigit(raw, min, max) {
       const cleaned = String(raw || "").replace(/\\D+/g, "");
@@ -700,6 +874,63 @@ export function buildCustomizedSignatureSheetHtml(
       if (!isFinite(num) || num < min || num > max) return "";
       return String(num).padStart(2, "0");
     }
+
+    function collectSheetRows() {
+      const rows = [];
+      document.querySelectorAll("#sheetTableBody tr").forEach(function (tr) {
+        const fioEl = tr.querySelector("td.fio-col");
+        const contactEl = tr.querySelector("td.contact-col");
+        const dateEl = tr.querySelector("td.date-col");
+        const fullName = fioEl ? fioEl.textContent.trim() : "";
+        const contact = contactEl ? contactEl.textContent.trim() : "";
+        const rawDate = dateEl ? dateEl.textContent.trim() : "";
+        const isCustomDate =
+          Boolean(dateEl && dateEl.getAttribute("data-custom-date") === "true") ||
+          (rawDate.length > 0 && rawDate !== currentDatePlaceholder);
+        rows.push({
+          fullName: fullName,
+          contact: contact,
+          date: isCustomDate ? rawDate : ""
+        });
+      });
+      return rows;
+    }
+
+    function collectRegistryRows() {
+      const rows = [];
+      document.querySelectorAll("#registryTableBody tr").forEach(function (tr) {
+        const dateEl = tr.querySelector('td[data-reg-col="datePeriod"]');
+        const countEl = tr.querySelector('td[data-reg-col="countText"]');
+        const noteEl = tr.querySelector('td[data-reg-col="note"]');
+        rows.push({
+          datePeriod: dateEl ? dateEl.textContent.trim() : "",
+          countText: countEl ? countEl.textContent.trim() : "",
+          note: noteEl ? noteEl.textContent.trim() : ""
+        });
+      });
+      return rows;
+    }
+
+    function notifyParentState() {
+      if (!window.parent || window.parent === window) return;
+      if (notifyTimer) clearTimeout(notifyTimer);
+      notifyTimer = setTimeout(function () {
+        try {
+          window.parent.postMessage({
+            type: "appeal-sig-sheet-edited",
+            sheetRows: collectSheetRows(),
+            registryRows: collectRegistryRows()
+          }, "*");
+        } catch (e) {}
+      }, 120);
+    }
+
+    window.__getSignatureSheetEditedState = function () {
+      return {
+        sheetRows: collectSheetRows(),
+        registryRows: collectRegistryRows()
+      };
+    };
 
     function updateDatePlaceholders() {
       const dayEl = document.getElementById("sigDayInput");
@@ -710,6 +941,7 @@ export function buildCustomizedSignatureSheetHtml(
       const yearText = (yearEl && yearEl.value.trim()) ? yearEl.value.trim() : (IS_EN ? "____" : "202_");
       const dayPart = dayCode || "__";
       const monthPart = monthCode || "__";
+      previousDatePlaceholder = currentDatePlaceholder;
       currentDatePlaceholder = IS_EN
         ? yearText + "-" + monthPart + "-" + dayPart
         : dayPart + "." + monthPart + "." + yearText;
@@ -719,12 +951,18 @@ export function buildCustomizedSignatureSheetHtml(
         : "«" + (dayCode || "_____") + "» " + (monthCode ? RU_MONTHS_GENITIVE[monthCode] : "___________________") + " " + yearText + " г.";
 
       document.querySelectorAll("#sheetTableBody td.date-col").forEach(function (td) {
-        td.textContent = currentDatePlaceholder;
+        const text = td.textContent.trim();
+        const isCustom = td.getAttribute("data-custom-date") === "true";
+        if (!isCustom || text === "" || text === previousDatePlaceholder) {
+          td.textContent = currentDatePlaceholder;
+          td.removeAttribute("data-custom-date");
+        }
       });
       const f1 = document.getElementById("sheetFooterDate");
       const f2 = document.getElementById("registryFooterDate");
       if (f1) f1.textContent = footerText;
       if (f2) f2.textContent = footerText;
+      notifyParentState();
     }
 
     function getSheetRowHeight(count) {
@@ -755,47 +993,98 @@ export function buildCustomizedSignatureSheetHtml(
 
     function renderSheetRows(count) {
       const n = Math.max(4, Math.min(25, parseInt(count, 10) || 14));
+      const existing = collectSheetRows();
       const table = document.getElementById("sheetTable");
       if (table) table.style.setProperty("--row-height", getSheetRowHeight(n));
       const tbody = document.getElementById("sheetTableBody");
       tbody.textContent = "";
       for (let i = 1; i <= n; i++) {
+        const prev = existing[i - 1];
         const tr = document.createElement("tr");
         const tdNum = document.createElement("td");
         tdNum.className = "num-col";
         tdNum.textContent = String(i);
         const tdFio = document.createElement("td");
-        tdFio.className = "fio-col";
+        tdFio.className = "fio-col editable-cell";
+        tdFio.setAttribute("contenteditable", "true");
+        tdFio.setAttribute("data-col", "fio");
+        tdFio.setAttribute("data-row", String(i));
+        if (prev && prev.fullName) tdFio.textContent = prev.fullName;
         const tdContact = document.createElement("td");
-        tdContact.className = "contact-col";
+        tdContact.className = "contact-col editable-cell";
+        tdContact.setAttribute("contenteditable", "true");
+        tdContact.setAttribute("data-col", "contact");
+        tdContact.setAttribute("data-row", String(i));
+        if (prev && prev.contact) tdContact.textContent = prev.contact;
         const tdDate = document.createElement("td");
-        tdDate.className = "date-col";
-        tdDate.textContent = currentDatePlaceholder;
+        tdDate.className = "date-col editable-cell";
+        tdDate.setAttribute("contenteditable", "true");
+        tdDate.setAttribute("data-col", "date");
+        tdDate.setAttribute("data-row", String(i));
+        if (prev && prev.date) {
+          tdDate.textContent = prev.date;
+          tdDate.setAttribute("data-custom-date", "true");
+        } else {
+          tdDate.textContent = currentDatePlaceholder;
+        }
         const tdSign = document.createElement("td");
         tdSign.className = "sign-col";
         tr.append(tdNum, tdFio, tdContact, tdDate, tdSign);
         tbody.appendChild(tr);
       }
+      notifyParentState();
     }
 
     function renderRegistryRows(count) {
       const n = Math.max(5, Math.min(30, parseInt(count, 10) || 10));
+      const existing = collectRegistryRows();
       const table = document.getElementById("registryTable");
       if (table) table.style.setProperty("--row-height", getRegistryRowHeight(n));
       const tbody = document.getElementById("registryTableBody");
       tbody.textContent = "";
       for (let i = 1; i <= n; i++) {
+        const prev = existing[i - 1];
         const tr = document.createElement("tr");
         const tdNum = document.createElement("td");
         tdNum.className = "num-col";
         tdNum.textContent = SHEET_PREFIX + i;
         const tdDate = document.createElement("td");
+        tdDate.className = "editable-cell";
         tdDate.style.textAlign = "center";
+        tdDate.setAttribute("contenteditable", "true");
+        tdDate.setAttribute("data-reg-col", "datePeriod");
+        tdDate.setAttribute("data-row", String(i));
+        if (prev && prev.datePeriod) tdDate.textContent = prev.datePeriod;
         const tdCount = document.createElement("td");
+        tdCount.className = "editable-cell";
+        tdCount.setAttribute("contenteditable", "true");
+        tdCount.setAttribute("data-reg-col", "countText");
+        tdCount.setAttribute("data-row", String(i));
+        if (prev && prev.countText) tdCount.textContent = prev.countText;
         const tdNote = document.createElement("td");
+        tdNote.className = "editable-cell";
+        tdNote.setAttribute("contenteditable", "true");
+        tdNote.setAttribute("data-reg-col", "note");
+        tdNote.setAttribute("data-row", String(i));
+        if (prev && prev.note) tdNote.textContent = prev.note;
         tr.append(tdNum, tdDate, tdCount, tdNote);
         tbody.appendChild(tr);
       }
+      notifyParentState();
+    }
+
+    function clearTableRows() {
+      document.querySelectorAll("#sheetTableBody td.fio-col, #sheetTableBody td.contact-col").forEach(function (td) {
+        td.textContent = "";
+      });
+      document.querySelectorAll("#sheetTableBody td.date-col").forEach(function (td) {
+        td.textContent = currentDatePlaceholder;
+        td.removeAttribute("data-custom-date");
+      });
+      document.querySelectorAll("#registryTableBody td.editable-cell").forEach(function (td) {
+        td.textContent = "";
+      });
+      notifyParentState();
     }
 
     function setRuledLines(id, className, count) {
@@ -852,6 +1141,64 @@ export function buildCustomizedSignatureSheetHtml(
       }
       window.print();
     }
+
+    document.addEventListener("input", function (e) {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target.matches("#sheetTableBody td.date-col")) {
+        const val = target.textContent.trim();
+        if (!val || val === currentDatePlaceholder) {
+          target.removeAttribute("data-custom-date");
+        } else {
+          target.setAttribute("data-custom-date", "true");
+        }
+      }
+      if (target.matches("td.editable-cell")) {
+        notifyParentState();
+      }
+    });
+
+    document.addEventListener("paste", function (e) {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.isContentEditable) return;
+      e.preventDefault();
+      const raw = (e.clipboardData || window.clipboardData).getData("text/plain") || "";
+      const clean = target.matches("td.editable-cell")
+        ? raw.replace(/[\\r\\n]+/g, " ").replace(/\\s{2,}/g, " ")
+        : raw;
+      if (document.queryCommandSupported && document.queryCommandSupported("insertText")) {
+        document.execCommand("insertText", false, clean);
+      } else {
+        target.textContent = (target.textContent || "") + clean;
+      }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Tab") return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement) || !target.matches("table.sig-table td.editable-cell")) return;
+      const table = target.closest("table.sig-table");
+      if (!table) return;
+      const cells = Array.from(table.querySelectorAll("td.editable-cell"));
+      const idx = cells.indexOf(target);
+      if (idx === -1) return;
+      const nextIdx = e.shiftKey ? idx - 1 : idx + 1;
+      if (nextIdx >= 0 && nextIdx < cells.length) {
+        e.preventDefault();
+        const nextCell = cells[nextIdx];
+        nextCell.focus();
+        if (nextCell.classList.contains("date-col") && nextCell.textContent.trim() === currentDatePlaceholder) {
+          const range = document.createRange();
+          range.selectNodeContents(nextCell);
+          const sel = window.getSelection();
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }
+      }
+    });
 
     window.addEventListener("afterprint", function () {
       document.body.classList.remove("print-only-sheet", "print-only-registry");

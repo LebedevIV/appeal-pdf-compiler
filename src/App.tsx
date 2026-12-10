@@ -83,7 +83,28 @@ import {
   refreshAllFilesFromDisk,
   triggerBlobDownload,
 } from './lib/pdfEngine';
-import { buildDualBundleFilenames, buildPortalWebFormReport } from './lib/portalWebForm';
+import {
+  buildDualBundleFilenames,
+  buildPortalWebFormReport,
+  selectDefaultWebFormSectionId,
+} from './lib/portalWebForm';
+import {
+  buildCustomizedSignatureSheetHtml,
+  countFilledSignatureRows,
+  getDefaultSignatureSheetParams,
+  parseBulkSignatoriesInput,
+  resolveExpandedSignatureRowCount,
+  type SignatureTemplateParams,
+} from './lib/signatureSheetBuilder';
+import {
+  buildCustomizedRebuttalHtml,
+  getDefaultRebuttalParams,
+  type RebuttalTemplateParams,
+} from './lib/rebuttalTemplateBuilder';
+import type {
+  ExternalRebuttalDraftCommand,
+  ExternalSignatureDraftCommand,
+} from './components/TemplatesStudio';
 import { buildReleaseZipBytes } from './lib/releaseZipBuilder';
 import { inspectCompiledPdfBytes } from './lib/pdfInspector';
 import { normalizeRedactionList } from './lib/pdfRedaction';
@@ -245,6 +266,13 @@ export default function App() {
     previousSections: SectionItem[];
     label: string;
   } | null>(null);
+  const [externalSignatureDraft, setExternalSignatureDraft] =
+    useState<ExternalSignatureDraftCommand | null>(null);
+  const [externalRebuttalDraft, setExternalRebuttalDraft] =
+    useState<ExternalRebuttalDraftCommand | null>(null);
+  const externalTemplateRevRef = useRef(0);
+  const agentSigParamsRef = useRef<SignatureTemplateParams | null>(null);
+  const agentRebuttalParamsRef = useRef<RebuttalTemplateParams | null>(null);
 
   const nextSecIdRef = useRef(1);
   const nextSrcIdRef = useRef(1);
@@ -3888,6 +3916,249 @@ export default function App() {
       handleDownloadPdf();
       return true;
     },
+    fillSignatureSheet: (input) => {
+      const opts = input ?? {};
+      const base = agentSigParamsRef.current ?? getDefaultSignatureSheetParams(locale);
+      const parsedBulk =
+        typeof opts.bulkText === 'string' && opts.bulkText.trim()
+          ? parseBulkSignatoriesInput(opts.bulkText)
+          : [];
+      const structuredRows = Array.isArray(opts.rows)
+        ? opts.rows.map((r) => {
+            const date = typeof r.date === 'string' ? r.date.trim() : '';
+            return {
+              fullName: String(r.fullName ?? '').trim(),
+              contact: String(r.contact ?? '').trim(),
+              ...(date ? { date } : {}),
+            };
+          })
+        : [];
+      const hasIncomingRows = opts.rows !== undefined || opts.bulkText !== undefined;
+      const nextRows = hasIncomingRows
+        ? [...structuredRows, ...parsedBulk]
+        : (base.prefilledRows ?? []);
+      const requestedRowCount =
+        typeof opts.rowCount === 'number' && Number.isFinite(opts.rowCount)
+          ? opts.rowCount
+          : base.rowCount;
+      const effectiveRowCount = resolveExpandedSignatureRowCount(
+        requestedRowCount,
+        nextRows.length,
+      );
+      const effectiveRegistryRowCount =
+        typeof opts.registryRowCount === 'number' && Number.isFinite(opts.registryRowCount)
+          ? Math.min(20, Math.max(10, Math.round(opts.registryRowCount)))
+          : base.registryRowCount;
+
+      const nextParams: SignatureTemplateParams = {
+        ...base,
+        ...(typeof opts.addressees === 'string' ? { addressees: opts.addressees } : {}),
+        ...(typeof opts.initiator === 'string' ? { initiator: opts.initiator } : {}),
+        ...(typeof opts.initiatorShort === 'string' ? { initiatorShort: opts.initiatorShort } : {}),
+        ...(typeof opts.subject === 'string' ? { subject: opts.subject } : {}),
+        ...(typeof opts.sheetNumber === 'string' ? { sheetNumber: opts.sheetNumber } : {}),
+        ...(typeof opts.blankMode === 'boolean' ? { blankMode: opts.blankMode } : {}),
+        ...(typeof opts.year === 'string' ? { year: opts.year } : {}),
+        ...(typeof opts.signingMonth === 'string' ? { signingMonth: opts.signingMonth } : {}),
+        ...(typeof opts.signingDay === 'string' ? { signingDay: opts.signingDay } : {}),
+        rowCount: effectiveRowCount,
+        registryRowCount: effectiveRegistryRowCount,
+        showZRuleFromRow: Math.min(base.showZRuleFromRow, effectiveRowCount),
+        prefilledRows: nextRows,
+        ...(opts.registryRows !== undefined
+          ? {
+              prefilledRegistryRows: opts.registryRows.map((r) => ({
+                datePeriod: String(r.datePeriod ?? '').trim(),
+                countText: String(r.countText ?? '').trim(),
+                note: String(r.note ?? '').trim(),
+              })),
+            }
+          : {}),
+      };
+
+      agentSigParamsRef.current = nextParams;
+      const nextRev = ++externalTemplateRevRef.current;
+      setExternalSignatureDraft({
+        revision: nextRev,
+        params: nextParams,
+        ...(typeof opts.bulkText === 'string' ? { bulkText: opts.bulkText } : {}),
+      });
+      if (opts.openTemplatesView !== false) {
+        setActiveView('templates');
+      }
+
+      const html = buildCustomizedSignatureSheetHtml(nextParams, locale, {
+        hideEmbeddedToolbar: false,
+      });
+      let downloaded = false;
+      if (opts.downloadHtml) {
+        triggerBlobDownload(
+          html,
+          'universal_signature_sheets_custom.html',
+          'text/html;charset=utf-8',
+        );
+        downloaded = true;
+      }
+
+      const filledRowCount = countFilledSignatureRows(nextRows);
+      return {
+        ok: true,
+        filledRowCount,
+        rowCount: effectiveRowCount,
+        registryRowCount: effectiveRegistryRowCount,
+        containsPii: filledRowCount > 0,
+        bytes: new TextEncoder().encode(html).byteLength,
+        html,
+        downloaded,
+      };
+    },
+    clearSignatureSheetRows: () => {
+      const base = agentSigParamsRef.current ?? getDefaultSignatureSheetParams(locale);
+      const cleared: SignatureTemplateParams = {
+        ...base,
+        prefilledRows: [],
+        prefilledRegistryRows: [],
+      };
+      agentSigParamsRef.current = cleared;
+      const nextRev = ++externalTemplateRevRef.current;
+      setExternalSignatureDraft({
+        revision: nextRev,
+        params: cleared,
+        bulkText: '',
+      });
+      return { ok: true };
+    },
+    generateRebuttalMatrix: (input) => {
+      const opts = input ?? {};
+      const base = agentRebuttalParamsRef.current ?? getDefaultRebuttalParams(locale);
+      const nextParams: RebuttalTemplateParams = {
+        ...base,
+        ...(typeof opts.title === 'string' && opts.title.trim() ? { title: opts.title } : {}),
+        ...(typeof opts.oversightBody === 'string' && opts.oversightBody.trim()
+          ? { oversightBody: opts.oversightBody }
+          : {}),
+        ...(typeof opts.originalFilingRef === 'string' && opts.originalFilingRef.trim()
+          ? { originalFilingRef: opts.originalFilingRef }
+          : {}),
+        ...(typeof opts.agencyReplyRef === 'string' && opts.agencyReplyRef.trim()
+          ? { agencyReplyRef: opts.agencyReplyRef }
+          : {}),
+        ...(typeof opts.dateLabel === 'string' && opts.dateLabel.trim()
+          ? { dateLabel: opts.dateLabel }
+          : {}),
+        ...(Array.isArray(opts.rows) && opts.rows.length > 0 ? { rows: opts.rows } : {}),
+        ...(Array.isArray(opts.questions) && opts.questions.length > 0
+          ? { questions: opts.questions }
+          : {}),
+      };
+      agentRebuttalParamsRef.current = nextParams;
+      const nextRev = ++externalTemplateRevRef.current;
+      setExternalRebuttalDraft({
+        revision: nextRev,
+        params: nextParams,
+      });
+      if (opts.openTemplatesView !== false) {
+        setActiveView('templates');
+      }
+      const html = buildCustomizedRebuttalHtml(nextParams, locale, {
+        hideEmbeddedToolbar: false,
+      });
+      let downloaded = false;
+      if (opts.downloadHtml) {
+        triggerBlobDownload(
+          html,
+          'rebuttal_brushoff_matrix_custom.html',
+          'text/html;charset=utf-8',
+        );
+        downloaded = true;
+      }
+      return {
+        ok: true,
+        bytes: new TextEncoder().encode(html).byteLength,
+        html,
+        downloaded,
+      };
+    },
+    getPortalWebFormText: async (options) => {
+      const opts = options ?? {};
+      const allSections = sectionsRef.current;
+      const targetId =
+        typeof opts.sectionId === 'number'
+          ? opts.sectionId
+          : selectDefaultWebFormSectionId(allSections);
+      const targetSec =
+        targetId !== null ? allSections.find((s) => s.id === targetId) ?? null : null;
+
+      if (!targetSec) {
+        const emptyReport = buildPortalWebFormReport({
+          bodyText: '',
+          summaryText,
+          includeSummary: Boolean(opts.includeSummary),
+          maxTextChars: opts.charLimit ?? null,
+          locale,
+        });
+        return {
+          ok: emptyReport.charCount > 0,
+          sectionId: null,
+          sectionTitle: null,
+          text: emptyReport.combinedText,
+          charCount: emptyReport.charCount,
+          wordCount: emptyReport.wordCount,
+          limitChars: emptyReport.limitChars,
+          remainingChars: emptyReport.remainingChars,
+          percentUsed: emptyReport.percentUsed,
+          status: emptyReport.status,
+          fitsLimit: emptyReport.status !== 'over_limit',
+          ...(emptyReport.charCount === 0
+            ? {
+                error: t(
+                  'Нет активного текстового раздела для извлечения текста веб-формы.',
+                  'No active text section available to extract web-form plain text.',
+                ),
+              }
+            : {}),
+        };
+      }
+
+      try {
+        const rawBody = await extractSectionPlainText(targetSec);
+        const report = buildPortalWebFormReport({
+          bodyText: rawBody,
+          summaryText,
+          includeSummary: Boolean(opts.includeSummary),
+          maxTextChars: opts.charLimit ?? null,
+          locale,
+        });
+        return {
+          ok: true,
+          sectionId: targetSec.id,
+          sectionTitle: targetSec.title,
+          text: report.combinedText,
+          charCount: report.charCount,
+          wordCount: report.wordCount,
+          limitChars: report.limitChars,
+          remainingChars: report.remainingChars,
+          percentUsed: report.percentUsed,
+          status: report.status,
+          fitsLimit: report.status !== 'over_limit',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          sectionId: targetSec.id,
+          sectionTitle: targetSec.title,
+          text: '',
+          charCount: 0,
+          wordCount: 0,
+          limitChars: opts.charLimit ?? null,
+          remainingChars: opts.charLimit ?? null,
+          percentUsed: 0,
+          status: 'empty',
+          fitsLimit: true,
+          error: (err as Error)?.message || String(err),
+        };
+      }
+    },
   };
 
   useEffect(() => {
@@ -3929,6 +4200,10 @@ export default function App() {
       exportReleaseZip: () => agentBridgeRef.current!.exportReleaseZip(),
       inspectCurrentPdf: (expectedSha) => agentBridgeRef.current!.inspectCurrentPdf(expectedSha),
       downloadPdf: () => agentBridgeRef.current!.downloadPdf(),
+      fillSignatureSheet: (input) => agentBridgeRef.current!.fillSignatureSheet(input),
+      clearSignatureSheetRows: () => agentBridgeRef.current!.clearSignatureSheetRows(),
+      generateRebuttalMatrix: (input) => agentBridgeRef.current!.generateRebuttalMatrix(input),
+      getPortalWebFormText: (opts) => agentBridgeRef.current!.getPortalWebFormText(opts),
     };
     window.__APPEAL_COMPILER_API__ = proxy;
     const webMcp = registerWebMcpTools(proxy);
@@ -4256,7 +4531,12 @@ export default function App() {
               </div>
             }
           >
-            {activeView === 'templates' && <TemplatesStudio />}
+            {activeView === 'templates' && (
+              <TemplatesStudio
+                externalSignatureDraft={externalSignatureDraft}
+                externalRebuttalDraft={externalRebuttalDraft}
+              />
+            )}
 
             {activeView === 'methodology' && <MethodologyReader />}
 

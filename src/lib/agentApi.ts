@@ -15,6 +15,9 @@ import type {
   WebExportFormat,
 } from '../types/compiler';
 import type { PdfInspectionReport } from './pdfInspector';
+import type { PortalWebFormStatus } from './portalWebForm';
+import type { RebuttalQuestionItem, RebuttalRowItem } from './rebuttalTemplateBuilder';
+import type { RegistryRowData, SignatureSheetRowData } from './signatureSheetBuilder';
 import type { AppLocale } from '../i18n/locale';
 import {
   countExcludedItems,
@@ -192,6 +195,83 @@ export interface AgentPdfInspectResult {
   report?: PdfInspectionReport;
 }
 
+export interface AgentFillSignatureSheetInput {
+  addressees?: string;
+  initiator?: string;
+  initiatorShort?: string;
+  subject?: string;
+  sheetNumber?: string;
+  rowCount?: number;
+  registryRowCount?: number;
+  blankMode?: boolean;
+  year?: string;
+  signingMonth?: string;
+  signingDay?: string;
+  /** Structured signatory rows (Full Name, City & Contact, optional Date) */
+  rows?: SignatureSheetRowData[];
+  /** Raw pasted Excel / Google Sheets / chat list (TSV, semicolon, pipe, or one per line) */
+  bulkText?: string;
+  /** Optional pre-filled rows for Tier-2 Summary Registry */
+  registryRows?: RegistryRowData[];
+  /** Switch UI to Templates -> Signature Sheet preview (default: true) */
+  openTemplatesView?: boolean;
+  /** Trigger browser HTML download immediately (default: false) */
+  downloadHtml?: boolean;
+}
+
+export interface AgentFillSignatureSheetResult {
+  ok: boolean;
+  filledRowCount: number;
+  rowCount: number;
+  registryRowCount: number;
+  containsPii: boolean;
+  bytes: number;
+  html: string;
+  downloaded: boolean;
+}
+
+export interface AgentGenerateRebuttalMatrixInput {
+  title?: string;
+  oversightBody?: string;
+  originalFilingRef?: string;
+  agencyReplyRef?: string;
+  dateLabel?: string;
+  rows?: RebuttalRowItem[];
+  questions?: RebuttalQuestionItem[];
+  /** Switch UI to Templates -> Rebuttal Matrix preview (default: true) */
+  openTemplatesView?: boolean;
+  /** Trigger browser HTML download immediately (default: false) */
+  downloadHtml?: boolean;
+}
+
+export interface AgentGenerateRebuttalMatrixResult {
+  ok: boolean;
+  bytes: number;
+  html: string;
+  downloaded: boolean;
+}
+
+export interface AgentPortalWebFormTextOptions {
+  sectionId?: number;
+  includeSummary?: boolean;
+  charLimit?: number | null;
+}
+
+export interface AgentPortalWebFormTextResult {
+  ok: boolean;
+  sectionId: number | null;
+  sectionTitle: string | null;
+  text: string;
+  charCount: number;
+  wordCount: number;
+  limitChars: number | null;
+  remainingChars: number | null;
+  percentUsed: number;
+  status: PortalWebFormStatus;
+  fitsLimit: boolean;
+  error?: string;
+}
+
 export interface SafeBrowserAgentLiveState {
   app: 'Appeal PDF Compiler';
   apiVersion: string;
@@ -313,11 +393,19 @@ export interface AppealCompilerAgentApi {
   exportReleaseZip: () => Promise<AgentReleaseZipResult>;
   inspectCurrentPdf: (expectedSha256?: string) => Promise<AgentPdfInspectResult>;
   downloadPdf: () => boolean;
+  fillSignatureSheet: (input?: AgentFillSignatureSheetInput) => AgentFillSignatureSheetResult;
+  clearSignatureSheetRows: () => { ok: boolean };
+  generateRebuttalMatrix: (
+    input?: AgentGenerateRebuttalMatrixInput,
+  ) => AgentGenerateRebuttalMatrixResult;
+  getPortalWebFormText: (
+    options?: AgentPortalWebFormTextOptions,
+  ) => Promise<AgentPortalWebFormTextResult>;
   undo: () => boolean;
   redo: () => boolean;
 }
 
-export const AGENT_API_VERSION = '1.3.0';
+export const AGENT_API_VERSION = '1.4.0';
 
 export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
   const presets = getPortalPresets(locale).map((p) => ({
@@ -407,6 +495,10 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'exportReleaseZip()',
       'inspectCurrentPdf(expectedSha256?)',
       'downloadPdf()',
+      'fillSignatureSheet({ addressees?, initiator?, subject?, rows?, bulkText?, registryRows?, signingMonth?, signingDay?, year?, openTemplatesView?, downloadHtml? })',
+      'clearSignatureSheetRows()',
+      'generateRebuttalMatrix({ title?, oversightBody?, originalFilingRef?, agencyReplyRef?, rows?, questions?, openTemplatesView?, downloadHtml? })',
+      'getPortalWebFormText({ sectionId?, includeSummary?, charLimit? })',
       'undo()',
       'redo()',
     ],
@@ -616,6 +708,10 @@ export function buildSafeDomLiveState(snapshot: AgentStateSnapshot): SafeBrowser
         section3PreviewTab: 'section3-tab-preview',
         section3SummaryTab: 'section3-tab-summary',
         section3WebformTab: 'section3-tab-webform',
+        templatesTabBtn: 'nav-tab-templates',
+        sigBulkPasteDrawer: 'sig-bulk-paste-drawer',
+        sigBulkApplyBtn: 'sig-bulk-apply-btn',
+        sigClearTableBtn: 'sig-clear-table-btn',
       },
     },
   };

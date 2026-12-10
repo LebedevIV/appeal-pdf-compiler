@@ -37,10 +37,11 @@ test('MCP initialize, tools/list, and resources/list respond with valid JSON-RPC
 
   const toolsRes = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const tools = (toolsRes?.result as { tools: Array<{ name: string }> }).tools;
-  assert.ok(tools.length >= 8);
+  assert.ok(tools.length >= 9);
   assert.ok(tools.some((t) => t.name === 'list_portal_presets'));
   assert.ok(tools.some((t) => t.name === 'build_project_json'));
   assert.ok(tools.some((t) => t.name === 'audit_project_privacy'));
+  assert.ok(tools.some((t) => t.name === 'format_portal_web_form_text'));
   assert.ok(tools.some((t) => t.name === 'inspect_pdf_file'));
 
   const resList = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
@@ -256,4 +257,72 @@ test('MCP async inspect_pdf_file computes SHA-256, checks portal fit, and valida
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('MCP generate_signature_sheets_html parses bulkSignatoriesText, expands rows, and flags PII while keeping signature column blank', () => {
+  const bulkList = [
+    '№\tФИО\tНаселённый пункт и контакт\tДата',
+    '1\tИванов Иван Иванович\tг. Екатеринбург, ivanov@example.ru\t10.12.2026',
+    '2\tПетрова Мария Сергеевна\tг. Москва, petrova@example.ru',
+    '3\tСидоров Алексей Петрович\tг. Казань, sidorov@example.ru',
+  ].join('\n');
+
+  const res = handleMcpJsonRpcRequest({
+    jsonrpc: '2.0',
+    id: 40,
+    method: 'tools/call',
+    params: {
+      name: 'generate_signature_sheets_html',
+      arguments: {
+        locale: 'ru',
+        sheetNumber: '1',
+        rowCount: 10,
+        signingMonth: '12',
+        year: '2026',
+        bulkSignatoriesText: bulkList,
+        prefilledRegistryRows: [
+          { datePeriod: '10.12.2026', countText: '3 (три)', note: 'Центральный район' },
+        ],
+      },
+    },
+  });
+
+  const payload = JSON.parse(
+    (res?.result as { content: Array<{ text: string }> }).content[0].text,
+  );
+  assert.equal(payload.ok, true);
+  assert.equal(payload.filledRowCount, 3);
+  assert.equal(payload.containsPii, true);
+  assert.ok(typeof payload.privacyNotice === 'string' && payload.privacyNotice.includes('152-ФЗ'));
+  assert.ok(typeof payload.html === 'string');
+  assert.ok(payload.html.includes('Иванов Иван Иванович'));
+  assert.ok(payload.html.includes('Петрова Мария Сергеевна'));
+  assert.ok(payload.html.includes('Центральный район'));
+  assert.ok(!payload.html.includes('sign-col" contenteditable="true"'));
+});
+
+test('MCP format_portal_web_form_text converts HTML to clean plain text and enforces 4,000-char portal limit', () => {
+  const res = handleMcpJsonRpcRequest({
+    jsonrpc: '2.0',
+    id: 41,
+    method: 'tools/call',
+    params: {
+      name: 'format_portal_web_form_text',
+      arguments: {
+        locale: 'ru',
+        htmlOrText: '<h1>Коллективное обращение</h1><p>Просим рассмотреть <b>инициативу</b>.</p>',
+        limitPreset: 'pos_4000',
+      },
+    },
+  });
+  const payload = JSON.parse(
+    (res?.result as { content: Array<{ text: string }> }).content[0].text,
+  );
+  assert.equal(payload.ok, true);
+  assert.equal(payload.limitChars, 4000);
+  assert.equal(payload.fitsLimit, true);
+  assert.equal(payload.status, 'ok');
+  assert.ok(payload.text.includes('Коллективное обращение'));
+  assert.ok(payload.text.includes('Просим рассмотреть инициативу.'));
+  assert.ok(!payload.text.includes('<h1>'));
 });

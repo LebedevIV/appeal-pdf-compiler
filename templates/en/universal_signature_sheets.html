@@ -42,6 +42,10 @@
         border-bottom: none !important;
         outline: none !important;
       }
+      table.sig-table td.editable-cell {
+        background-color: transparent !important;
+        outline: none !important;
+      }
       body.print-only-sheet #registrySection { display: none !important; }
       body.print-only-registry #sheetSection { display: none !important; }
       body.print-only-registry #registrySection {
@@ -176,6 +180,7 @@
     table.sig-table {
       width: 100%;
       border-collapse: collapse;
+      table-layout: fixed;
       margin-bottom: 8px;
     }
     table.sig-table th {
@@ -193,7 +198,22 @@
       height: var(--row-height, 13.5mm);
       padding: 3px 6px;
       vertical-align: middle;
-      font-size: 11px;
+      font-size: 10.5px;
+      line-height: 1.18;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    table.sig-table td.editable-cell {
+      cursor: text;
+      transition: background-color 0.12s ease;
+    }
+    table.sig-table td.editable-cell:hover {
+      background-color: #f3f8ff;
+    }
+    table.sig-table td.editable-cell:focus {
+      background-color: #fffde7;
+      outline: 2px solid #142d4c;
+      outline-offset: -2px;
     }
     table.sig-table td.num-col {
       text-align: center;
@@ -206,9 +226,12 @@
       width: 13%;
       text-align: center;
       color: #222222;
-      font-size: 10.5px;
+      font-size: 10.2px;
     }
-    table.sig-table td.sign-col { width: 15%; }
+    table.sig-table td.sign-col {
+      width: 15%;
+      user-select: none;
+    }
     .z-overlay {
       position: absolute;
       left: 6%;
@@ -243,11 +266,12 @@
 
   <div class="toolbar no-print">
     <div>
-      <strong>Universal Signature Sheet &amp; Summary Registry Builder (Two-Tier Petition System):</strong><br>Click any <strong>blue-highlighted field</strong> below to edit addressees, petition summary, and coordinator details directly on the sheet, or switch to Blank Form mode with full-width handwritten fill lines.
+      <strong>Universal Signature Sheet &amp; Summary Registry Builder (Two-Tier Petition System):</strong><br>Click any <strong>blue-highlighted field</strong> OR any <strong>table cell (Full Name, City &amp; Contact, Date, Registry)</strong> below to type directly (use Tab to move across cells). The <strong>Personal Signature</strong> column stays blank for wet-ink signatures.
     </div>
     <div class="toolbar-row">
       <button type="button" class="btn btn-outline" onclick="setBlankMode()">Blank Form Mode (handwritten lines)</button>
       <button type="button" class="btn btn-outline" onclick="setSampleMode()">Restore Filled Text</button>
+      <button type="button" class="btn btn-outline" onclick="clearTableRows()">Clear Table Rows</button>
       <label>
         Rows per Signature Sheet:
         <select id="sheetRowsSelect" onchange="renderSheetRows(this.value)">
@@ -308,20 +332,20 @@
           </tr>
         </thead>
         <tbody id="sheetTableBody">
-          <tr><td class="num-col">1</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">2</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">3</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">4</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">5</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">6</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">7</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">8</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">9</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">10</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">11</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">12</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">13</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
-          <tr><td class="num-col">14</td><td class="fio-col"></td><td class="contact-col"></td><td class="date-col">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">1</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="1"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="1"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="1">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">2</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="2"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="2"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="2">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">3</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="3"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="3"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="3">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">4</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="4"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="4"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="4">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">5</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="5"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="5"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="5">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">6</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="6"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="6"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="6">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">7</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="7"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="7"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="7">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">8</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="8"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="8"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="8">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">9</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="9"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="9"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="9">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">10</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="10"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="10"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="10">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">11</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="11"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="11"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="11">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">12</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="12"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="12"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="12">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">13</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="13"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="13"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="13">2026-__-__</td><td class="sign-col"></td></tr>
+          <tr><td class="num-col">14</td><td class="fio-col editable-cell" contenteditable="true" data-col="fio" data-row="14"></td><td class="contact-col editable-cell" contenteditable="true" data-col="contact" data-row="14"></td><td class="date-col editable-cell" contenteditable="true" data-col="date" data-row="14">2026-__-__</td><td class="sign-col"></td></tr>
         </tbody>
       </table>
       
@@ -357,16 +381,16 @@
         </tr>
       </thead>
       <tbody id="registryTableBody">
-        <tr><td class="num-col">Sheet #1</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #2</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #3</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #4</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #5</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #6</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #7</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #8</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #9</td><td style="text-align: center;"></td><td></td><td></td></tr>
-        <tr><td class="num-col">Sheet #10</td><td style="text-align: center;"></td><td></td><td></td></tr>
+        <tr><td class="num-col">Sheet #1</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="1"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="1"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="1"></td></tr>
+        <tr><td class="num-col">Sheet #2</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="2"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="2"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="2"></td></tr>
+        <tr><td class="num-col">Sheet #3</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="3"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="3"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="3"></td></tr>
+        <tr><td class="num-col">Sheet #4</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="4"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="4"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="4"></td></tr>
+        <tr><td class="num-col">Sheet #5</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="5"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="5"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="5"></td></tr>
+        <tr><td class="num-col">Sheet #6</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="6"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="6"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="6"></td></tr>
+        <tr><td class="num-col">Sheet #7</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="7"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="7"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="7"></td></tr>
+        <tr><td class="num-col">Sheet #8</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="8"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="8"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="8"></td></tr>
+        <tr><td class="num-col">Sheet #9</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="9"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="9"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="9"></td></tr>
+        <tr><td class="num-col">Sheet #10</td><td class="editable-cell" style="text-align: center;" contenteditable="true" data-reg-col="datePeriod" data-row="10"></td><td class="editable-cell" contenteditable="true" data-reg-col="countText" data-row="10"></td><td class="editable-cell" contenteditable="true" data-reg-col="note" data-row="10"></td></tr>
       </tbody>
     </table>
 
@@ -399,7 +423,9 @@
       fieldCertifier2: "Jane Doe"
     };
     let currentDatePlaceholder = "2026-__-__";
+    let previousDatePlaceholder = currentDatePlaceholder;
     const SHEET_PREFIX = "Sheet #";
+    let notifyTimer = null;
 
     function normalizeTwoDigit(raw, min, max) {
       const cleaned = String(raw || "").replace(/\D+/g, "");
@@ -408,6 +434,63 @@
       if (!isFinite(num) || num < min || num > max) return "";
       return String(num).padStart(2, "0");
     }
+
+    function collectSheetRows() {
+      const rows = [];
+      document.querySelectorAll("#sheetTableBody tr").forEach(function (tr) {
+        const fioEl = tr.querySelector("td.fio-col");
+        const contactEl = tr.querySelector("td.contact-col");
+        const dateEl = tr.querySelector("td.date-col");
+        const fullName = fioEl ? fioEl.textContent.trim() : "";
+        const contact = contactEl ? contactEl.textContent.trim() : "";
+        const rawDate = dateEl ? dateEl.textContent.trim() : "";
+        const isCustomDate =
+          Boolean(dateEl && dateEl.getAttribute("data-custom-date") === "true") ||
+          (rawDate.length > 0 && rawDate !== currentDatePlaceholder);
+        rows.push({
+          fullName: fullName,
+          contact: contact,
+          date: isCustomDate ? rawDate : ""
+        });
+      });
+      return rows;
+    }
+
+    function collectRegistryRows() {
+      const rows = [];
+      document.querySelectorAll("#registryTableBody tr").forEach(function (tr) {
+        const dateEl = tr.querySelector('td[data-reg-col="datePeriod"]');
+        const countEl = tr.querySelector('td[data-reg-col="countText"]');
+        const noteEl = tr.querySelector('td[data-reg-col="note"]');
+        rows.push({
+          datePeriod: dateEl ? dateEl.textContent.trim() : "",
+          countText: countEl ? countEl.textContent.trim() : "",
+          note: noteEl ? noteEl.textContent.trim() : ""
+        });
+      });
+      return rows;
+    }
+
+    function notifyParentState() {
+      if (!window.parent || window.parent === window) return;
+      if (notifyTimer) clearTimeout(notifyTimer);
+      notifyTimer = setTimeout(function () {
+        try {
+          window.parent.postMessage({
+            type: "appeal-sig-sheet-edited",
+            sheetRows: collectSheetRows(),
+            registryRows: collectRegistryRows()
+          }, "*");
+        } catch (e) {}
+      }, 120);
+    }
+
+    window.__getSignatureSheetEditedState = function () {
+      return {
+        sheetRows: collectSheetRows(),
+        registryRows: collectRegistryRows()
+      };
+    };
 
     function updateDatePlaceholders() {
       const dayEl = document.getElementById("sigDayInput");
@@ -418,6 +501,7 @@
       const yearText = (yearEl && yearEl.value.trim()) ? yearEl.value.trim() : (IS_EN ? "____" : "202_");
       const dayPart = dayCode || "__";
       const monthPart = monthCode || "__";
+      previousDatePlaceholder = currentDatePlaceholder;
       currentDatePlaceholder = IS_EN
         ? yearText + "-" + monthPart + "-" + dayPart
         : dayPart + "." + monthPart + "." + yearText;
@@ -427,12 +511,18 @@
         : "«" + (dayCode || "_____") + "» " + (monthCode ? RU_MONTHS_GENITIVE[monthCode] : "___________________") + " " + yearText + " г.";
 
       document.querySelectorAll("#sheetTableBody td.date-col").forEach(function (td) {
-        td.textContent = currentDatePlaceholder;
+        const text = td.textContent.trim();
+        const isCustom = td.getAttribute("data-custom-date") === "true";
+        if (!isCustom || text === "" || text === previousDatePlaceholder) {
+          td.textContent = currentDatePlaceholder;
+          td.removeAttribute("data-custom-date");
+        }
       });
       const f1 = document.getElementById("sheetFooterDate");
       const f2 = document.getElementById("registryFooterDate");
       if (f1) f1.textContent = footerText;
       if (f2) f2.textContent = footerText;
+      notifyParentState();
     }
 
     function getSheetRowHeight(count) {
@@ -463,47 +553,98 @@
 
     function renderSheetRows(count) {
       const n = Math.max(4, Math.min(25, parseInt(count, 10) || 14));
+      const existing = collectSheetRows();
       const table = document.getElementById("sheetTable");
       if (table) table.style.setProperty("--row-height", getSheetRowHeight(n));
       const tbody = document.getElementById("sheetTableBody");
       tbody.textContent = "";
       for (let i = 1; i <= n; i++) {
+        const prev = existing[i - 1];
         const tr = document.createElement("tr");
         const tdNum = document.createElement("td");
         tdNum.className = "num-col";
         tdNum.textContent = String(i);
         const tdFio = document.createElement("td");
-        tdFio.className = "fio-col";
+        tdFio.className = "fio-col editable-cell";
+        tdFio.setAttribute("contenteditable", "true");
+        tdFio.setAttribute("data-col", "fio");
+        tdFio.setAttribute("data-row", String(i));
+        if (prev && prev.fullName) tdFio.textContent = prev.fullName;
         const tdContact = document.createElement("td");
-        tdContact.className = "contact-col";
+        tdContact.className = "contact-col editable-cell";
+        tdContact.setAttribute("contenteditable", "true");
+        tdContact.setAttribute("data-col", "contact");
+        tdContact.setAttribute("data-row", String(i));
+        if (prev && prev.contact) tdContact.textContent = prev.contact;
         const tdDate = document.createElement("td");
-        tdDate.className = "date-col";
-        tdDate.textContent = currentDatePlaceholder;
+        tdDate.className = "date-col editable-cell";
+        tdDate.setAttribute("contenteditable", "true");
+        tdDate.setAttribute("data-col", "date");
+        tdDate.setAttribute("data-row", String(i));
+        if (prev && prev.date) {
+          tdDate.textContent = prev.date;
+          tdDate.setAttribute("data-custom-date", "true");
+        } else {
+          tdDate.textContent = currentDatePlaceholder;
+        }
         const tdSign = document.createElement("td");
         tdSign.className = "sign-col";
         tr.append(tdNum, tdFio, tdContact, tdDate, tdSign);
         tbody.appendChild(tr);
       }
+      notifyParentState();
     }
 
     function renderRegistryRows(count) {
       const n = Math.max(5, Math.min(30, parseInt(count, 10) || 10));
+      const existing = collectRegistryRows();
       const table = document.getElementById("registryTable");
       if (table) table.style.setProperty("--row-height", getRegistryRowHeight(n));
       const tbody = document.getElementById("registryTableBody");
       tbody.textContent = "";
       for (let i = 1; i <= n; i++) {
+        const prev = existing[i - 1];
         const tr = document.createElement("tr");
         const tdNum = document.createElement("td");
         tdNum.className = "num-col";
         tdNum.textContent = SHEET_PREFIX + i;
         const tdDate = document.createElement("td");
+        tdDate.className = "editable-cell";
         tdDate.style.textAlign = "center";
+        tdDate.setAttribute("contenteditable", "true");
+        tdDate.setAttribute("data-reg-col", "datePeriod");
+        tdDate.setAttribute("data-row", String(i));
+        if (prev && prev.datePeriod) tdDate.textContent = prev.datePeriod;
         const tdCount = document.createElement("td");
+        tdCount.className = "editable-cell";
+        tdCount.setAttribute("contenteditable", "true");
+        tdCount.setAttribute("data-reg-col", "countText");
+        tdCount.setAttribute("data-row", String(i));
+        if (prev && prev.countText) tdCount.textContent = prev.countText;
         const tdNote = document.createElement("td");
+        tdNote.className = "editable-cell";
+        tdNote.setAttribute("contenteditable", "true");
+        tdNote.setAttribute("data-reg-col", "note");
+        tdNote.setAttribute("data-row", String(i));
+        if (prev && prev.note) tdNote.textContent = prev.note;
         tr.append(tdNum, tdDate, tdCount, tdNote);
         tbody.appendChild(tr);
       }
+      notifyParentState();
+    }
+
+    function clearTableRows() {
+      document.querySelectorAll("#sheetTableBody td.fio-col, #sheetTableBody td.contact-col").forEach(function (td) {
+        td.textContent = "";
+      });
+      document.querySelectorAll("#sheetTableBody td.date-col").forEach(function (td) {
+        td.textContent = currentDatePlaceholder;
+        td.removeAttribute("data-custom-date");
+      });
+      document.querySelectorAll("#registryTableBody td.editable-cell").forEach(function (td) {
+        td.textContent = "";
+      });
+      notifyParentState();
     }
 
     function setRuledLines(id, className, count) {
@@ -560,6 +701,64 @@
       }
       window.print();
     }
+
+    document.addEventListener("input", function (e) {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target.matches("#sheetTableBody td.date-col")) {
+        const val = target.textContent.trim();
+        if (!val || val === currentDatePlaceholder) {
+          target.removeAttribute("data-custom-date");
+        } else {
+          target.setAttribute("data-custom-date", "true");
+        }
+      }
+      if (target.matches("td.editable-cell")) {
+        notifyParentState();
+      }
+    });
+
+    document.addEventListener("paste", function (e) {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.isContentEditable) return;
+      e.preventDefault();
+      const raw = (e.clipboardData || window.clipboardData).getData("text/plain") || "";
+      const clean = target.matches("td.editable-cell")
+        ? raw.replace(/[\r\n]+/g, " ").replace(/\s{2,}/g, " ")
+        : raw;
+      if (document.queryCommandSupported && document.queryCommandSupported("insertText")) {
+        document.execCommand("insertText", false, clean);
+      } else {
+        target.textContent = (target.textContent || "") + clean;
+      }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Tab") return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement) || !target.matches("table.sig-table td.editable-cell")) return;
+      const table = target.closest("table.sig-table");
+      if (!table) return;
+      const cells = Array.from(table.querySelectorAll("td.editable-cell"));
+      const idx = cells.indexOf(target);
+      if (idx === -1) return;
+      const nextIdx = e.shiftKey ? idx - 1 : idx + 1;
+      if (nextIdx >= 0 && nextIdx < cells.length) {
+        e.preventDefault();
+        const nextCell = cells[nextIdx];
+        nextCell.focus();
+        if (nextCell.classList.contains("date-col") && nextCell.textContent.trim() === currentDatePlaceholder) {
+          const range = document.createRange();
+          range.selectNodeContents(nextCell);
+          const sel = window.getSelection();
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }
+      }
+    });
 
     window.addEventListener("afterprint", function () {
       document.body.classList.remove("print-only-sheet", "print-only-registry");

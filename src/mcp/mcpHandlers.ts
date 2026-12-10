@@ -25,12 +25,28 @@ import {
 } from '../lib/compilerLogic';
 import { loadPortalPresets } from '../lib/portalPresets';
 import {
+  buildPortalWebFormReport,
+  htmlToPortalPlainText,
+  normalizePortalPlainText,
+  resolveWebFormTextLimit,
+  selectDefaultWebFormSectionId,
+  type WebFormTextLimitPresetId,
+} from '../lib/portalWebForm';
+import {
   buildCustomizedRebuttalHtml,
   getDefaultRebuttalParams,
   type RebuttalQuestionItem,
   type RebuttalRowItem,
 } from '../lib/rebuttalTemplateBuilder';
-import { buildCustomizedSignatureSheetHtml } from '../lib/signatureSheetBuilder';
+import {
+  buildCustomizedSignatureSheetHtml,
+  countFilledSignatureRows,
+  getDefaultSignatureSheetParams,
+  parseBulkSignatoriesInput,
+  resolveExpandedSignatureRowCount,
+  type RegistryRowData,
+  type SignatureSheetRowData,
+} from '../lib/signatureSheetBuilder';
 import { inspectCompiledPdfBytes } from '../lib/pdfInspector';
 import { humanizeFileNameForOutline } from '../lib/pdfOutlines';
 
@@ -42,7 +58,7 @@ function isSupportedDocumentName(name: string): boolean {
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 export const MCP_SERVER_NAME = 'appeal-pdf-compiler-local';
-export const MCP_SERVER_VERSION = '6.5.2';
+export const MCP_SERVER_VERSION = '6.5.3';
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -256,7 +272,7 @@ export const MCP_TOOL_DEFINITIONS = [
   {
     name: 'generate_signature_sheets_html',
     description:
-      'Generate a standalone offline Two-Tier Interactive Signature Sheet + Summary Registry HTML document.',
+      'Generate a standalone offline Two-Tier Interactive Signature Sheet + Summary Registry HTML document. Accepts either raw pasted voter/signatory lists (bulkSignatoriesText from chat/Excel/TSV/semicolon/pipe) or structured prefilledRows / prefilledRegistryRows. Personal Signature column always stays blank for wet ink.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -265,13 +281,81 @@ export const MCP_TOOL_DEFINITIONS = [
         initiator: { type: 'string' },
         initiatorShort: { type: 'string' },
         subject: { type: 'string' },
+        sheetNumber: { type: 'string', description: 'Optional sheet number; leave empty for universal handwritten blank.' },
         rowCount: { type: 'number', default: 14 },
         registryRowCount: { type: 'number', default: 10 },
         blankMode: { type: 'boolean', default: false },
         signingDay: { type: 'string', description: 'Optional 2-digit day (01..31); leave empty for handwritten day.' },
         signingMonth: { type: 'string', description: 'Optional 2-digit month (01..12); leave empty for handwritten month.' },
         year: { type: 'string', default: '2026' },
+        bulkSignatoriesText: {
+          type: 'string',
+          description:
+            'Raw pasted list or table of signatories/voters (e.g., copied from chat, Excel, or Google Sheets; columns separated by Tab, semicolon ";", or pipe "|": Full Name ; City & Contact ; Date). Auto-skips header row & numbering and expands rowCount up to 15.',
+        },
+        prefilledRows: {
+          type: 'array',
+          description:
+            'Optional structured pre-filled signatory rows (Full Name, City & Contact, optional Date) for local printing; the Personal Signature column always remains blank for wet ink.',
+          items: {
+            type: 'object',
+            properties: {
+              fullName: { type: 'string' },
+              contact: { type: 'string' },
+              date: { type: 'string' },
+            },
+          },
+        },
+        prefilledRegistryRows: {
+          type: 'array',
+          description: 'Optional pre-filled rows for Tier-2 Summary Registry (datePeriod, countText, note).',
+          items: {
+            type: 'object',
+            properties: {
+              datePeriod: { type: 'string' },
+              countText: { type: 'string' },
+              note: { type: 'string' },
+            },
+          },
+        },
         writeToFile: { type: 'string', description: 'Optional output .html file path.' },
+      },
+    },
+  },
+  {
+    name: 'format_portal_web_form_text',
+    description:
+      'Convert petition HTML, Markdown/plain text, a local file, or an appeal-project.json inline section into clean plain text formatted for strict government portal web-form fields, and compute exact character-budget diagnostics (4,000 / 5,000 / 55,000 chars or custom cap).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        locale: { type: 'string', enum: ['en', 'ru'], default: 'en' },
+        htmlOrText: {
+          type: 'string',
+          description: 'Raw HTML or plain text to normalize for a portal web form.',
+        },
+        filePath: {
+          type: 'string',
+          description: 'Optional local .html/.htm/.txt/.md file path to read locally.',
+        },
+        projectFilePath: {
+          type: 'string',
+          description: 'Optional local appeal-project.json path (reads the first active inline-text section).',
+        },
+        summaryText: {
+          type: 'string',
+          description: 'Optional SHA-256 exhibit inventory summary to append when includeSummary is true.',
+        },
+        includeSummary: { type: 'boolean', default: false },
+        charLimit: {
+          type: 'number',
+          description: 'Explicit character cap (e.g., 4000, 5000, 55000). Overrides limitPreset if set.',
+        },
+        limitPreset: {
+          type: 'string',
+          enum: ['pos_4000', 'regulations_5000', 'duma_55000', 'none'],
+          description: 'Optional built-in portal web-form character limit preset.',
+        },
       },
     },
   },
@@ -753,40 +837,73 @@ function executeToolCall(
     }
 
     case 'generate_signature_sheets_html': {
+      const defaults = getDefaultSignatureSheetParams(locale);
+      const structuredRows: SignatureSheetRowData[] = Array.isArray(args.prefilledRows)
+        ? args.prefilledRows.map((entry): SignatureSheetRowData => {
+            const rec = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+            const dateStr = typeof rec.date === 'string' ? rec.date.trim() : '';
+            return {
+              fullName: typeof rec.fullName === 'string' ? rec.fullName.trim() : '',
+              contact: typeof rec.contact === 'string' ? rec.contact.trim() : '',
+              ...(dateStr ? { date: dateStr } : {}),
+            };
+          })
+        : [];
+      const bulkRows: SignatureSheetRowData[] =
+        typeof args.bulkSignatoriesText === 'string' && args.bulkSignatoriesText.trim()
+          ? parseBulkSignatoriesInput(args.bulkSignatoriesText)
+          : [];
+      const combinedRows = [...structuredRows, ...bulkRows];
+      const requestedRowCount = typeof args.rowCount === 'number' ? args.rowCount : defaults.rowCount;
+      const effectiveRowCount = resolveExpandedSignatureRowCount(
+        requestedRowCount,
+        combinedRows.length,
+      );
+      const registryRows: RegistryRowData[] | undefined = Array.isArray(args.prefilledRegistryRows)
+        ? args.prefilledRegistryRows.map((entry): RegistryRowData => {
+            const rec = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+            return {
+              datePeriod: typeof rec.datePeriod === 'string' ? rec.datePeriod.trim() : '',
+              countText: typeof rec.countText === 'string' ? rec.countText.trim() : '',
+              note: typeof rec.note === 'string' ? rec.note.trim() : '',
+            };
+          })
+        : undefined;
+      const effectiveRegistryRowCount =
+        typeof args.registryRowCount === 'number' && Number.isFinite(args.registryRowCount)
+          ? Math.min(20, Math.max(10, Math.round(args.registryRowCount)))
+          : defaults.registryRowCount;
+
       const html = buildCustomizedSignatureSheetHtml(
         {
           addressees:
             typeof args.addressees === 'string' && args.addressees.trim()
               ? args.addressees
-              : locale === 'en'
-                ? 'Parliamentary Committee, Ministry'
-                : 'Государственную Думу ФС РФ, Правительство РФ',
+              : defaults.addressees,
           initiator:
             typeof args.initiator === 'string' && args.initiator.trim()
               ? args.initiator
-              : locale === 'en'
-                ? 'Coordinator Name, City, contact@example.org'
-                : 'Иванов Иван Иванович, г. Москва, contact@example.ru',
+              : defaults.initiator,
           initiatorShort:
             typeof args.initiatorShort === 'string' && args.initiatorShort.trim()
               ? args.initiatorShort
-              : locale === 'en'
-                ? 'Coordinator'
-                : 'Иванов И.И.',
+              : defaults.initiatorShort,
           subject:
             typeof args.subject === 'string' && args.subject.trim()
               ? args.subject
-              : locale === 'en'
-                ? 'Collective civic legislative proposal'
-                : 'О принятии федерального закона по существу коллективного обращения',
-          sheetNumber: '',
-          rowCount: typeof args.rowCount === 'number' ? args.rowCount : 14,
-          registryRowCount: typeof args.registryRowCount === 'number' ? args.registryRowCount : 10,
+              : defaults.subject,
+          sheetNumber: typeof args.sheetNumber === 'string' ? args.sheetNumber.trim() : '',
+          rowCount: effectiveRowCount,
+          registryRowCount: effectiveRegistryRowCount,
           blankMode: Boolean(args.blankMode),
           showZRuleFromRow: 0,
-          year: typeof args.year === 'string' ? args.year : '2026',
+          year: typeof args.year === 'string' ? args.year : defaults.year,
           signingMonth: typeof args.signingMonth === 'string' ? args.signingMonth : '',
           signingDay: typeof args.signingDay === 'string' ? args.signingDay : '',
+          ...(combinedRows.length > 0 ? { prefilledRows: combinedRows } : {}),
+          ...(registryRows && registryRows.length > 0
+            ? { prefilledRegistryRows: registryRows }
+            : {}),
         },
         locale,
       );
@@ -795,11 +912,102 @@ function executeToolCall(
         writtenFilePath = assertSafeLocalPath(args.writeToFile, 'writeToFile');
         fs.writeFileSync(writtenFilePath, html, 'utf8');
       }
+      const filledRowCount = countFilledSignatureRows(combinedRows);
+      const containsPii = filledRowCount > 0;
       return {
         ok: true,
         writtenFilePath,
         bytes: Buffer.byteLength(html, 'utf8'),
+        rowCount: effectiveRowCount,
+        registryRowCount: effectiveRegistryRowCount,
+        filledRowCount,
+        containsPii,
+        ...(containsPii
+          ? {
+              privacyNotice:
+                locale === 'en'
+                  ? 'Pre-filled signatory rows contain personal data (PII / GDPR). Keep this HTML local and never commit it to public repositories; the Personal Signature column remains blank for wet ink.'
+                  : 'Заполненные строки содержат персональные данные (152-ФЗ). Храните этот HTML локально и не публикуйте в открытых репозиториях; графа «Личная подпись» остаётся пустой для живой подписи.',
+            }
+          : {}),
         html: writtenFilePath ? undefined : html,
+      };
+    }
+
+    case 'format_portal_web_form_text': {
+      let rawSource = typeof args.htmlOrText === 'string' ? args.htmlOrText : '';
+      let isHtml = /<[a-z][\s\S]*>/i.test(rawSource);
+
+      if (!rawSource && typeof args.filePath === 'string' && args.filePath.trim()) {
+        const filePath = assertSafeLocalPath(args.filePath, 'filePath');
+        if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+          throw new Error(`File not found: ${filePath}`);
+        }
+        rawSource = fs.readFileSync(filePath, 'utf8');
+        isHtml = /\.html?$/i.test(filePath) || /<(?:html|body|p|div|table|h[1-6])\b/i.test(rawSource);
+      } else if (!rawSource && typeof args.projectFilePath === 'string' && args.projectFilePath.trim()) {
+        const projPath = assertSafeLocalPath(args.projectFilePath, 'projectFilePath');
+        const rawJson = fs.readFileSync(projPath, 'utf8');
+        let sId = 1;
+        let srcId = 1;
+        const imported = mergeImportedProjectConfig(
+          rawJson,
+          [],
+          () => sId++,
+          () => srcId++,
+          locale,
+        );
+        const preferredId = selectDefaultWebFormSectionId(imported.sections);
+        const preferred = imported.sections.find((s) => s.id === preferredId);
+        if (preferred) {
+          const inlinePieces = preferred.sources
+            .filter((src) => !src.excluded && src.kind === 'inline_text')
+            .map((src) => [src.inlineHeading, src.inlineText].filter(Boolean).join('\n\n'));
+          rawSource = inlinePieces.join('\n\n');
+          isHtml = false;
+        }
+      }
+
+      const bodyText = isHtml
+        ? htmlToPortalPlainText(rawSource)
+        : normalizePortalPlainText(rawSource);
+
+      let maxTextChars: number | null = null;
+      if (typeof args.charLimit === 'number' && Number.isFinite(args.charLimit) && args.charLimit > 0) {
+        maxTextChars = Math.round(args.charLimit);
+      } else if (
+        args.limitPreset === 'pos_4000' ||
+        args.limitPreset === 'regulations_5000' ||
+        args.limitPreset === 'duma_55000' ||
+        args.limitPreset === 'none'
+      ) {
+        maxTextChars = resolveWebFormTextLimit({
+          overrideId: args.limitPreset as WebFormTextLimitPresetId,
+          locale,
+        }).maxTextChars;
+      }
+
+      const report = buildPortalWebFormReport({
+        bodyText,
+        summaryText: typeof args.summaryText === 'string' ? args.summaryText : '',
+        includeSummary: Boolean(args.includeSummary),
+        maxTextChars,
+        locale,
+      });
+
+      return {
+        ok: true,
+        locale,
+        text: report.combinedText,
+        charCount: report.charCount,
+        wordCount: report.wordCount,
+        bodyCharCount: report.bodyCharCount,
+        summaryCharCount: report.summaryCharCount,
+        limitChars: report.limitChars,
+        remainingChars: report.remainingChars,
+        percentUsed: report.percentUsed,
+        status: report.status,
+        fitsLimit: report.status !== 'over_limit',
       };
     }
 

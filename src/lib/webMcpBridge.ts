@@ -248,6 +248,182 @@ export function buildWebMcpToolDefinitions(
           typeof args.expectedSha256 === 'string' ? args.expectedSha256 : undefined,
         ),
     },
+    {
+      name: 'appeal_fill_signature_sheet',
+      description:
+        'Populate and preview the printable Two-Tier Signature Sheet & Summary Registry directly from a pasted signatory/voter list (bulkText from chat/Excel/TSV/semicolon/pipe) or structured rows[]. The Personal Signature column always stays blank for wet ink. Optionally triggers local HTML download.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          addressees: { type: 'string' },
+          initiator: { type: 'string' },
+          initiatorShort: { type: 'string' },
+          subject: { type: 'string' },
+          sheetNumber: { type: 'string' },
+          rowCount: { type: 'number', minimum: 10, maximum: 15 },
+          registryRowCount: { type: 'number', minimum: 10, maximum: 20 },
+          blankMode: { type: 'boolean' },
+          year: { type: 'string' },
+          signingMonth: { type: 'string', description: 'Optional 01..12 month; empty = handwritten.' },
+          signingDay: { type: 'string', description: 'Optional 01..31 day; empty = handwritten.' },
+          bulkText: {
+            type: 'string',
+            description:
+              'Raw pasted list of signatories/voters (one per line; columns separated by Tab, semicolon ";", or pipe "|": Full Name ; City & Contact ; Date). Automatically skips header row and leading numbers.',
+          },
+          rows: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                fullName: { type: 'string' },
+                contact: { type: 'string' },
+                date: { type: 'string' },
+              },
+            },
+          },
+          registryRows: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                datePeriod: { type: 'string' },
+                countText: { type: 'string' },
+                note: { type: 'string' },
+              },
+            },
+          },
+          openTemplatesView: { type: 'boolean', default: true },
+          downloadHtml: { type: 'boolean', default: false },
+        },
+      },
+      execute: (args) => {
+        const rows = Array.isArray(args.rows)
+          ? args.rows
+              .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+              .map((r) => {
+                const date = typeof r.date === 'string' ? r.date.trim() : '';
+                return {
+                  fullName: typeof r.fullName === 'string' ? r.fullName.trim() : '',
+                  contact: typeof r.contact === 'string' ? r.contact.trim() : '',
+                  ...(date ? { date } : {}),
+                };
+              })
+          : undefined;
+        const registryRows = Array.isArray(args.registryRows)
+          ? args.registryRows
+              .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+              .map((r) => ({
+                datePeriod: typeof r.datePeriod === 'string' ? r.datePeriod.trim() : '',
+                countText: typeof r.countText === 'string' ? r.countText.trim() : '',
+                note: typeof r.note === 'string' ? r.note.trim() : '',
+              }))
+          : undefined;
+        return api.fillSignatureSheet({
+          ...(typeof args.addressees === 'string' ? { addressees: args.addressees } : {}),
+          ...(typeof args.initiator === 'string' ? { initiator: args.initiator } : {}),
+          ...(typeof args.initiatorShort === 'string'
+            ? { initiatorShort: args.initiatorShort }
+            : {}),
+          ...(typeof args.subject === 'string' ? { subject: args.subject } : {}),
+          ...(typeof args.sheetNumber === 'string' ? { sheetNumber: args.sheetNumber } : {}),
+          ...(typeof args.rowCount === 'number' && Number.isFinite(args.rowCount)
+            ? { rowCount: args.rowCount }
+            : {}),
+          ...(typeof args.registryRowCount === 'number' && Number.isFinite(args.registryRowCount)
+            ? { registryRowCount: args.registryRowCount }
+            : {}),
+          ...(typeof args.blankMode === 'boolean' ? { blankMode: args.blankMode } : {}),
+          ...(typeof args.year === 'string' ? { year: args.year } : {}),
+          ...(typeof args.signingMonth === 'string' ? { signingMonth: args.signingMonth } : {}),
+          ...(typeof args.signingDay === 'string' ? { signingDay: args.signingDay } : {}),
+          ...(typeof args.bulkText === 'string' ? { bulkText: args.bulkText } : {}),
+          ...(rows ? { rows } : {}),
+          ...(registryRows ? { registryRows } : {}),
+          ...(typeof args.openTemplatesView === 'boolean'
+            ? { openTemplatesView: args.openTemplatesView }
+            : {}),
+          ...(typeof args.downloadHtml === 'boolean' ? { downloadHtml: args.downloadHtml } : {}),
+        });
+      },
+    },
+    {
+      name: 'appeal_clear_signature_sheet',
+      description:
+        'Clear all pre-filled signatory and summary registry rows from the live Signature Sheet template.',
+      inputSchema: { type: 'object', properties: {} },
+      execute: () => api.clearSignatureSheetRows(),
+    },
+    {
+      name: 'appeal_generate_rebuttal_matrix',
+      description:
+        'Generate and open the printable A4 Landscape Second-Wave Anti-Brushoff Rebuttal Matrix & Closed Questions HTML template.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          oversightBody: { type: 'string' },
+          originalFilingRef: { type: 'string' },
+          agencyReplyRef: { type: 'string' },
+          dateLabel: { type: 'string' },
+          rows: { type: 'array', items: { type: 'object' } },
+          questions: { type: 'array', items: { type: 'object' } },
+          openTemplatesView: { type: 'boolean', default: true },
+          downloadHtml: { type: 'boolean', default: false },
+        },
+      },
+      execute: (args) =>
+        api.generateRebuttalMatrix({
+          ...(typeof args.title === 'string' ? { title: args.title } : {}),
+          ...(typeof args.oversightBody === 'string' ? { oversightBody: args.oversightBody } : {}),
+          ...(typeof args.originalFilingRef === 'string'
+            ? { originalFilingRef: args.originalFilingRef }
+            : {}),
+          ...(typeof args.agencyReplyRef === 'string'
+            ? { agencyReplyRef: args.agencyReplyRef }
+            : {}),
+          ...(typeof args.dateLabel === 'string' ? { dateLabel: args.dateLabel } : {}),
+          ...(Array.isArray(args.rows)
+            ? { rows: args.rows as Parameters<AppealCompilerAgentApi['generateRebuttalMatrix']>[0] extends infer T ? T extends { rows?: infer R } ? R : never : never }
+            : {}),
+          ...(Array.isArray(args.questions)
+            ? { questions: args.questions as Parameters<AppealCompilerAgentApi['generateRebuttalMatrix']>[0] extends infer T ? T extends { questions?: infer Q } ? Q : never : never }
+            : {}),
+          ...(typeof args.openTemplatesView === 'boolean'
+            ? { openTemplatesView: args.openTemplatesView }
+            : {}),
+          ...(typeof args.downloadHtml === 'boolean' ? { downloadHtml: args.downloadHtml } : {}),
+        }),
+    },
+    {
+      name: 'appeal_get_portal_web_form_text',
+      description:
+        'Extract clean plain text from the main petition section (optionally with SHA-256 exhibit inventory) and check government portal web-form character caps (4,000 / 5,000 / 55,000 chars).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          includeSummary: { type: 'boolean', default: false },
+          charLimit: {
+            type: 'number',
+            description: 'Character cap (e.g., 4000 for POS Gosuslugi, 5000 for Regulations.gov, 55000 for State Duma).',
+          },
+        },
+      },
+      annotations: { readOnlyHint: true },
+      execute: (args) =>
+        api.getPortalWebFormText({
+          ...(typeof args.sectionId === 'number' && Number.isFinite(args.sectionId)
+            ? { sectionId: args.sectionId }
+            : {}),
+          ...(typeof args.includeSummary === 'boolean'
+            ? { includeSummary: args.includeSummary }
+            : {}),
+          ...(typeof args.charLimit === 'number' && Number.isFinite(args.charLimit)
+            ? { charLimit: args.charLimit }
+            : {}),
+        }),
+    },
   ];
 }
 

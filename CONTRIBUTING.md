@@ -25,6 +25,8 @@ Before making any code or documentation changes, please read:
 4. **Local-First & Zero PII**
    - Never transmit user-selected local files to any server.
    - Never commit real personal data (names, home addresses, phones, emails, or real signature scans) into tests, fixtures, or documentation.
+5. **Human–Agent Feature Parity (`AGENTS.md` Invariant #9)**
+   - Whenever you add or extend a user-facing capability, also expose equivalent commands in `window.__APPEAL_COMPILER_API__`, WebMCP (`src/lib/webMcpBridge.ts`), and local `stdio` MCP (`src/mcp/mcpHandlers.ts` when DOM-free), and sync `AI_AGENT_GUIDE.md`, `public/llms.txt`, and `.agents/skills/*/SKILL.md`.
 
 ## Development Workflow
 
@@ -43,7 +45,7 @@ npm run check
 
 ## Pull Request Checklist
 
-- [ ] All applicable items in the **Change-Impact Synchronization Matrix** (`AGENTS.md`) were completed.
+- [ ] All applicable items in the **Change-Impact Synchronization Matrix** (`AGENTS.md`) were completed, including **Human–Agent Feature Parity** (Browser API, WebMCP, `stdio` MCP, Skills & AI docs).
 - [ ] `npm run check` passes cleanly with zero errors.
 - [ ] Both `?lang=en` and `?lang=ru` (Light & Dark) were verified in a browser for UI changes, and `docs/screenshots/workspace-{en,ru}-{light,dark}.png` were regenerated if the interface changed.
 - [ ] New behavior is covered by unit tests.
