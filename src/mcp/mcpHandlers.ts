@@ -32,6 +32,7 @@ import {
 } from '../lib/rebuttalTemplateBuilder';
 import { buildCustomizedSignatureSheetHtml } from '../lib/signatureSheetBuilder';
 import { inspectCompiledPdfBytes } from '../lib/pdfInspector';
+import { humanizeFileNameForOutline } from '../lib/pdfOutlines';
 
 const SUPPORTED_DOC_EXT_RE = /\.(pdf|docx|txt|md|html|htm|jpg|jpeg|png|webp|bmp)$/i;
 const MAX_INSPECT_PDF_BYTES = 100 * 1024 * 1024;
@@ -41,7 +42,7 @@ function isSupportedDocumentName(name: string): boolean {
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 export const MCP_SERVER_NAME = 'appeal-pdf-compiler-local';
-export const MCP_SERVER_VERSION = '6.3.0';
+export const MCP_SERVER_VERSION = '6.5.2';
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -118,7 +119,7 @@ export const MCP_TOOL_DEFINITIONS = [
   {
     name: 'inspect_project_folder',
     description:
-      'Safely scan a local petition folder (read-only), detect supported files, group Appendices & Signature Sheets, and check existing appeal-project.json.',
+      'Safely scan a local petition folder (read-only), detect supported files with auto-cleaned suggestedOutlineTitle bookmark labels, group Appendices & Signature Sheets, and check existing appeal-project.json.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -131,7 +132,7 @@ export const MCP_TOOL_DEFINITIONS = [
   {
     name: 'build_project_json',
     description:
-      'Generate a valid v6 appeal-project.json configuration with sections, compression modes, exclusions, dossier frame, cloud mirrors, and target portal preset. Optionally writes appeal-project.json into writeToDir.',
+      'Generate a valid v6 appeal-project.json configuration with sections, multi-file composite appendices (files[] with custom outlineTitle PDF bookmarks preserving fileName/relativePath), compression modes, exclusions, dossier frame, cloud mirrors, and target portal preset. Optionally writes appeal-project.json into writeToDir.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -169,6 +170,35 @@ export const MCP_TOOL_DEFINITIONS = [
               inlineHeading: { type: 'string' },
               inlineText: { type: 'string' },
               webUrl: { type: 'string' },
+              outlineTitle: {
+                type: 'string',
+                description: 'Optional custom PDF bookmark title for a single webUrl source.',
+              },
+              files: {
+                type: 'array',
+                description:
+                  'Optional list of local file slots for composite folder sections (preserves fileName/relativePath for auto-relink while allowing clean custom outlineTitle bookmarks).',
+                items: {
+                  type: 'object',
+                  properties: {
+                    fileName: { type: 'string' },
+                    relativePath: { type: 'string' },
+                    outlineTitle: {
+                      type: 'string',
+                      description:
+                        'Custom human-readable PDF bookmark title (never mutates fileName or relativePath).',
+                    },
+                    mode: {
+                      type: 'string',
+                      enum: ['vector', 'smart_images', 'hybrid_p1_vector', 'compress_all', 'vector_text'],
+                    },
+                    bwScan: { type: 'boolean' },
+                    pageRange: { type: 'string' },
+                    excluded: { type: 'boolean' },
+                  },
+                  required: ['fileName'],
+                },
+              },
               mode: { type: 'string', enum: ['vector', 'smart_images', 'hybrid_p1_vector', 'compress_all', 'vector_text'] },
               bwScan: { type: 'boolean' },
               cloudLinks: {
@@ -420,6 +450,7 @@ function executeToolCall(
       const discoveredFiles: Array<{
         relativePath: string;
         fileName: string;
+        suggestedOutlineTitle: string;
         sizeKB: number;
         fileType: string;
         appendixOrderKey: string | null;
@@ -444,6 +475,7 @@ function executeToolCall(
               discoveredFiles.push({
                 relativePath: rel,
                 fileName: entry.name,
+                suggestedOutlineTitle: humanizeFileNameForOutline(entry.name) || entry.name,
                 sizeKB: Math.max(1, Math.round(st.size / 1024)),
                 fileType: detectFileType(entry.name),
                 appendixOrderKey: ord ? `${ord.scheme}:${ord.major}` : null,
@@ -505,13 +537,59 @@ function executeToolCall(
 
           const sources: SectionItem['sources'] = [];
           if (!isDivider) {
-            if (typeof s.webUrl === 'string' && s.webUrl.trim()) {
+            const rawFiles = Array.isArray(s.files)
+              ? s.files.filter(
+                  (f): f is Record<string, unknown> =>
+                    Boolean(f && typeof f === 'object' && typeof (f as Record<string, unknown>).fileName === 'string'),
+                )
+              : [];
+            if (rawFiles.length > 0) {
+              for (const f of rawFiles) {
+                const fName = String(f.fileName).trim();
+                if (!fName) continue;
+                const fType = detectFileType(fName);
+                const fRel =
+                  typeof f.relativePath === 'string' && f.relativePath.trim()
+                    ? f.relativePath.trim()
+                    : fName;
+                const fOutline =
+                  typeof f.outlineTitle === 'string' && f.outlineTitle.trim()
+                    ? f.outlineTitle.trim()
+                    : undefined;
+                sources.push({
+                  id: srcSeq++,
+                  kind: 'missing_file',
+                  file: null,
+                  fileHandle: null,
+                  fileName: fName,
+                  ...(fOutline ? { outlineTitle: fOutline } : {}),
+                  relativePath: fRel,
+                  fileSizeKB: 0,
+                  fileType: fType,
+                  mode:
+                    (f.mode as ProcessingMode) ||
+                    (s.mode as ProcessingMode) ||
+                    (fType === 'docx' || fType === 'text' ? 'vector_text' : fType === 'image' ? 'compress_all' : 'vector'),
+                  bwScan: typeof f.bwScan === 'boolean' ? f.bwScan : Boolean(s.bwScan),
+                  pageRange: typeof f.pageRange === 'string' ? f.pageRange.trim() : '',
+                  inlineHeading: '',
+                  inlineText: '',
+                  ...(f.excluded ? { excluded: true } : {}),
+                  cache: createEmptyCache(),
+                });
+              }
+            } else if (typeof s.webUrl === 'string' && s.webUrl.trim()) {
+              const webOutline =
+                typeof s.outlineTitle === 'string' && s.outlineTitle.trim()
+                  ? s.outlineTitle.trim()
+                  : undefined;
               sources.push({
                 id: srcSeq++,
                 kind: 'web_doc',
                 file: null,
                 fileHandle: null,
                 fileName: String(s.title || 'Web document'),
+                ...(webOutline ? { outlineTitle: webOutline } : {}),
                 fileSizeKB: 0,
                 fileType: 'pdf',
                 mode: (s.mode as ProcessingMode) || 'smart_images',

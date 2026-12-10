@@ -158,6 +158,30 @@ export function buildWebMcpToolDefinitions(
       },
     },
     {
+      name: 'appeal_set_source_outline_title',
+      description:
+        'Set or reset a custom human-readable PDF bookmark subtitle (outlineTitle) for a file or web source inside a multi-file section without changing its physical disk filename or relativePath. Pass an empty string to reset to the auto-cleaned filename.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          sourceId: { type: 'number' },
+          outlineTitle: {
+            type: 'string',
+            description: 'Custom PDF bookmark title, or empty string "" to reset to auto-cleaned default.',
+          },
+        },
+        required: ['sectionId', 'sourceId', 'outlineTitle'],
+      },
+      execute: (args) => {
+        const sectionId = Number(args.sectionId);
+        const sourceId = Number(args.sourceId);
+        const outlineTitle = typeof args.outlineTitle === 'string' ? args.outlineTitle.trim() : '';
+        const ok = api.setSourceOutlineTitle(sectionId, sourceId, outlineTitle);
+        return { ok, sectionId, sourceId, outlineTitle: outlineTitle || null };
+      },
+    },
+    {
       name: 'appeal_compile_pdf',
       description:
         'Compile the current package into a browser-local PDF under the configured portal limit and return size (KB), page count, and SHA-256 digest.',

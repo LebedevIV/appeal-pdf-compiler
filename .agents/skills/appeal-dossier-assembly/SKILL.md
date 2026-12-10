@@ -27,13 +27,13 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
 | Mode | When to Use | Tools / Surface |
 | :--- | :--- | :--- |
 | **Folder + Declarative JSON** | User has a local case folder and runs CLI/IDE agent | Local `stdio` MCP (`npm run mcp`) |
-| **Live Browser Control** | Appeal PDF Compiler is open (online or offline `Appeal_Compiler_Local.html`) | WebMCP (`navigator.modelContext`) or `window.__APPEAL_COMPILER_API__` v1.2.0 |
+| **Live Browser Control** | Appeal PDF Compiler is open (online or offline `Appeal_Compiler_Local.html`) | WebMCP (`navigator.modelContext`, 12 tools) or `window.__APPEAL_COMPILER_API__` v1.3.0 |
 | **Advisory (No Tools)** | User asks from a plain chat window | Read `#appeal-agent-live-state` / `AI_AGENT_GUIDE.md` and emit a ready-to-import `appeal-project.json` |
 
 ## Step-by-Step Procedure
 
 1. **Inspect Folder & Target Portal Cap**
-   - Call `inspect_project_folder({ folderPath, locale })` to inventory supported files (`.pdf`, `.docx`, `.html`, `.md`, `.txt`, images), detect existing `appeal-project.json`, and group Appendices & Signature Sheets.
+   - Call `inspect_project_folder({ folderPath, locale })` to inventory supported files (`.pdf`, `.docx`, `.html`, `.md`, `.txt`, images) with auto-cleaned `suggestedOutlineTitle` bookmark labels (stripping `01_` sort prefixes and `_`), detect existing `appeal-project.json`, and group Appendices & Signature Sheets.
    - Call `list_portal_presets({ locale, region })` (source of truth: `src/data/portalPresets.json`) to confirm exact attachment cap (e.g., `1945` KB for 2 MB State Duma + `55,000`-char text-field cap; `4850` KB for 5 MB EU PETI / FOIA / Russian ministries; `9800` KB for 10 MB Regulations.gov / eOtinish).
 
 2. **Assign Optimal Compression Per Material**
@@ -44,7 +44,7 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
      - Summary table on Page 1 + photo plates on Pages 2..N → `hybrid_p1_vector`.
 
 3. **Generate Valid v6 `appeal-project.json`**
-   - Call `build_project_json({ locale, projectTitle, presetId, targetLimitKB, buildAudience, sections, writeToDir })`.
+   - Call `build_project_json({ locale, projectTitle, presetId, targetLimitKB, buildAudience, sections, writeToDir })`. For multi-file folder appendices, pass `files: [{ fileName, relativePath, outlineTitle, mode, bwScan }]` so clean human-readable PDF bookmarks are written without mutating physical disk filenames (or adjust live via `api.setSourceOutlineTitle(sectionId, sourceId, title)` / WebMCP `appeal_set_source_outline_title`).
    - Mark any section containing citizen personal data or signature sheets with `containsPii: true` so Public (No-PII) builds redact it automatically.
    - For Google Docs / Word drafts without CORS issues, recommend **Google Drive / Yandex.Disk Desktop Sync** or **Rich Clipboard Paste (`+ Paste (Docs/Word)`)** rather than brittle remote URL scraping.
 
@@ -58,6 +58,6 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
 
 ## References (Single Source of Truth)
 
-- `AI_AGENT_GUIDE.md` — Compression matrix, Browser Side-Panel AI 3-tier model, API v1.2.0, and MCP reference.
+- `AI_AGENT_GUIDE.md` — Compression matrix, Browser Side-Panel AI 3-tier model, API v1.3.0, and MCP reference.
 - `src/data/portalPresets.json` — International government portal upload & text-box limits.
 - `methodology/02-institutional-routing.md` & `methodology/en/02-institutional-routing.md` — Routing & portal limits.

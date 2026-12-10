@@ -75,7 +75,11 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
   // Build project JSON into a temp directory and audit privacy
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'appeal-mcp-test-'));
   try {
-    fs.writeFileSync(path.join(tmpDir, 'Appendix 1.txt'), 'Sample exhibit text', 'utf8');
+    fs.writeFileSync(
+      path.join(tmpDir, '01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf'),
+      'Sample exhibit text',
+      'utf8',
+    );
     const buildRes = handleMcpJsonRpcRequest({
       jsonrpc: '2.0',
       id: 11,
@@ -93,6 +97,17 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
               title: 'Main Petition',
               inlineHeading: 'Main Petition',
               inlineText: 'Contact: test-citizen@example.org',
+            },
+            {
+              title: 'Appendix A — Official Replies',
+              files: [
+                {
+                  fileName: '01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf',
+                  relativePath: '01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf',
+                  outlineTitle: 'Ответ мэрии от 18.11.2026 № 27.1-18-3927',
+                  mode: 'vector',
+                },
+              ],
             },
             {
               title: 'Signature Sheets',
@@ -113,6 +128,14 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
     assert.equal(buildPayload.config.settings.targetLimitKB, 4850);
     assert.equal(buildPayload.config.settings.buildAudience, 'public_no_pii');
     assert.equal(buildPayload.config.projectBaseDir, '/Users/citizen/Appeals');
+    assert.equal(
+      buildPayload.config.sections[1].sourcesMeta[0].outlineTitle,
+      'Ответ мэрии от 18.11.2026 № 27.1-18-3927',
+    );
+    assert.equal(
+      buildPayload.config.sections[1].sourcesMeta[0].fileName,
+      '01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf',
+    );
 
     const inspectRes = handleMcpJsonRpcRequest({
       jsonrpc: '2.0',
@@ -127,6 +150,10 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
       (inspectRes?.result as { content: Array<{ text: string }> }).content[0].text,
     );
     assert.equal(inspectPayload.supportedFileCount, 1);
+    assert.equal(
+      inspectPayload.files[0].suggestedOutlineTitle,
+      'Ответ мэрии 18.11.2026 27.1-18-3927',
+    );
     assert.equal(inspectPayload.existingProjectJsonPath, buildPayload.writtenFilePath);
 
     const auditRes = handleMcpJsonRpcRequest({

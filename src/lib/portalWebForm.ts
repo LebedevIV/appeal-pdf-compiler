@@ -8,7 +8,7 @@ import type { SectionItem } from '../types/compiler';
 import {
   buildProjectFileName,
   isChapterDivider,
-  isSectionHiddenByAudience,
+  isSectionMarkedPii,
 } from './compilerLogic';
 
 export type PortalWebFormStatus = 'empty' | 'ok' | 'near_limit' | 'over_limit';
@@ -28,6 +28,80 @@ export interface PortalWebFormReport {
 export interface DualBundleFilenames {
   officialFileName: string;
   publicFileName: string;
+}
+
+export type WebFormTextLimitPresetId = 'auto' | 'pos_4000' | 'regulations_5000' | 'duma_55000' | 'none';
+
+export interface WebFormTextLimitPreset {
+  id: WebFormTextLimitPresetId;
+  maxTextChars: number | null;
+  labelRu: string;
+  labelEn: string;
+  shortLabelRu: string;
+  shortLabelEn: string;
+}
+
+export const WEB_FORM_TEXT_LIMIT_PRESETS: readonly WebFormTextLimitPreset[] = [
+  {
+    id: 'pos_4000',
+    maxTextChars: 4000,
+    labelRu: '4 000 зн. — ПОС Госуслуги / Совет Федерации / Регионы',
+    labelEn: '4,000 chars — POS Gosuslugi / Federation Council / Regional',
+    shortLabelRu: 'ПОС Госуслуги / СФ РФ / Регионы',
+    shortLabelEn: 'POS Gosuslugi / Fed. Council / Regional',
+  },
+  {
+    id: 'regulations_5000',
+    maxTextChars: 5000,
+    labelRu: '5 000 зн. — Regulations.gov / Короткие анкеты',
+    labelEn: '5,000 chars — US Regulations.gov / Short Forms',
+    shortLabelRu: 'Regulations.gov / Короткие анкеты',
+    shortLabelEn: 'Regulations.gov / Short Forms',
+  },
+  {
+    id: 'duma_55000',
+    maxTextChars: 55000,
+    labelRu: '55 000 зн. — Госдума РФ (priemnaya.duma.gov.ru)',
+    labelEn: '55,000 chars — State Duma (priemnaya.duma.gov.ru)',
+    shortLabelRu: 'Госдума РФ',
+    shortLabelEn: 'State Duma',
+  },
+  {
+    id: 'none',
+    maxTextChars: null,
+    labelRu: 'Без лимита (только счётчик знаков)',
+    labelEn: 'No cap (character counter only)',
+    shortLabelRu: 'Без лимита',
+    shortLabelEn: 'No cap',
+  },
+] as const;
+
+export function resolveWebFormTextLimit(params: {
+  overrideId: WebFormTextLimitPresetId;
+  portalPresetMaxChars?: number | null;
+  portalPresetShortLabel?: string;
+  locale: AppLocale;
+}): { maxTextChars: number | null; label: string } {
+  if (params.overrideId === 'auto') {
+    const limit =
+      typeof params.portalPresetMaxChars === 'number' &&
+      Number.isFinite(params.portalPresetMaxChars) &&
+      params.portalPresetMaxChars > 0
+        ? Math.round(params.portalPresetMaxChars)
+        : null;
+    return {
+      maxTextChars: limit,
+      label: params.portalPresetShortLabel || '',
+    };
+  }
+  const found = WEB_FORM_TEXT_LIMIT_PRESETS.find((p) => p.id === params.overrideId);
+  if (!found) {
+    return { maxTextChars: null, label: '' };
+  }
+  return {
+    maxTextChars: found.maxTextChars,
+    label: params.locale === 'en' ? found.shortLabelEn : found.shortLabelRu,
+  };
 }
 
 const NAMED_HTML_ENTITIES: Record<string, string> = {
@@ -154,7 +228,7 @@ export function selectDefaultWebFormSectionId(sections: SectionItem[]): number |
   if (candidates.length === 0) return null;
 
   const nonPiiTextual = candidates.find((s) => {
-    if (isSectionHiddenByAudience(s, 'public_no_pii')) return false;
+    if (isSectionMarkedPii(s)) return false;
     return s.sources.some(
       (src) =>
         !src.excluded &&
@@ -168,7 +242,7 @@ export function selectDefaultWebFormSectionId(sections: SectionItem[]): number |
   });
   if (nonPiiTextual) return nonPiiTextual.id;
 
-  const nonPiiAny = candidates.find((s) => !isSectionHiddenByAudience(s, 'public_no_pii'));
+  const nonPiiAny = candidates.find((s) => !isSectionMarkedPii(s));
   return (nonPiiAny || candidates[0]).id;
 }
 

@@ -9,6 +9,42 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [6.5.2] - 2026-12-10
+
+### Added
+- **Smart Auto-Cleaned & Editable PDF Bookmark Subtitles (`outlineTitle`) for Multi-File Sections (`src/lib/pdfOutlines.ts`, `src/types/compiler.ts`, `src/lib/compilerLogic.ts`, `src/components/SectionCard.tsx`, `src/components/SectionNavDrawer.tsx`, `src/lib/sectionFilter.ts`)**:
+  - Added `humanizeFileNameForOutline()` so multi-file folder appendices automatically strip extensions, leading numeric sort prefixes (`01_`, `02_`, `001_`, `01. `, `01 - `, `01-` — while safely preserving 4-digit years like `2026_...`, statute codes like `59-ФЗ_...`, and reg numbers like `27.1-18-3927`), and replace underscores (`_`) with spaces in compiled PDF `/Outlines` bookmarks and the left **Sections** sidebar.
+  - Added a non-destructive `outlineTitle?: string` field on `SourceItem` / `SerializedSourceMeta` with an inline **PDF bookmark** (`Подзаголовок в PDF:`) editor on every file/web slot inside composite sections (`≥ 2` sources, visible in both Simple and Pro modes) featuring auto-cleaned placeholder preview, 1-click prefill-to-edit (`Pencil`), and 1-click reset (`RotateCcw`), without ever mutating physical disk `fileName` or `relativePath` (keeping folder auto-relink and IndexedDB handle restoration 100% intact).
+  - Full lifecycle integration: round-trips via JSON and invisible `APC1:` PDF templates, survives folder auto-relink, transfers as the new section title on **Extract to section**, is indexed by workspace search, and is audited by `scanPrivacyRisks` (`FZ-152` / GDPR).
+- **External AI Agent, WebMCP & Local `stdio` MCP Support (`src/lib/agentApi.ts`, `src/lib/webMcpBridge.ts`, `src/mcp/mcpHandlers.ts`, `AI_AGENT_GUIDE.md`, `public/llms.txt`, `.agents/skills/appeal-dossier-assembly/SKILL.md`)**:
+  - Upgraded `window.__APPEAL_COMPILER_API__` to **`v1.3.0`**: `getState()` now exposes both `outlineTitle` and `effectiveOutlineTitle` on every source, and added `setSourceOutlineTitle(sectionId, sourceId, outlineTitle)`.
+  - Added the **12th progressive WebMCP tool** (`appeal_set_source_outline_title`).
+  - Upgraded local `stdio` MCP (`v6.5.2`): `inspect_project_folder` now returns `suggestedOutlineTitle` per discovered file, and `build_project_json` now supports multi-file composite sections via `files[]` with per-file `relativePath` and custom `outlineTitle`.
+
+## [6.5.1] - 2026-12-10
+
+### Changed
+- **Bottom-Docked Compile Footer & Clarified `Additional Export` Drawer (`src/components/CompileControlRail.tsx`, `src/lib/uiMode.ts`)**:
+  - Moved the static Compile / Download / Open PDF + Live Size Budget dock to the **bottom** of the right column so users follow a natural top-to-bottom workflow: configure `2. Size Budget & Settings` at the top (aligned with `1. Package Structure`), then export at the bottom.
+  - Renamed the Pro-only collapsible drawer to **Additional Export** (`Дополнительный экспорт`) and grouped all three specialized multi-file export actions inside it with unambiguous action verbs (**Compile 2 PDFs: Official + No PII**, **Split into Volumes**, **Export Release ZIP**); hidden completely in **Simple** mode for a distraction-free 1-PDF experience.
+- **Visual PII Redaction Override Over Legal Notice Placeholder (`src/lib/compilerLogic.ts`, `src/lib/preflightCheck.ts`, `src/components/SectionCard.tsx`, `src/components/RedactionModal.tsx`)**:
+  - Signature sheets and PII-marked sections continue to default safely to a 1-page statutory privacy placeholder (`ФЗ № 152-ФЗ / GDPR`) in `Public (No PII)` builds (zero accidental leak risk).
+  - Once a user draws at least 1 burn-in **Redact PII** (`Замазка ПДн`) box on **every** active image/PDF source in a PII-marked section, Public builds automatically render those permanently burned-in redacted pages instead of the placeholder (with clear status badges and a `partial_pii_redactions` pre-flight safety guard if only some files are redacted).
+  - Exposed the **Redact PII** button directly on PII-marked image/PDF sections even in Simple mode.
+- **Linked Companion Campaign Repository**: Added direct links to [`github.com/LebedevIV/sim-regulation-russia`](https://github.com/LebedevIV/sim-regulation-russia) across the bilingual Reference Case Study, both READMEs, and `/llms.txt`.
+
+### Fixed
+- **Cross-Origin iFrame Folder Relink (`src/lib/handleVault.ts`, `src/App.tsx`)**: Detected cross-origin iframe environments (such as Google AI Studio Preview) where Chromium blocks `FileSystemHandle.requestPermission()` with `SecurityError`, hiding the non-functional *"Restore access (1 click)"* button in iframe sandboxes (leaving the working *"Auto-relink from folder"* `<input webkitdirectory>` flow) while preserving real 1-click handle restoration on `localhost`, HTTPS, PWA, and standalone offline HTML.
+
+## [6.5.0] - 2026-12-09
+
+### Added
+- **4,000-Character POS Gosuslugi / Federation Council / Regional Portal Preset & Web-Form Cap Switcher (`src/data/portalPresets.json`, `src/lib/portalWebForm.ts`, `src/components/PortalWebFormHelper.tsx`)**:
+  - Added the `ru_pos_5mb` portal preset (**POS Gosuslugi / Federation Council / Regional Portals — 5 MB, 4,000-char text box**) to the open community preset catalog (`src/data/portalPresets.json`, also served automatically via MCP `list_portal_presets`).
+  - Added a 1-click **Field Cap** dropdown right inside the **Portal Web-Form Plain Text** tab (`Auto` / `4,000 chars — POS Gosuslugi & Federation Council` / `5,000 chars — Regulations.gov` / `55,000 chars — State Duma` / `No cap`), allowing users to prepare tailored 4,000-char or 5,000-char submissions for secondary portals without changing their 2 MB PDF compression target.
+- **Verified Reference Case Study (`examples/case-study-sim-regulation/README.ru.md` & `README.md`)**:
+  - Added a bilingual real-world showcase documenting the federal legislative initiative on e-scooter (kicksharing) regulation (`State Duma Reg. No. вх2.8-15-324522 of 07.12.2026`, routed same-day to the Transport Committee, `No. 2.8-15-41207`): `< 1.95 MB` vector + Smart Compress packaging of 127-scooter photo tables, 1-bit B&W signature sheets, `Page-1 Dossier Header Frame`, Dual Official/Public No-PII bundle, and 47,500 / 3,720-char web-form fitting for State Duma & POS Gosuslugi.
+
 ## [6.4.1] - 2026-12-09
 
 ### Added

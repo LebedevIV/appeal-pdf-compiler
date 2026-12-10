@@ -18,11 +18,13 @@ export interface UiModeFeatureFlags {
   showAdvancedSourceControls: boolean;
   /** Show manual px/JPEG sliders, PDF template embed checkbox, base disk path, custom CORS proxy, and size breakdown bar */
   showAdvancedCompileControls: boolean;
-  /** Show Build Mode (Compressed/Master), Build Audience (Official/Public), Dual Bundle, and Multi-Volume Split controls */
+  /** Show Dual Bundle ("Compile 2 PDFs: Official + No PII") inside Pro Additional Export drawer */
+  showDualBundleAction: boolean;
+  /** Show Pro Build Mode (Compressed/Master), Build Audience (Official/Public), and Additional Export drawer */
   showDualAndVolumeActions: boolean;
   /** Show 1-click Offline Release ZIP packager button */
   showReleaseZipExport: boolean;
-  /** Show Visual Canvas PII Redaction editor button on image/PDF sources */
+  /** Show Visual Canvas PII Redaction editor button on all image/PDF sources (PII-marked sections also expose it in Simple mode) */
   showRedactionTools: boolean;
   /** Show quick Verify PDF (SHA-256) shortcut in top project bar */
   showPdfInspectorShortcut: boolean;
@@ -49,6 +51,7 @@ export function getUiModeFeatures(mode: UiMode): UiModeFeatureFlags {
     showAdvancedSectionControls: isPro,
     showAdvancedSourceControls: isPro,
     showAdvancedCompileControls: isPro,
+    showDualBundleAction: isPro,
     showDualAndVolumeActions: isPro,
     showReleaseZipExport: isPro,
     showRedactionTools: isPro,

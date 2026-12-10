@@ -89,6 +89,7 @@ export function matchesSectionFilter(
 
   for (const src of sec.sources) {
     if (src.fileName) haystackParts.push(src.fileName);
+    if (src.outlineTitle) haystackParts.push(src.outlineTitle);
     if (src.relativePath) haystackParts.push(src.relativePath);
     if (src.absolutePath) haystackParts.push(src.absolutePath);
     if (src.sourceUrl) haystackParts.push(src.sourceUrl);

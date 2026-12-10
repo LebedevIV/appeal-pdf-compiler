@@ -156,16 +156,94 @@ export function isSectionAutoDetectedPii(sec: SectionItem | null | undefined): b
   return sec.containsPii === undefined && isSignatureSheetSection(sec);
 }
 
+export type SectionPublicRedactionState =
+  | 'not_pii'
+  | 'placeholder'
+  | 'partial_redactions'
+  | 'visually_redacted';
+
+export interface SectionPublicRedactionSummary {
+  state: SectionPublicRedactionState;
+  activeCount: number;
+  redactedSourceCount: number;
+  totalBoxes: number;
+}
+
 /**
- * Returns true if a section will be redacted/omitted in the selected build audience
- * (`public_no_pii` hides all PII-marked sections without altering manual exclude toggles).
+ * Classifies how a section behaves in `public_no_pii` builds:
+ * - `not_pii`: regular public section rendered normally
+ * - `placeholder`: PII-marked section with 0 visual redaction boxes -> replaced by 1-page legal notice (safest default)
+ * - `partial_redactions`: PII-marked section where only SOME active sources have redaction boxes -> STILL replaced by notice page to prevent accidental PII leaks
+ * - `visually_redacted`: PII-marked section where EVERY active source is an image/PDF with >= 1 visual redaction box -> rendered in public PDF with permanently burned-in black boxes
+ */
+export function getSectionPublicRedactionState(
+  sec: SectionItem | null | undefined,
+): SectionPublicRedactionSummary {
+  if (!sec || !isSectionMarkedPii(sec)) {
+    return {
+      state: 'not_pii',
+      activeCount: 0,
+      redactedSourceCount: 0,
+      totalBoxes: 0,
+    };
+  }
+  const activeSources = sec.sources.filter((s) => !s.excluded);
+  if (activeSources.length === 0) {
+    return {
+      state: 'placeholder',
+      activeCount: 0,
+      redactedSourceCount: 0,
+      totalBoxes: 0,
+    };
+  }
+  let redactedSourceCount = 0;
+  let totalBoxes = 0;
+  for (const src of activeSources) {
+    const boxes = src.redactions?.length ?? 0;
+    const supportsVisualRedaction =
+      (src.fileType === 'image' || src.fileType === 'pdf') &&
+      (src.kind === 'file' || src.kind === 'web_doc');
+    if (supportsVisualRedaction && boxes > 0) {
+      redactedSourceCount += 1;
+      totalBoxes += boxes;
+    }
+  }
+  if (redactedSourceCount === 0) {
+    return {
+      state: 'placeholder',
+      activeCount: activeSources.length,
+      redactedSourceCount: 0,
+      totalBoxes: 0,
+    };
+  }
+  if (redactedSourceCount === activeSources.length) {
+    return {
+      state: 'visually_redacted',
+      activeCount: activeSources.length,
+      redactedSourceCount,
+      totalBoxes,
+    };
+  }
+  return {
+    state: 'partial_redactions',
+    activeCount: activeSources.length,
+    redactedSourceCount,
+    totalBoxes,
+  };
+}
+
+/**
+ * Returns true if a section will be replaced by a 1-page legal placeholder (or omitted)
+ * in the selected build audience (`public_no_pii` hides PII-marked sections by default,
+ * UNLESS every active image/PDF source in the section carries visual burn-in redactions).
  */
 export function isSectionHiddenByAudience(
   sec: SectionItem | null | undefined,
   buildAudience: BuildAudience = 'official',
 ): boolean {
   if (!sec || buildAudience !== 'public_no_pii') return false;
-  return isSectionMarkedPii(sec);
+  if (!isSectionMarkedPii(sec)) return false;
+  return getSectionPublicRedactionState(sec).state !== 'visually_redacted';
 }
 
 export function countPiiSections(sections: SectionItem[]): {
@@ -1475,7 +1553,8 @@ export function extractSourceToSection(
   const derivedTitle =
     extractedSrc.kind === 'inline_text'
       ? extractedSrc.inlineHeading.trim() || (isEn ? 'Text Section' : 'Текстовый раздел')
-      : (extractedSrc.fileName || (isEn ? 'New Section' : 'Новый раздел')).replace(/\.[^.]+$/, '');
+      : extractedSrc.outlineTitle?.trim() ||
+        (extractedSrc.fileName || (isEn ? 'New Section' : 'Новый раздел')).replace(/\.[^.]+$/, '');
 
   const createdId = allocateSecId();
   const isSignatureSheet = isSignatureSheetName(derivedTitle);
@@ -2096,7 +2175,9 @@ export function scanPrivacyRisks(
     }
     const titleAndFiles = [
       sec.title,
-      ...includedSources.map((s) => `${s.fileName} ${s.relativePath || ''}`),
+      ...includedSources.map(
+        (s) => `${s.fileName} ${s.outlineTitle || ''} ${s.relativePath || ''}`,
+      ),
     ].join(' ');
 
     if (sec.containsPii !== false && (sec.containsPii === true || signSheetRe.test(titleAndFiles))) {
@@ -2118,9 +2199,12 @@ export function scanPrivacyRisks(
     const inlineCorpus = [
       sec.bannerNote || '',
       ...includedSources.map((s) => {
+        const outlinePart = s.outlineTitle?.trim() || '';
         if (s.kind === 'inline_text') return `${s.inlineHeading}\n${s.inlineText}`;
-        if (s.kind === 'web_doc' && s.cache.extractedText) return s.cache.extractedText;
-        return '';
+        if (s.kind === 'web_doc' && s.cache.extractedText) {
+          return outlinePart ? `${outlinePart}\n${s.cache.extractedText}` : s.cache.extractedText;
+        }
+        return outlinePart;
       }),
     ]
       .filter((chunk) => chunk.trim().length > 0)
@@ -2813,6 +2897,9 @@ export function serializeProjectConfig(
       sourcesMeta: s.sources.map((src) => ({
         kind: src.kind,
         fileName: src.fileName,
+        ...(src.outlineTitle && src.outlineTitle.trim()
+          ? { outlineTitle: src.outlineTitle.trim() }
+          : {}),
         ...(src.relativePath ? { relativePath: normalizeRelativePath(src.relativePath) } : {}),
         ...(src.absolutePath && src.absolutePath.trim()
           ? { absolutePath: src.absolutePath.trim() }
@@ -2932,6 +3019,11 @@ function normalizeImportedSourceEntry(
   const rawRelPath = readFirstString(rawEntry, ['relativePath', 'path', 'filePath']) || '';
   const normRel = rawRelPath ? normalizeRelativePath(rawRelPath) : '';
   const explicitFileName = readFirstNonEmptyString(rawEntry, ['fileName', 'filename', 'name']);
+  const rawOutlineTitle = readFirstNonEmptyString(rawEntry, [
+    'outlineTitle',
+    'bookmarkTitle',
+    'displayTitle',
+  ]);
   const derivedFileName = explicitFileName || (normRel ? normRel.split('/').pop() || '' : '');
   const detectedOrientation = normalizeDetectedOrientation(rawEntry.detectedOrientation);
   const sourcePageOrientation = normalizeSourceOrientation(
@@ -3031,6 +3123,7 @@ function normalizeImportedSourceEntry(
         file: null,
         fileHandle: null,
         fileName: derivedFileName || webDefaultName,
+        ...(rawOutlineTitle ? { outlineTitle: rawOutlineTitle } : {}),
         fileSizeKB: 0,
         fileType: inferredType,
         mode: modeInfo.mode,
@@ -3117,6 +3210,7 @@ function normalizeImportedSourceEntry(
       file: null,
       fileHandle: null,
       fileName,
+      ...(rawOutlineTitle ? { outlineTitle: rawOutlineTitle } : {}),
       relativePath: normRel || fileName,
       ...(absolutePath ? { absolutePath } : {}),
       fileSizeBytes: sizeBytes,

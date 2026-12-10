@@ -471,12 +471,13 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               </li>
               <li>
                 <strong className="text-slate-900">
-                  Portal Web-Form Plain Text Helper (55,000 / 5,000-Char Counter)
+                  Portal Web-Form Plain Text Helper (55,000 / 4,000 / 5,000-Char Counter)
                 </strong>{' '}
                 — Section 3 automatically extracts clean unformatted text from your main petition
                 (DOCX, HTML, PDF, Google Doc, or text block), appends the SHA-256 exhibit inventory,
-                tracks exact remaining characters against the selected portal cap, and copies the
-                result in 1 click.
+                lets you switch field-cap presets in 1 click (55,000 State Duma, 4,000 POS
+                Gosuslugi / Federation Council / Regional portals, 5,000 Regulations.gov), tracks
+                exact remaining characters, and copies the result in 1 click.
               </li>
               <li>
                 <strong className="text-slate-900">
@@ -596,13 +597,15 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               </li>
               <li>
                 <strong className="text-slate-900">
-                  Помощник текста веб-анкеты и авторазбиение на тома (Том 1 из N)
+                  Помощник текста веб-анкеты (55 000 / 4 000 / 5 000 зн.) и авторазбиение на тома
                 </strong>{' '}
                 — во вкладке <em>«Веб-анкета»</em> блока результатов извлекается чистый текст
-                основного обращения со счётчиком символов (55 000 зн. Госдумы и др.) и SHA-256
-                описью. Для сверхбольших досье нажмите <strong>«На тома ≤ лимит»</strong> — пакет
-                разобьётся на последовательные тома <code className="font-mono">Том_1_из_N.pdf</code>{' '}
-                с общей сводной SHA-256 описью.
+                основного обращения с переключателем лимитов поля (<strong>55 000 зн.</strong>{' '}
+                Госдума РФ, <strong>4 000 зн.</strong> ПОС Госуслуги / Совет Федерации / Регионы,{' '}
+                <strong>5 000 зн.</strong> Regulations.gov) и SHA-256 описью. Для сверхбольших
+                досье нажмите <strong>«На тома ≤ лимит»</strong> — пакет разобьётся на
+                последовательные тома <code className="font-mono">Том_1_из_N.pdf</code> с общей
+                сводной SHA-256 описью.
               </li>
               <li>
                 <strong className="text-slate-900">
@@ -762,8 +765,9 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   accessible <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code> controls, progressive{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  11 tools), and <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.2.0</code>: compile, Dual Bundle, Multi-Volume,{' '}
+                  12 tools), and <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.3.0</code>: compile, Dual Bundle, Multi-Volume,{' '}
+                  <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
                   <code className="font-mono">exportReleaseZip</code>,{' '}
                   <code className="font-mono">inspectCurrentPdf</code>).
@@ -822,8 +826,9 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code>, прогрессивный{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  11 инструментов) и <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.2.0</code>: компиляция, оба PDF, тома,{' '}
+                  12 инструментов) и <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.3.0</code>: компиляция, оба PDF, тома,{' '}
+                  <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
                   <code className="font-mono">exportReleaseZip</code>,{' '}
                   <code className="font-mono">inspectCurrentPdf</code>).

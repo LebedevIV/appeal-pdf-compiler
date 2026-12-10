@@ -76,14 +76,14 @@ When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Ope
      - Tabbed Section 3 results: `results-tab-preview`, `results-tab-sha`, `results-tab-webform`.
      - Section tools: `section-mirrors-summary-bar`, visual redaction trigger (`Redact PII` / `Замазка ПДн`).
 3. **Tier 3 — Structured Tool Calling (`WebMCP` + `window.__APPEAL_COMPILER_API__`):**
-   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **11 structured tools** (`appeal_get_state`, `appeal_get_manifest`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_toggle_section`, `appeal_compile_pdf`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`). On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
+   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **12 structured tools** (`appeal_get_state`, `appeal_get_manifest`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_compile_pdf`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`). On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
    - **Direct Page Bridge**: Agents with page-script execution can call `window.__APPEAL_COMPILER_API__` directly (see Section 3 below).
 
 ---
 
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
-Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.2.0"`).
+Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.3.0"`).
 
 ### Available Methods
 
@@ -132,8 +132,10 @@ api.addChapterDivider({
   includeToc: true,
 });
 
-// 5. Mark PII sections, apply visual PII redaction boxes, or exclude sections/sources
+// 5. Mark PII sections, edit PDF bookmark subtitles, apply visual PII redaction boxes, or exclude sections/sources
 api.setSectionContainsPii(appendixId, true);  // redacted automatically in 'public_no_pii' mode
+api.setSourceOutlineTitle(sectionId, sourceId, 'Ответ мэрии от 18.11.2026 № 27.1-18-3927');
+// ^ custom level-3 PDF bookmark & sidebar label without altering disk fileName/relativePath (pass '' to reset to auto-cleaned default)
 api.setSourceRedactions(sectionId, sourceId, [
   { id: 'r1', page: 1, x: 0.1, y: 0.8, w: 0.35, h: 0.08, label: 'Phone number' },
 ]); // burned irreversibly into pixels during 'public_no_pii' builds (Official PDF stays untouched)
@@ -173,7 +175,7 @@ api.setView('templates');
 
 ### Declarative Workflow (Zero Browser Automation Needed)
 
-An AI agent running in a terminal (without a browser) can also generate a valid **`appeal-project.json`** (v6 format) inside the user's local case folder specifying `settings`, ordered `sections`, `relativePath` bindings, per-source `mode` (`smart_images`, `vector`, `compress_all`), `bwScan: true` for signature sheets, `pageOrientation`, `rotation`, `excluded` flags, and `cloudLinks`. When the user clicks **Open folder** in Appeal PDF Compiler, the app auto-detects `appeal-project.json`, binds all local files automatically, and is ready for 1-click compilation (`Ctrl+Enter`).
+An AI agent running in a terminal (without a browser) can also generate a valid **`appeal-project.json`** (v6 format) inside the user's local case folder specifying `settings`, ordered `sections`, `relativePath` bindings, custom `outlineTitle` PDF bookmark labels (while keeping `fileName`/`relativePath` untouched for auto-relink; omitted `outlineTitle` auto-strips leading sort prefixes like `01_` and converts `_` to spaces), per-source `mode` (`smart_images`, `vector`, `compress_all`), `bwScan: true` for signature sheets, `pageOrientation`, `rotation`, `excluded` flags, and `cloudLinks`. When the user clicks **Open folder** in Appeal PDF Compiler, the app auto-detects `appeal-project.json`, binds all local files automatically, and is ready for 1-click compilation (`Ctrl+Enter`).
 
 ---
 
@@ -184,7 +186,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 > **Reference Standard — Clean Separation of Browser AI vs. Local `stdio` MCP:**
 > 1. **Not started on port `3000`:** Running `npm run dev` or `npm start` **never** starts MCP over HTTP/TCP. Exposing zero mutating localhost HTTP endpoints prevents any malicious browser tab from controlling local files via cross-site `localhost` CSRF.
 > 2. **Works completely independently:** Your desktop/IDE AI client launches `npm run mcp` as a child process over `stdin`/`stdout` (zero open network ports) — it works even when the web server on port `3000` is stopped.
-> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` + `window.__APPEAL_COMPILER_API__` v1.2.0**), requiring zero Node.js and zero server.
+> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` + `window.__APPEAL_COMPILER_API__` v1.3.0**), requiring zero Node.js and zero server.
 
 ### MCP Client Configuration Example
 
@@ -208,8 +210,8 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 | :--- | :--- |
 | `list_portal_presets` | Returns the open community international portal preset catalog (`RU / EU / US / UK / KZ / GLOBAL` from `src/data/portalPresets.json`) with exact KB caps and text-field limits. |
 | `recommend_compression_strategy` | Recommends the optimal mode (`vector`, `smart_images`, `bwScan` 1-bit Flate, `hybrid_p1_vector`, `compress_all`) for a given exhibit type (signature sheet, stamped scan, illustrated PDF, HTML/DOCX table, photo). |
-| `inspect_project_folder` | Scans a local case folder, classifies files/subfolders into ordered sections (main appeal, signature sheets, appendices A–Z / А–Я / 1–N), and surfaces any existing `appeal-project.json`. |
-| `build_project_json` | Generates a valid v6 `appeal-project.json` ready to drop into the studio (with portal preset, ordered sections, compression flags, excluded flags, and cloud mirror links). |
+| `inspect_project_folder` | Scans a local case folder, returns each supported file with an auto-cleaned `suggestedOutlineTitle` (stripping `01_` prefixes and `_`), classifies Appendices & Signature Sheets, and surfaces any existing `appeal-project.json`. |
+| `build_project_json` | Generates a valid v6 `appeal-project.json` ready to drop into the studio — including multi-file composite sections via `files[]` with per-file `relativePath` and custom `outlineTitle` PDF bookmarks, portal preset, compression flags, excluded flags, and cloud mirror links. |
 | `audit_project_privacy` | Audits a project JSON against PII/privacy rules (`scanPrivacyRisks`) before public open-source release (flags signature sheets, emails, phones, apartment numbers). |
 | `generate_rebuttal_matrix_html` | Generates a printable A4 Landscape **Second-Wave Anti-Brushoff Rebuttal Matrix** (`rebuttal_brushoff_matrix.html`) in `en` or `ru` with 4-column claim-vs-fact rebuttal rows and closed `Q1–QN` questions. |
 | `generate_signature_sheets_html` | Generates the standalone offline **Two-Tier Signature Sheet + Title Summary Registry** HTML (`universal_signature_sheets.html`) in `en` or `ru`. |

@@ -208,7 +208,7 @@ async function generateStandaloneHtmlInternal(): Promise<string> {
         featureList: [
           '100% offline single-file HTML execution (zero Node.js, zero server, zero uploads)',
           'Browser-Native AI Layer: JSON-LD passport + privacy-safe #appeal-agent-live-state JSON',
-          'Progressive WebMCP (navigator.modelContext, 11 tools) + window.__APPEAL_COMPILER_API__ v1.2.0',
+          'Progressive WebMCP (navigator.modelContext, 12 tools) + window.__APPEAL_COMPILER_API__ v1.3.0',
           'Vector HTML/DOCX rendering, 1-bit B&W Flate scans, Smart Compress, visual PII redaction, Release ZIP, and local SHA-256 verifier',
         ],
       },

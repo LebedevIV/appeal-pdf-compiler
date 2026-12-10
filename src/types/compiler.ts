@@ -99,6 +99,8 @@ export interface SourceItem {
   file: File | null;
   fileHandle: FileSystemFileHandle | null;
   fileName: string;
+  /** Optional custom bookmark/subtitle shown in compiled PDF outlines & left navigation (never mutates fileName/relativePath) */
+  outlineTitle?: string;
   relativePath?: string;
   /** Optional absolute OS path when provided via local desktop/MCP/JSON metadata */
   absolutePath?: string;
@@ -249,6 +251,7 @@ export interface PrivacyRisk {
 export interface SerializedSourceMeta {
   kind: 'file' | 'inline_text' | 'missing_file' | 'web_doc';
   fileName: string;
+  outlineTitle?: string;
   relativePath?: string;
   absolutePath?: string;
   fileSizeBytes?: number;

@@ -39,6 +39,7 @@ import {
   isChapterDivider,
   isGenericSignatureSheetTitle,
   isSectionCompilable,
+  isSectionMarkedPii,
   isSignatureSheetName,
   isSourceCompilable,
   matchFilesToMissingSlots,
@@ -57,6 +58,7 @@ import {
   sortAppendixSectionsInPlace,
 } from './lib/compilerLogic';
 import {
+  canRequestHandlePermission,
   collectFilesFromDirectoryHandle,
   collectFilesFromInputList,
   collectProjectJsonFilesFromDirectoryHandle,
@@ -1208,6 +1210,7 @@ export default function App() {
   }> => {
     let restoredCount = 0;
     let hasStoredButNeedsGesture = false;
+    const canPrompt = canRequestHandlePermission();
 
     // 1. Try per-file saved handles from IndexedDB
     const afterFileHandles = await Promise.all(
@@ -1220,7 +1223,7 @@ export default function App() {
             if (!handle) return src;
             const allowed = await verifyHandlePermission(handle, requestPermission);
             if (!allowed) {
-              hasStoredButNeedsGesture = true;
+              if (canPrompt) hasStoredButNeedsGesture = true;
               return src;
             }
             try {
@@ -1266,7 +1269,7 @@ export default function App() {
             remainingMissing = matched.remainingMissingCount;
             finalSections = matched.sections;
           }
-        } else {
+        } else if (canPrompt) {
           hasStoredButNeedsGesture = true;
         }
       }
@@ -1281,6 +1284,11 @@ export default function App() {
   };
 
   const handleRestoreSavedHandles = async () => {
+    if (!canRequestHandlePermission()) {
+      setHasRestorableHandles(false);
+      folderRelinkInputRef.current?.click();
+      return;
+    }
     const res = await restoreHandlesForSections(sections, true);
     setSections(res.nextSections);
     probeAndStoreOrientations(res.nextSections.flatMap((sec) => sec.sources));
@@ -2400,10 +2408,15 @@ export default function App() {
                   `Проект восстановлен из ${originLabel}${legacyNote}: автоподключено ${autoRestore.restoredCount} файлов, осталось привязать ${autoRestore.remainingMissing} (нажмите «Автопривязать из папки»).`,
                   `Project restored from ${originLabel}${legacyNote}: reconnected ${autoRestore.restoredCount} file(s), ${autoRestore.remainingMissing} awaiting relink (click "Auto-relink from folder").`,
                 )
-              : t(
-                  `Проект восстановлен из ${originLabel}${legacyNote}. Структура извлечена; ожидают привязки ${autoRestore.remainingMissing} локальных файлов — нажмите «Автопривязать из папки» или «Восстановить доступ».`,
-                  `Project restored from ${originLabel}${legacyNote}. Structure extracted; ${autoRestore.remainingMissing} local file(s) awaiting relink — click "Auto-relink from folder" or "Restore access".`,
-                ),
+              : autoRestore.hasStoredButNeedsGesture
+                ? t(
+                    `Проект восстановлен из ${originLabel}${legacyNote}. Структура извлечена; ожидают привязки ${autoRestore.remainingMissing} локальных файлов — нажмите «Автопривязать из папки» или «Восстановить доступ».`,
+                    `Project restored from ${originLabel}${legacyNote}. Structure extracted; ${autoRestore.remainingMissing} local file(s) awaiting relink — click "Auto-relink from folder" or "Restore access".`,
+                  )
+                : t(
+                    `Проект восстановлен из ${originLabel}${legacyNote}. Структура извлечена; ожидают привязки ${autoRestore.remainingMissing} локальных файлов — нажмите «Автопривязать из папки».`,
+                    `Project restored from ${originLabel}${legacyNote}. Structure extracted; ${autoRestore.remainingMissing} local file(s) awaiting relink — click "Auto-relink from folder".`,
+                  ),
           );
         }
       } else {
@@ -3720,6 +3733,15 @@ export default function App() {
       handleUpdateSource(sectionId, sourceId, { excluded: excluded ? true : undefined });
       return true;
     },
+    setSourceOutlineTitle: (sectionId, sourceId, outlineTitle) => {
+      const sec = sectionsRef.current.find((s) => s.id === sectionId);
+      if (!sec || !sec.sources.some((src) => src.id === sourceId)) return false;
+      const trimmed = typeof outlineTitle === 'string' ? outlineTitle.trim() : '';
+      handleUpdateSource(sectionId, sourceId, {
+        outlineTitle: trimmed || undefined,
+      });
+      return true;
+    },
     setSourceRedactions: (sectionId, sourceId, rects) => {
       const sec = sectionsRef.current.find((s) => s.id === sectionId);
       if (!sec || !sec.sources.some((src) => src.id === sourceId)) return false;
@@ -3887,6 +3909,8 @@ export default function App() {
       setSectionContainsPii: (id, pii) => agentBridgeRef.current!.setSectionContainsPii(id, pii),
       setSourceExcluded: (secId, srcId, excl) =>
         agentBridgeRef.current!.setSourceExcluded(secId, srcId, excl),
+      setSourceOutlineTitle: (secId, srcId, title) =>
+        agentBridgeRef.current!.setSourceOutlineTitle(secId, srcId, title),
       setSourceRedactions: (secId, srcId, rects) =>
         agentBridgeRef.current!.setSourceRedactions(secId, srcId, rects),
       enableAll: () => agentBridgeRef.current!.enableAll(),
@@ -4284,6 +4308,11 @@ export default function App() {
           redactionTarget !== null
             ? sections.find((s) => s.id === redactionTarget.sectionId)?.title ?? ''
             : ''
+        }
+        isSectionPii={
+          redactionTarget !== null
+            ? isSectionMarkedPii(sections.find((s) => s.id === redactionTarget.sectionId))
+            : false
         }
         source={
           redactionTarget !== null

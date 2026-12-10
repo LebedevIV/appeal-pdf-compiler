@@ -28,6 +28,7 @@ import {
   isSourceExcluded,
   normalizePageRotation,
 } from './compilerLogic';
+import { formatSourceOutlineTitle } from './pdfOutlines';
 import { buildPreflightReport, type PreflightReport } from './preflightCheck';
 import type { UiMode } from './uiMode';
 
@@ -37,6 +38,10 @@ export interface AgentSourceSummary {
   id: number;
   kind: SectionItem['sources'][number]['kind'];
   fileName: string;
+  /** Explicit user/agent PDF bookmark subtitle override (empty if using auto-cleaned default) */
+  outlineTitle?: string;
+  /** Final bookmark title that will appear in PDF /Outlines for composite sections */
+  effectiveOutlineTitle: string;
   fileSizeKB: number;
   fileType: SectionItem['sources'][number]['fileType'];
   mode: SectionItem['sources'][number]['mode'];
@@ -286,6 +291,7 @@ export interface AppealCompilerAgentApi {
   setSectionExcluded: (sectionId: number, excluded: boolean) => boolean;
   setSectionContainsPii: (sectionId: number, containsPii: boolean) => boolean;
   setSourceExcluded: (sectionId: number, sourceId: number, excluded: boolean) => boolean;
+  setSourceOutlineTitle: (sectionId: number, sourceId: number, outlineTitle: string) => boolean;
   setSourceRedactions: (sectionId: number, sourceId: number, rects: RedactionRect[]) => boolean;
   enableAll: () => void;
   reorderSection: (fromIndex: number, toIndex: number) => boolean;
@@ -311,7 +317,7 @@ export interface AppealCompilerAgentApi {
   redo: () => boolean;
 }
 
-export const AGENT_API_VERSION = '1.2.0';
+export const AGENT_API_VERSION = '1.3.0';
 
 export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
   const presets = getPortalPresets(locale).map((p) => ({
@@ -385,6 +391,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'setSectionExcluded(sectionId, excluded)',
       'setSectionContainsPii(sectionId, containsPii)',
       'setSourceExcluded(sectionId, sourceId, excluded)',
+      'setSourceOutlineTitle(sectionId, sourceId, outlineTitle)',
       'setSourceRedactions(sectionId, sourceId, rects)',
       'enableAll()',
       'reorderSection(fromIndex, toIndex)',
@@ -478,10 +485,14 @@ export function buildAgentStateSnapshot(params: {
       showCloudPanel: sec.showCloudPanel,
       cloudLinksCount: sec.cloudLinks.filter((l) => l.url.trim().length > 0).length,
       lastSectionKB: sec.lastSectionKB,
-      sources: sec.sources.map((src) => ({
+      sources: sec.sources.map((src, srcIdx) => ({
         id: src.id,
         kind: src.kind,
         fileName: src.fileName,
+        ...(src.outlineTitle && src.outlineTitle.trim()
+          ? { outlineTitle: src.outlineTitle.trim() }
+          : {}),
+        effectiveOutlineTitle: formatSourceOutlineTitle(src, srcIdx, locale),
         fileSizeKB: src.fileSizeKB,
         fileType: src.fileType,
         mode: src.mode,

@@ -15,10 +15,10 @@ import {
 function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
   const calls: string[] = [];
   const api = {
-    version: '1.2.0',
+    version: '1.3.0',
     getManifest: () => {
       calls.push('getManifest');
-      return { apiVersion: '1.2.0' } as never;
+      return { apiVersion: '1.3.0' } as never;
     },
     getState: () => {
       calls.push('getState');
@@ -40,6 +40,10 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
     },
     setSectionContainsPii: (id: number, pii: boolean) => {
       calls.push(`setSectionContainsPii:${id}:${pii}`);
+      return true;
+    },
+    setSourceOutlineTitle: (secId: number, srcId: number, title: string) => {
+      calls.push(`setSourceOutlineTitle:${secId}:${srcId}:${title}`);
       return true;
     },
     compile: async () => {
@@ -90,13 +94,18 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'registerTool');
-  assert.equal(res.registeredCount, 11);
-  assert.equal(registered.length, 11);
+  assert.equal(res.registeredCount, 12);
+  assert.equal(registered.length, 12);
 
   const byName = new Map(registered.map((t) => [t.name, t]));
   await byName.get('appeal_set_ui_mode')!.execute({ mode: 'simple' });
   await byName.get('appeal_set_settings')!.execute({ targetLimitKB: 50, buildAudience: 'public_no_pii' });
   await byName.get('appeal_toggle_section')!.execute({ sectionId: 3, excluded: true, containsPii: true });
+  await byName.get('appeal_set_source_outline_title')!.execute({
+    sectionId: 3,
+    sourceId: 7,
+    outlineTitle: 'Ответ мэрии 18.11.2026',
+  });
   await byName.get('appeal_export_release_zip')!.execute({});
   await byName.get('appeal_inspect_current_pdf')!.execute({ expectedSha256: 'abc' });
 
@@ -105,11 +114,12 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
   assert.ok(calls.includes('setSettings:{"targetLimitKB":150,"buildAudience":"public_no_pii"}'));
   assert.ok(calls.includes('setSectionExcluded:3:true'));
   assert.ok(calls.includes('setSectionContainsPii:3:true'));
+  assert.ok(calls.includes('setSourceOutlineTitle:3:7:Ответ мэрии 18.11.2026'));
   assert.ok(calls.includes('exportReleaseZip'));
   assert.ok(calls.includes('inspectCurrentPdf:abc'));
 
   res.unregister();
-  assert.equal(unregistered.length, 11);
+  assert.equal(unregistered.length, 12);
 });
 
 test('registerWebMcpTools supports provideContext / clearContext fallback surface', () => {
@@ -118,7 +128,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
   let cleared = false;
 
   const defs = buildWebMcpToolDefinitions(api);
-  assert.equal(defs.length, 11);
+  assert.equal(defs.length, 12);
 
   const res = registerWebMcpTools(api, {
     modelContext: {
@@ -133,7 +143,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'provideContext');
-  assert.equal(providedCount, 11);
+  assert.equal(providedCount, 12);
   res.unregister();
   assert.equal(cleared, true);
 });

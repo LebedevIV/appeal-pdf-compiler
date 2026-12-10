@@ -29,6 +29,7 @@ import { normalizePageRotation } from '../lib/compilerLogic';
 interface RedactionModalProps {
   isOpen: boolean;
   sectionTitle: string;
+  isSectionPii?: boolean;
   source: SourceItem | null;
   onClose: () => void;
   onSave: (redactions: RedactionRect[]) => void;
@@ -37,6 +38,7 @@ interface RedactionModalProps {
 export const RedactionModal: React.FC<RedactionModalProps> = ({
   isOpen,
   sectionTitle,
+  isSectionPii = false,
   source,
   onClose,
   onSave,
@@ -340,6 +342,14 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
           {t(
             'Оригинал на диске не изменяется. Замазка применяется ТОЛЬКО при сборке «Публичная (без ПДн)» и необратимо впекается в пиксели (текст и фото под чёрными блоками полностью уничтожаются). Проведите мышью по области, чтобы скрыть ФИО, адрес, телефон или подпись.',
             'Your original disk file is never modified. Redactions apply ONLY to "Public (No PII)" builds and are permanently burned into raster pixels (underlying text and pixels are irreversibly destroyed). Click and drag across any area to redact names, addresses, phones, or signatures.',
+          )}
+          {isSectionPii && (
+            <div className="mt-1 font-medium text-amber-900">
+              {t(
+                'Раздел с меткой ПДн: как только хотя бы 1 блок замазки нанесён на каждый активный файл этого раздела, в публичном PDF вместо листа-заглушки ФЗ-152 автоматически выведутся реальные страницы с вжжёнными чёрными блоками.',
+                'PII-marked section: once every active file in this section has at least 1 redaction box, Public builds will automatically render these burned-in redacted pages instead of the 1-page legal placeholder.',
+              )}
+            </div>
           )}
         </div>
 

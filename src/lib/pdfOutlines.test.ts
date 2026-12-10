@@ -26,6 +26,7 @@ import {
   encodePdfUtf16BeHex,
   extractPdfSourceOutlines,
   formatSourceOutlineTitle,
+  humanizeFileNameForOutline,
   sanitizeOutlineTitle,
   type PdfPagePlacement,
   type SectionOutlineSpan,
@@ -124,9 +125,33 @@ describe('pdfOutlines — 3-level UTF-16BE PDF bookmarks, GoTo links & metadata'
     assert.equal(hex.decodeText(), sample);
   });
 
-  it('sanitizes control characters and formats level-3 source titles cleanly in RU and EN', () => {
+  it('auto-cleans sort prefixes and underscores while honoring explicit outlineTitle overrides verbatim', () => {
     assert.equal(sanitizeOutlineTitle('  Раздел\n\t № 1  '), 'Раздел № 1');
     assert.equal(sanitizeOutlineTitle('', 'Fallback'), 'Fallback');
+
+    assert.equal(
+      humanizeFileNameForOutline('01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf'),
+      'Ответ мэрии 18.11.2026 27.1-18-3927',
+    );
+    assert.equal(
+      humanizeFileNameForOutline('02_Письмо_Whoosh_угрозы_УФАС_09.04.2026.pdf'),
+      'Письмо Whoosh угрозы УФАС 09.04.2026',
+    );
+    assert.equal(
+      humanizeFileNameForOutline('03_Письмо_Юрент_отказ_знаки_3.35_09.04.2026.pdf'),
+      'Письмо Юрент отказ знаки 3.35 09.04.2026',
+    );
+    assert.equal(
+      humanizeFileNameForOutline('04_Письмо_Яндекс_ММ-Тех_отказ_20кмч.pdf'),
+      'Письмо Яндекс ММ-Тех отказ 20кмч',
+    );
+    // Preserve years, law codes, and reg numbers that are NOT numeric sort prefixes
+    assert.equal(humanizeFileNameForOutline('2026_Отчёт_МВД.pdf'), '2026 Отчёт МВД');
+    assert.equal(humanizeFileNameForOutline('59-ФЗ_Текст.pdf'), '59-ФЗ Текст');
+    assert.equal(humanizeFileNameForOutline('27.1-18-3927_Ответ.pdf'), '27.1-18-3927 Ответ');
+    assert.equal(humanizeFileNameForOutline('01. Ответ мэрии.pdf'), 'Ответ мэрии');
+    assert.equal(humanizeFileNameForOutline('01-Ответ_мэрии.pdf'), 'Ответ мэрии');
+    assert.equal(humanizeFileNameForOutline('01.pdf'), '01');
 
     assert.equal(
       formatSourceOutlineTitle(
@@ -134,7 +159,21 @@ describe('pdfOutlines — 3-level UTF-16BE PDF bookmarks, GoTo links & metadata'
         0,
         'ru',
       ),
-      'Ответ_Дептранса (стр. 1-3)',
+      'Ответ Дептранса (стр. 1-3)',
+    );
+    assert.equal(
+      formatSourceOutlineTitle(
+        {
+          kind: 'file',
+          fileName: '01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf',
+          outlineTitle: 'Ответ мэрии 18.11.2026_27.1-18-3927',
+          inlineHeading: '',
+          pageRange: '',
+        },
+        0,
+        'ru',
+      ),
+      'Ответ мэрии 18.11.2026_27.1-18-3927',
     );
     assert.equal(
       formatSourceOutlineTitle(
@@ -142,7 +181,7 @@ describe('pdfOutlines — 3-level UTF-16BE PDF bookmarks, GoTo links & metadata'
         0,
         'en',
       ),
-      'Exhibit_Photo_01',
+      'Exhibit Photo 01',
     );
     assert.equal(
       formatSourceOutlineTitle(

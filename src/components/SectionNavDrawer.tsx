@@ -45,6 +45,7 @@ import {
   isSourceExcluded,
   parseAppendixOrderKey,
 } from '../lib/compilerLogic';
+import { humanizeFileNameForOutline } from '../lib/pdfOutlines';
 import { useLocale } from '../i18n/LocaleContext';
 import type { AppLocale } from '../i18n/locale';
 
@@ -127,7 +128,10 @@ function getSourceDisplayLabel(src: SourceItem, locale: AppLocale): string {
   if (src.kind === 'inline_text') {
     return src.inlineHeading.trim() || (locale === 'en' ? 'Inline text' : 'Встроенный текст');
   }
-  return src.fileName || src.sourceUrl || (locale === 'en' ? 'Source' : 'Источник');
+  const custom = (src.outlineTitle || '').trim();
+  if (custom) return custom;
+  const humanized = humanizeFileNameForOutline(src.fileName);
+  return humanized || src.fileName || src.sourceUrl || (locale === 'en' ? 'Source' : 'Источник');
 }
 
 export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
@@ -910,7 +914,11 @@ export const SectionNavDrawer: React.FC<SectionNavDrawerProps> = ({
                               className={`min-w-0 flex-1 truncate text-left hover:text-slate-900 ${
                                 childExcluded ? 'text-slate-400 line-through' : ''
                               }`}
-                              title={getSourceDisplayLabel(src, locale)}
+                              title={
+                                src.kind === 'inline_text' || !src.fileName
+                                  ? getSourceDisplayLabel(src, locale)
+                                  : `${getSourceDisplayLabel(src, locale)} (${src.fileName})`
+                              }
                             >
                               <span className="mr-1 font-mono text-[10px] text-slate-400">
                                 {srcIdx + 1}.

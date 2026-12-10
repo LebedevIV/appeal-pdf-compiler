@@ -143,6 +143,24 @@ export async function getProjectDirHandle(
   });
 }
 
+/**
+ * Returns true when running inside a cross-origin iframe (such as cloud IDE / AI Studio previews)
+ * where Chromium blocks `FileSystemHandle.requestPermission()` and `showDirectoryPicker()`.
+ */
+export function isCrossOriginIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.self === window.top) return false;
+    return Boolean(window.top && window.top.location.origin !== window.location.origin);
+  } catch {
+    return true;
+  }
+}
+
+export function canRequestHandlePermission(): boolean {
+  return !isCrossOriginIframe();
+}
+
 export async function verifyHandlePermission(
   handle: FileSystemHandle,
   requestIfPrompt: boolean,
@@ -154,7 +172,11 @@ export async function verifyHandlePermission(
       const state = await permHandle.queryPermission({ mode });
       if (state === 'granted') return true;
       if (state === 'denied') return false;
-      if (requestIfPrompt && typeof permHandle.requestPermission === 'function') {
+      if (
+        requestIfPrompt &&
+        canRequestHandlePermission() &&
+        typeof permHandle.requestPermission === 'function'
+      ) {
         const next = await permHandle.requestPermission({ mode });
         return next === 'granted';
       }

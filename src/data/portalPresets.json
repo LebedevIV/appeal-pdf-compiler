@@ -56,6 +56,24 @@
       }
     },
     {
+      "id": "ru_pos_5mb",
+      "region": "RU",
+      "limitKB": 4850,
+      "maxTextChars": 4000,
+      "ru": {
+        "regionLabel": "Россия (РФ)",
+        "label": "ПОС Госуслуги / Совет Федерации / Региональные приёмные — 5 МБ (анкета до 4 000 зн.)",
+        "shortLabel": "ПОС Госуслуги / СФ РФ · 5 МБ (4 000 зн.)",
+        "note": "Виджет ПОС («Госуслуги Решаем вместе», pisma.council.gov.ru, региональные и муниципальные приёмные): текстовое поле жёстко ограничено 4 000 символами, подробное досье прикладывается как PDF."
+      },
+      "en": {
+        "regionLabel": "Russia (RU)",
+        "label": "POS Gosuslugi / Federation Council / Regional Portals — 5 MB (4,000-char box)",
+        "shortLabel": "POS Gosuslugi / Fed. Council · 5 MB (4k chars)",
+        "note": "Unified POS widget (pisma.council.gov.ru, regional & municipal e-receptions): web text field is strictly capped at 4,000 characters; attach the full vector dossier as PDF."
+      }
+    },
+    {
       "id": "9700",
       "region": "RU",
       "limitKB": 9700,

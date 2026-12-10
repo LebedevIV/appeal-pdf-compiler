@@ -32,6 +32,7 @@ import {
   countExcludedItems,
   countPiiSections,
   createDemoSections,
+  createEmptyCache,
   defaultModeForFile,
   deriveAutoProjectTitle,
   detectFileType,
@@ -47,6 +48,7 @@ import {
   getCloudMirrorUrlPlaceholder,
   getSectionCategoryLabel,
   getSectionDetectedOrientation,
+  getSectionPublicRedactionState,
   groupIncomingFileEntries,
   htmlToStructuredText,
   insertSectionsWithAppendixOrder,
@@ -2868,6 +2870,64 @@ test('Public (No-PII) build mode auto-detects signature sheets, respects manual 
   assert.equal(isSectionHiddenByAudience(secPersonalId, 'public_no_pii'), true);
   assert.equal(isSectionHiddenByAudience(secExplicitSafeSignatureTemplate, 'public_no_pii'), false);
 
+  // Visual redaction override on PII sections (all-or-nothing safety)
+  assert.equal(getSectionPublicRedactionState(secPetition).state, 'not_pii');
+  assert.equal(getSectionPublicRedactionState(secSignatures).state, 'placeholder');
+
+  const sigPartialRedacted: SectionItem = {
+    ...secSignatures,
+    sources: [
+      {
+        ...baseSrcFields,
+        id: 501,
+        kind: 'file',
+        fileName: 'Подписной_лист_1.jpg',
+        fileType: 'image',
+        mode: 'compress_all',
+        bwScan: true,
+        redactions: [{ id: 'r1', page: 1, x: 0.1, y: 0.2, w: 0.5, h: 0.15 }],
+        cache: emptyCache(),
+      },
+      {
+        ...baseSrcFields,
+        id: 502,
+        kind: 'file',
+        fileName: 'Подписной_лист_2.jpg',
+        fileType: 'image',
+        mode: 'compress_all',
+        bwScan: true,
+        redactions: [],
+        cache: emptyCache(),
+      },
+    ],
+  };
+  assert.deepEqual(getSectionPublicRedactionState(sigPartialRedacted), {
+    state: 'partial_redactions',
+    activeCount: 2,
+    redactedSourceCount: 1,
+    totalBoxes: 1,
+  });
+  // Partial redactions MUST STILL stay behind placeholder so unredacted sheet #2 never leaks!
+  assert.equal(isSectionHiddenByAudience(sigPartialRedacted, 'public_no_pii'), true);
+
+  const sigFullyRedacted: SectionItem = {
+    ...sigPartialRedacted,
+    sources: sigPartialRedacted.sources.map((s, idx) =>
+      idx === 1
+        ? { ...s, redactions: [{ id: 'r2', page: 1, x: 0.1, y: 0.3, w: 0.5, h: 0.2 }] }
+        : s,
+    ),
+  };
+  assert.deepEqual(getSectionPublicRedactionState(sigFullyRedacted), {
+    state: 'visually_redacted',
+    activeCount: 2,
+    redactedSourceCount: 2,
+    totalBoxes: 2,
+  });
+  // Once EVERY active source carries visual redaction boxes, public build renders the burned-in redacted scans!
+  assert.equal(isSectionHiddenByAudience(sigFullyRedacted, 'public_no_pii'), false);
+  assert.equal(isSectionHiddenByAudience(sigFullyRedacted, 'official'), false);
+
   assert.deepEqual(countPiiSections(all), { totalPii: 2, activePii: 2 });
 
   // Filename suffix
@@ -3044,6 +3104,111 @@ test('getAutoFitCeilingForLimitKB lifts resolution & quality for 5 MB / 10 MB li
     `Expected 5 MB auto-fit to use generous quality (>= 3500 KB), not collapse to ~1.85 MB; got ${tuned5mb.totalKB} KB`,
   );
 });
+
+test('outlineTitle round-trips through JSON serialization, survives folder auto-relink, transfers on extractSourceToSection, and is scanned for PII', () => {
+  const sec: SectionItem = {
+    id: 1,
+    title: 'Приложение Б — Переписка',
+    printTitleInBanner: false,
+    headerMode: 'top_banner',
+    showCloudPanel: false,
+    cloudIntro: '',
+    cloudLinks: [],
+    lastSectionKB: null,
+    sources: [
+      {
+        id: 11,
+        kind: 'file',
+        file: null,
+        fileHandle: null,
+        fileName: '01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf',
+        outlineTitle: 'Ответ мэрии от 18.11.2026 № 27.1-18-3927',
+        relativePath: 'Приложение Б/01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf',
+        fileSizeKB: 120,
+        fileType: 'pdf',
+        mode: 'vector',
+        bwScan: false,
+        pageRange: '',
+        inlineHeading: '',
+        inlineText: '',
+        cache: createEmptyCache(),
+      },
+      {
+        id: 12,
+        kind: 'file',
+        file: null,
+        fileHandle: null,
+        fileName: '02_Письмо_Whoosh.pdf',
+        outlineTitle: 'Письмо Whoosh (тел. +7 999 123-45-67)',
+        relativePath: 'Приложение Б/02_Письмо_Whoosh.pdf',
+        fileSizeKB: 80,
+        fileType: 'pdf',
+        mode: 'vector',
+        bwScan: false,
+        pageRange: '',
+        inlineHeading: '',
+        inlineText: '',
+        cache: createEmptyCache(),
+      },
+    ],
+  };
+
+  // 1. Privacy scan inspects outlineTitle as well
+  const risks = scanPrivacyRisks([sec], 'ru');
+  assert.ok(
+    risks.some((r) => r.code === 'phone'),
+    'Expected phone number inside outlineTitle to be flagged by scanPrivacyRisks',
+  );
+
+  // 2. Round-trip through JSON export + import preserves outlineTitle without mutating fileName/relativePath
+  const exported = serializeProjectConfig(DEFAULT_SETTINGS, [sec], 'Test Project', '', false, {}, 'ru');
+  assert.equal(
+    exported.sections[0].sourcesMeta[0].outlineTitle,
+    'Ответ мэрии от 18.11.2026 № 27.1-18-3927',
+  );
+  assert.equal(
+    exported.sections[0].sourcesMeta[0].fileName,
+    '01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf',
+  );
+
+  let nextSecId = 100;
+  let nextSrcId = 200;
+  const imported = mergeImportedProjectConfig(
+    JSON.stringify(exported),
+    [],
+    () => nextSecId++,
+    () => nextSrcId++,
+    'ru',
+  );
+  assert.equal(
+    imported.sections[0].sources[0].outlineTitle,
+    'Ответ мэрии от 18.11.2026 № 27.1-18-3927',
+  );
+  assert.equal(imported.sections[0].sources[0].kind, 'missing_file');
+
+  // 3. Auto-relink from disk folder matches by relativePath/fileName and preserves outlineTitle
+  const fakePdf = new File([new Uint8Array([1, 2, 3, 4])], '01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf', {
+    type: 'application/pdf',
+  });
+  const relinked = matchFilesToMissingSlots(imported.sections, [
+    {
+      file: fakePdf,
+      handle: null,
+      relativePath: 'Приложение Б/01_Ответ_мэрии_18.11.2026_27.1-18-3927.pdf',
+    },
+  ]);
+  assert.equal(relinked.matchedCount, 1);
+  assert.equal(relinked.sections[0].sources[0].kind, 'file');
+  assert.equal(
+    relinked.sections[0].sources[0].outlineTitle,
+    'Ответ мэрии от 18.11.2026 № 27.1-18-3927',
+  );
+
+  // 4. Extracting source to its own section inherits outlineTitle as the new section title
+  const extracted = extractSourceToSection(relinked.sections, 0, 0, () => nextSecId++, 'ru');
+  assert.equal(extracted.next[1].title, 'Ответ мэрии от 18.11.2026 № 27.1-18-3927');
+});
+
 
 
 

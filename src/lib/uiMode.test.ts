@@ -25,6 +25,7 @@ test('getUiModeFeatures cleanly separates Simple and Pro workspace controls', ()
   assert.equal(simple.showAdvancedSectionControls, false);
   assert.equal(simple.showAdvancedSourceControls, false);
   assert.equal(simple.showAdvancedCompileControls, false);
+  assert.equal(simple.showDualBundleAction, false);
   assert.equal(simple.showDualAndVolumeActions, false);
   assert.equal(simple.showReleaseZipExport, false);
   assert.equal(simple.showRedactionTools, false);
@@ -36,6 +37,7 @@ test('getUiModeFeatures cleanly separates Simple and Pro workspace controls', ()
   assert.equal(pro.showAdvancedSectionControls, true);
   assert.equal(pro.showAdvancedSourceControls, true);
   assert.equal(pro.showAdvancedCompileControls, true);
+  assert.equal(pro.showDualBundleAction, true);
   assert.equal(pro.showDualAndVolumeActions, true);
   assert.equal(pro.showReleaseZipExport, true);
   assert.equal(pro.showRedactionTools, true);

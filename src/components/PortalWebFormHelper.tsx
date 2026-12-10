@@ -8,8 +8,11 @@ import { AlertTriangle, Check, Copy, FileText, RefreshCw } from 'lucide-react';
 import type { PortalPreset, SectionItem } from '../types/compiler';
 import { isChapterDivider } from '../lib/compilerLogic';
 import {
+  WEB_FORM_TEXT_LIMIT_PRESETS,
   buildPortalWebFormReport,
+  resolveWebFormTextLimit,
   selectDefaultWebFormSectionId,
+  type WebFormTextLimitPresetId,
 } from '../lib/portalWebForm';
 import { useLocale } from '../i18n/LocaleContext';
 
@@ -43,6 +46,7 @@ export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
   );
 
   const [selectedSectionId, setSelectedSectionId] = useState<number | null>(defaultSectionId);
+  const [textLimitOverride, setTextLimitOverride] = useState<WebFormTextLimitPresetId>('auto');
   const [appendSummary, setAppendSummary] = useState<boolean>(true);
   const [bodyDraft, setBodyDraft] = useState<string>('');
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
@@ -117,16 +121,27 @@ export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
     };
   }, [activeSection?.id, sectionSourceFingerprint, extractNonce, extractPlainText]);
 
+  const resolvedLimit = useMemo(
+    () =>
+      resolveWebFormTextLimit({
+        overrideId: textLimitOverride,
+        portalPresetMaxChars: selectedPreset?.maxTextChars ?? null,
+        portalPresetShortLabel: selectedPreset?.shortLabel,
+        locale,
+      }),
+    [textLimitOverride, selectedPreset?.maxTextChars, selectedPreset?.shortLabel, locale],
+  );
+
   const report = useMemo(
     () =>
       buildPortalWebFormReport({
         bodyText: bodyDraft,
         summaryText,
         includeSummary: appendSummary,
-        maxTextChars: selectedPreset?.maxTextChars ?? null,
+        maxTextChars: resolvedLimit.maxTextChars,
         locale,
       }),
-    [bodyDraft, summaryText, appendSummary, selectedPreset?.maxTextChars, locale],
+    [bodyDraft, summaryText, appendSummary, resolvedLimit.maxTextChars, locale],
   );
 
   const handleCopy = async () => {
@@ -233,6 +248,30 @@ export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
           </select>
         </label>
 
+        <label className="flex min-w-[210px] items-center gap-1.5 text-[11px] text-slate-600">
+          <span className="shrink-0 font-medium">{t('Лимит поля:', 'Field cap:')}</span>
+          <select
+            data-testid="webform-limit-preset-select"
+            value={textLimitOverride}
+            onChange={(e) => setTextLimitOverride(e.target.value as WebFormTextLimitPresetId)}
+            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+          >
+            <option value="auto">
+              {selectedPreset?.maxTextChars
+                ? t(
+                    `Авто (${selectedPreset.maxTextChars.toLocaleString(numLocale)} зн. — из приёмной)`,
+                    `Auto (${selectedPreset.maxTextChars.toLocaleString(numLocale)} chars — portal preset)`,
+                  )
+                : t('Авто (из выбранной приёмной)', 'Auto (from selected portal)')}
+            </option>
+            {WEB_FORM_TEXT_LIMIT_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {locale === 'en' ? preset.labelEn : preset.labelRu}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-700">
           <input
             type="checkbox"
@@ -270,10 +309,10 @@ export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
         <div className="mt-2">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
             <span>
-              {selectedPreset?.shortLabel
+              {resolvedLimit.label
                 ? t(
-                    `Лимит текстового поля (${selectedPreset.shortLabel}): ${formattedLimit} зн.`,
-                    `Portal text-box limit (${selectedPreset.shortLabel}): ${formattedLimit} chars`,
+                    `Лимит текстового поля (${resolvedLimit.label}): ${formattedLimit} зн.`,
+                    `Portal text-box limit (${resolvedLimit.label}): ${formattedLimit} chars`,
                   )
                 : t(`Лимит поля: ${formattedLimit} зн.`, `Field limit: ${formattedLimit} chars`)}
             </span>

@@ -251,582 +251,7 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
       data-testid="right-pane"
       className="relative flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:h-full lg:w-[375px] lg:overflow-hidden lg:border-l lg:border-t-0 xl:w-[405px]"
     >
-      {/* STATIC ALWAYS-VISIBLE ACTION DOCK (lean & laptop-friendly) */}
-      <div
-        data-testid="compile-action-dock"
-        className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50/70 p-3"
-      >
-        {/* Compact active-mode status strip (Pro mode) */}
-        {uiFeatures.showDualAndVolumeActions && (
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white px-1.5 py-0.5 font-semibold text-[#0f2942] ring-1 ring-slate-200 tabular-nums">
-                {isMasterModeSelected ? (
-                  <>
-                    <FileArchive className="h-3 w-3" aria-hidden="true" />
-                    {t('Эталон 100%', 'Master 100%')}
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    {`≤ ${limitKB} ${t('КБ', 'KB')}`}
-                  </>
-                )}
-              </span>
-              <span
-                className={`inline-flex min-w-0 items-center gap-1 truncate rounded px-1.5 py-0.5 font-semibold ring-1 ${
-                  isPublicNoPii
-                    ? 'bg-amber-50 text-amber-900 ring-amber-300'
-                    : 'bg-white text-slate-700 ring-slate-200'
-                }`}
-              >
-                {isPublicNoPii ? (
-                  <>
-                    <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{t('Публичная без ПДн', 'Public (No PII)')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{t('Для ведомства', 'Official (Full)')}</span>
-                  </>
-                )}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleFocusModeSettings}
-              className="shrink-0 text-[10px] font-medium text-slate-500 underline-offset-2 hover:text-[#0f2942] hover:underline"
-            >
-              {t('Режим ↓', 'Mode ↓')}
-            </button>
-          </div>
-        )}
-
-        {/* Row 1: Single Dominant Primary Compile CTA + Cancel */}
-        <div className="flex items-stretch gap-1.5">
-          <button
-            type="button"
-            onClick={handleCompileWithCommittedLimit}
-            disabled={isCompiling || !hasActiveSources}
-            data-testid="compile-pdf-btn"
-            title={t(
-              'Обновить источники и скомпилировать PDF в выбранном режиме (Ctrl+Enter)',
-              'Refresh sources & compile PDF in the selected mode (Ctrl+Enter)',
-            )}
-            className={`flex min-w-0 flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-slate-300 ${
-              isPublicNoPii
-                ? 'bg-amber-700 hover:bg-amber-800 focus-visible:outline-amber-700'
-                : 'bg-[#0f2942] hover:bg-[#193d60] focus-visible:outline-[#0f2942]'
-            }`}
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 shrink-0 ${isCompiling ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span className="truncate">
-              {isCompiling
-                ? t('Идёт компиляция...', 'Compiling...')
-                : isPublicNoPii
-                  ? t('Собрать публичный PDF', 'Compile Public PDF')
-                  : t('Скомпилировать PDF', 'Compile PDF')}
-            </span>
-            {!isCompiling && (
-              <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-white/85 sm:inline">
-                Ctrl+Enter
-              </span>
-            )}
-          </button>
-          {isCompiling && (
-            <button
-              type="button"
-              onClick={onCancelCompile}
-              data-testid="cancel-compile-btn"
-              title={t('Прервать текущую сборку PDF', 'Cancel current PDF compilation')}
-              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('Отменить', 'Cancel')}
-            </button>
-          )}
-        </div>
-
-        {/* Row 2: Output Actions (Download PDF + Open PDF + 1-click Copy SHA-256) */}
-        <div className="flex items-stretch gap-1.5">
-          <button
-            type="button"
-            onClick={onDownloadPdf}
-            disabled={!compilation || isCompiling}
-            data-testid="download-pdf-btn"
-            title={
-              !compilation
-                ? t('Активируется после компиляции PDF', 'Enabled after PDF compilation')
-                : isCompilationStale
-                  ? t(
-                      'Состав пакета изменился после последней сборки — рекомендуется перекомпилировать',
-                      'Package changed since last build — recompile recommended',
-                    )
-                  : isCompiledMaster
-                    ? t('Скачать эталонный PDF (без сжатия)', 'Download Master PDF (uncompressed)')
-                    : t('Скачать скомпилированный PDF', 'Download compiled PDF')
-            }
-            className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
-              compilation && !isCompiling
-                ? isCompilationStale
-                  ? 'border border-amber-400 bg-emerald-700 text-white hover:bg-emerald-800'
-                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
-                : 'border border-slate-200 bg-slate-100 text-slate-400'
-            }`}
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate tabular-nums">
-              {t('Скачать PDF', 'Download PDF')}
-            </span>
-          </button>
-
-          {compiledPdfUrl && !isCompiling ? (
-            <a
-              href={compiledPdfUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="open-pdf-new-tab-btn"
-              title={t(
-                'Открыть скомпилированный PDF в новой вкладке браузера для просмотра',
-                'Open compiled PDF in a new browser tab for viewing',
-              )}
-              className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-700/45 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100/90"
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
-            </a>
-          ) : (
-            <span
-              aria-disabled="true"
-              data-testid="open-pdf-new-tab-btn"
-              title={t(
-                'Открыть PDF в новой вкладке (активируется после компиляции)',
-                'Open PDF in new tab (enabled after compilation)',
-              )}
-              className="inline-flex min-w-0 flex-1 cursor-not-allowed items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-400"
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
-            </span>
-          )}
-
-          {compilation && !isCompiling && (
-            <button
-              type="button"
-              onClick={() => void handleCopyQuickSha()}
-              data-testid="copy-sha256-quick-btn"
-              title={t(
-                `Скопировать SHA-256: ${compilation.sha256Hex}`,
-                `Copy SHA-256: ${compilation.sha256Hex}`,
-              )}
-              aria-label={t('Скопировать SHA-256 собранного PDF', 'Copy compiled PDF SHA-256')}
-              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50"
-            >
-              {copiedQuickSha ? (
-                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              )}
-              <span>{copiedQuickSha ? t('OK', 'OK') : 'SHA'}</span>
-            </button>
-          )}
-        </div>
-
-        {/* Row 3: Collapsible Batch Export Drawer (Dual Bundle / Multi-Volume / Release ZIP, Pro mode) */}
-        {uiFeatures.showDualAndVolumeActions && (
-          <div className="rounded-md border border-slate-200 bg-white">
-            <button
-              type="button"
-              data-testid="batch-export-menu-btn"
-              aria-expanded={showBatchExport}
-              onClick={() => setBatchExportOpen((v) => !v)}
-              className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                isOverLimit
-                  ? 'bg-amber-50/80 text-amber-950 hover:bg-amber-100/70'
-                  : 'text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Package
-                  className={`h-3.5 w-3.5 shrink-0 ${isOverLimit ? 'text-amber-700' : 'text-sky-700'}`}
-                  aria-hidden="true"
-                />
-                <span className="truncate">
-                  {t('Пакетный экспорт (2 PDF · Тома · ZIP)', 'Batch Export (Dual · Volumes · ZIP)')}
-                </span>
-              </span>
-              {showBatchExport ? (
-                <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-              )}
-            </button>
-
-            {showBatchExport && (
-              <div className="space-y-1.5 border-t border-slate-200 p-2">
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isEditingLimit) {
-                        limitSessionRef.current.skipNextBlur = true;
-                        commitLimitDraft();
-                      }
-                      onCompileDualBundle();
-                    }}
-                    disabled={isCompiling || !hasActiveSources}
-                    data-testid="compile-dual-bundle-btn"
-                    title={t(
-                      'Собрать за один проход сразу два PDF: полный для ведомства и публичный (_PUBLIC_NO_PII.pdf) без подписных листов и ПДн для группы поддержки',
-                      'Compile both PDFs in one pass: full Official PDF for the agency + redacted Public (_PUBLIC_NO_PII.pdf) for supporters without personal data',
-                    )}
-                    className="flex min-w-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
-                    <span className="truncate">
-                      {t('Ведомству + Без ПДн', 'Official + No PII')}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isEditingLimit) {
-                        limitSessionRef.current.skipNextBlur = true;
-                        commitLimitDraft();
-                      }
-                      onCompileMultiVolume();
-                    }}
-                    disabled={isCompiling || !hasActiveSources}
-                    data-testid="split-volumes-btn"
-                    title={t(
-                      `Автоматически разбить досье на последовательные тома (Том 1 из N, Том 2 из N) строго ≤ ${limitKB} КБ со сводной SHA-256 описью`,
-                      `Automatically split dossier into sequential PDF volumes (Vol. 1 of N, Vol. 2 of N) strictly ≤ ${limitKB} KB with a combined SHA-256 inventory`,
-                    )}
-                    className={`flex min-w-0 items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                      isOverLimit
-                        ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                        : 'border-slate-300 bg-white text-slate-800 hover:border-[#0f2942]/40 hover:bg-slate-50'
-                    }`}
-                  >
-                    <BookCopy
-                      className={`h-3.5 w-3.5 shrink-0 ${isOverLimit ? 'text-amber-700' : 'text-[#0f2942]'}`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate tabular-nums">
-                      {t(`На тома ≤ ${limitKB} КБ`, `Split ≤ ${limitKB} KB`)}
-                    </span>
-                  </button>
-                </div>
-
-                {uiFeatures.showReleaseZipExport && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isEditingLimit) {
-                        limitSessionRef.current.skipNextBlur = true;
-                        commitLimitDraft();
-                      }
-                      onExportReleaseZip();
-                    }}
-                    disabled={isCompiling || isExportingZip || !hasActiveSources}
-                    data-testid="export-release-zip-btn"
-                    title={t(
-                      'Собрать полный пакет релиза (.zip) локально в браузере: официальный PDF, публичный PDF без ПДн, опись SHA-256, текст для веб-анкеты, шаблон project.json и MANIFEST.json',
-                      'Build a complete Release Package (.zip) 100% locally in browser: Official PDF, Public No-PII PDF, SHA-256 inventory, portal web-form text, sanitized project.json, and MANIFEST.json',
-                    )}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-sky-300 bg-sky-50/75 px-2.5 py-1.5 text-[11px] font-semibold text-[#0f2942] transition-colors hover:bg-sky-100/80 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {isExportingZip ? (
-                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-700" aria-hidden="true" />
-                    ) : (
-                      <Package className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
-                    )}
-                    <span className="truncate">
-                      {isExportingZip
-                        ? t('Упаковка ZIP-релиза...', 'Packing Release ZIP...')
-                        : t('Собрать ZIP-релиз (PDF + опись + анкета)', 'Export Release ZIP (PDF + SHA-256 + form)')}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {!uiFeatures.showDualAndVolumeActions && onChangeUiMode && (
-          <div
-            data-testid="simple-mode-pro-hint"
-            className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600"
-          >
-            <span className="truncate">
-              {t('Тома, замазка ПДн, ZIP-релиз?', 'Volumes, PII redaction, ZIP?')}
-            </span>
-            <button
-              type="button"
-              onClick={() => onChangeUiMode('advanced')}
-              className="shrink-0 font-semibold text-[#0f2942] underline underline-offset-2 hover:text-sky-700"
-            >
-              {t('Профессиональный', 'Pro mode')}
-            </button>
-          </div>
-        )}
-
-        {/* Row 4: Auto-fit toggle (in compressed mode) or Master mode caption */}
-        {!isMasterModeSelected ? (
-          <label
-            className="flex cursor-pointer items-center justify-between gap-2 rounded px-0.5 text-[11px] text-slate-700"
-            title={t(
-              `Если первая сборка превысит ${limitKB} КБ, автоматически подберёт ширину и JPEG для попадания в лимит`,
-              `If pass 1 exceeds ${limitKB} KB, automatically tunes width & JPEG quality to fit under the limit`,
-            )}
-          >
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <input
-                type="checkbox"
-                data-testid="autofit-checkbox"
-                checked={autoFitEnabled}
-                disabled={isCompiling}
-                onChange={(e) => onChangeSettings({ autoFit: e.target.checked })}
-                className="h-3.5 w-3.5 rounded border-slate-300 accent-[#0f2942]"
-              />
-              <span className="truncate font-medium tabular-nums">
-                {t(`Автоподгон под лимит ${limitKB} КБ`, `Auto-fit to ${limitKB} KB limit`)}
-              </span>
-            </span>
-            <span className="shrink-0 font-mono text-[10px] text-slate-400">
-              {autoFitEnabled ? t('авто', 'auto') : t('вручную', 'manual')}
-            </span>
-          </label>
-        ) : (
-          <p className="px-0.5 text-[11px] text-slate-600">
-            {t(
-              'Эталон 100%: оригиналы фото и вектор без сжатия.',
-              '100% Master: original photos & vector without compression.',
-            )}
-          </p>
-        )}
-
-        {/* Dual-Audience Bundle Download Card (when both Official & Public PDFs are built) */}
-        {dualBundle && !isCompiling && (
-          <div
-            data-testid="dual-bundle-result"
-            className="rounded-md border border-emerald-200 bg-emerald-50/60 p-2 text-[11px]"
-          >
-            <div className="mb-1.5 flex items-center justify-between gap-1.5">
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-950">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
-                {t('Комплект из 2 PDF готов', 'Dual PDF Bundle Ready')}
-              </span>
-              <button
-                type="button"
-                onClick={() => onDownloadDualBundle('both')}
-                data-testid="download-both-pdfs-btn"
-                className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-800"
-              >
-                <Download className="h-3 w-3" aria-hidden="true" />
-                {t('Скачать оба', 'Download Both')}
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => onDownloadDualBundle('official')}
-                data-testid="download-official-pdf-btn"
-                title={dualBundle.officialFileName}
-                className="flex flex-col items-start rounded border border-slate-200 bg-white px-2 py-1 text-left hover:border-[#0f2942]/40 hover:bg-slate-50"
-              >
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0f2942]">
-                  <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  {t('Ведомству', 'Official')}
-                </span>
-                <span className="font-mono text-[10px] text-slate-600 tabular-nums">
-                  {formatSizeBadge(dualBundle.official.totalKB, locale)} · {dualBundle.official.totalPages} {t('стр.', 'pp.')}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onDownloadDualBundle('public_no_pii')}
-                data-testid="download-public-pdf-btn"
-                title={dualBundle.publicFileName}
-                className="flex flex-col items-start rounded border border-amber-200 bg-amber-50/70 px-2 py-1 text-left hover:border-amber-400 hover:bg-amber-50"
-              >
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900">
-                  <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  {t('Без ПДн', 'Public (No PII)')}
-                </span>
-                <span className="font-mono text-[10px] text-amber-800 tabular-nums">
-                  {formatSizeBadge(dualBundle.publicNoPii.totalKB, locale)} · {dualBundle.publicNoPii.totalPages} {t('стр.', 'pp.')}
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Multi-Volume Split Download Card (Volume 1 of N ... Volume N of N <= limitKB) */}
-        {multiVolume && !isCompiling && (
-          <div
-            data-testid="multi-volume-result"
-            className="rounded-md border border-sky-200 bg-sky-50/70 p-2 text-[11px]"
-          >
-            <div className="mb-1.5 flex items-center justify-between gap-1.5">
-              <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-[#0f2942]">
-                <BookCopy className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
-                <span className="truncate tabular-nums">
-                  {t(
-                    `Тома готовы (${multiVolume.volumes.length} PDF)`,
-                    `Volumes Ready (${multiVolume.volumes.length} PDFs)`,
-                  )}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => onDownloadVolume('all')}
-                data-testid="download-all-volumes-btn"
-                className="inline-flex shrink-0 items-center gap-1 rounded bg-[#0f2942] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#193d60]"
-              >
-                <Download className="h-3 w-3" aria-hidden="true" />
-                {t('Скачать все', 'Download All')}
-              </button>
-            </div>
-            <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
-              {multiVolume.volumes.map((vol) => (
-                <button
-                  key={vol.volumeIndex}
-                  type="button"
-                  onClick={() => onDownloadVolume(vol.volumeIndex)}
-                  data-testid={`download-volume-${vol.volumeIndex}-btn`}
-                  title={`${vol.fileName}\nSHA-256: ${vol.sha256Hex}`}
-                  className="flex w-full items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1 text-left transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-semibold text-[#0f2942] tabular-nums">
-                        {t(
-                          `Том ${vol.volumeIndex} из ${vol.totalVolumes}`,
-                          `Vol. ${vol.volumeIndex} of ${vol.totalVolumes}`,
-                        )}
-                      </span>
-                      <span
-                        className={`rounded px-1 py-0.5 font-mono text-[9px] font-semibold tabular-nums ${
-                          vol.exceedsLimit
-                            ? 'bg-amber-100 text-amber-900'
-                            : 'bg-emerald-100 text-emerald-900'
-                        }`}
-                      >
-                        {formatSizeBadge(vol.totalKB, locale)} · {vol.totalPages} {t('стр.', 'pp.')}
-                      </span>
-                    </div>
-                    {vol.sectionTitles.length > 0 && (
-                      <p className="truncate text-[10px] text-slate-500">
-                        {vol.sectionTitles.join('; ')}
-                      </p>
-                    )}
-                  </div>
-                  <Download className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
-                </button>
-              ))}
-            </div>
-            <p className="mt-1.5 text-[10px] leading-snug text-slate-600">
-              {t(
-                'Сводная опись SHA-256 всех томов загружена в раздел 3 и помощник веб-анкеты.',
-                'Combined SHA-256 inventory for all volumes is loaded in Section 3 and the Web-Form Helper.',
-              )}
-            </p>
-          </div>
-        )}
-
-        {/* Live Compact Size Budget Strip (always visible even while scrolled) */}
-        <div data-testid="dock-budget-strip" className="pt-0.5">
-          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] tabular-nums">
-            <span className="truncate text-slate-600">
-              {compilation ? (
-                isCompiledMaster ? (
-                  <>
-                    <strong className="font-mono text-[#0f2942]">
-                      {formatSizeBadge(compilation.totalKB, locale)}
-                    </strong>
-                    <span className="text-slate-400"> · </span>
-                    <span className="font-medium text-slate-700">
-                      {t('Эталон 100%', 'Master 100%')}
-                    </span>
-                    <span className="text-slate-400"> · </span>
-                    <span className="font-mono text-slate-700">
-                      {compilation.totalPages} {t('стр.', 'pp.')}
-                    </span>
-                    {isCompilationStale && (
-                      <span
-                        className="ml-1.5 font-semibold text-amber-700"
-                        title={t(
-                          'Состав изменён после последней сборки',
-                          'Changed since last compile',
-                        )}
-                      >
-                        • {t('обновить', 'stale')}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <strong
-                      className={`font-mono ${
-                        isOverLimit ? 'text-red-700' : 'text-emerald-700'
-                      }`}
-                    >
-                      {formatSizeBadge(compilation.totalKB, locale)}
-                    </strong>
-                    <span className="text-slate-400"> / {limitKB} {t('КБ', 'KB')}</span>
-                    <span className="text-slate-400"> · </span>
-                    <span className="font-mono text-slate-700">
-                      {compilation.totalPages} {t('стр.', 'pp.')}
-                    </span>
-                    {isCompilationStale && (
-                      <span
-                        className="ml-1.5 font-semibold text-amber-700"
-                        title={t(
-                          'Состав изменён после последней сборки',
-                          'Changed since last compile',
-                        )}
-                      >
-                        • {t('обновить', 'stale')}
-                      </span>
-                    )}
-                  </>
-                )
-              ) : isMasterModeSelected ? (
-                <span>
-                  {t('Режим эталона (без лимита) · не собрано', 'Master mode (no limit) · not built')}
-                </span>
-              ) : (
-                <span>
-                  {t(`Лимит: ${limitKB} КБ · не собрано`, `Limit: ${limitKB} KB · not built`)}
-                </span>
-              )}
-            </span>
-            <span className="shrink-0 font-mono text-slate-500">
-              {isCompiledMaster ? '100%' : isMasterModeSelected && !compilation ? '—' : `${pct}%`}
-            </span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-            <div
-              className={`h-full transition-all ${
-                isCompiledMaster
-                  ? 'bg-[#0f2942]'
-                  : isOverLimit
-                    ? 'bg-red-600'
-                    : 'bg-emerald-600'
-              }`}
-              style={{ width: `${isCompiledMaster ? 100 : pct}%` }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* SCROLLABLE SETTINGS, PRE-FLIGHT, TELEMETRY & PRIVACY AREA */}
+      {/* SCROLLABLE SETTINGS, PRE-FLIGHT, TELEMETRY & PRIVACY AREA (top-to-bottom workflow: configure first, export at bottom) */}
       <div
         ref={rightScrollRef}
         data-testid="right-scroll-pane"
@@ -1723,6 +1148,586 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
             )}
           </section>
         </div>
+      </div>
+
+      {/* STATIC ALWAYS-VISIBLE BOTTOM EXPORT FOOTER (configure above, compile & download below) */}
+      <div
+        data-testid="compile-action-dock"
+        className="pane-scroll shrink-0 space-y-2 border-t border-slate-200 bg-slate-50/90 p-3 shadow-[0_-4px_12px_-6px_rgba(15,23,42,0.08)] lg:max-h-[54%] lg:overflow-y-auto"
+      >
+        {/* Compact active-mode status strip (Pro mode) */}
+        {uiFeatures.showDualAndVolumeActions && (
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white px-1.5 py-0.5 font-semibold text-[#0f2942] ring-1 ring-slate-200 tabular-nums">
+                {isMasterModeSelected ? (
+                  <>
+                    <FileArchive className="h-3 w-3" aria-hidden="true" />
+                    {t('Эталон 100%', 'Master 100%')}
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    {`≤ ${limitKB} ${t('КБ', 'KB')}`}
+                  </>
+                )}
+              </span>
+              <span
+                className={`inline-flex min-w-0 items-center gap-1 truncate rounded px-1.5 py-0.5 font-semibold ring-1 ${
+                  isPublicNoPii
+                    ? 'bg-amber-50 text-amber-900 ring-amber-300'
+                    : 'bg-white text-slate-700 ring-slate-200'
+                }`}
+              >
+                {isPublicNoPii ? (
+                  <>
+                    <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t('Публичная без ПДн', 'Public (No PII)')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t('Для ведомства', 'Official (Full)')}</span>
+                  </>
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleFocusModeSettings}
+              className="shrink-0 text-[10px] font-medium text-slate-500 underline-offset-2 hover:text-[#0f2942] hover:underline"
+            >
+              {t('Параметры ↑', 'Settings ↑')}
+            </button>
+          </div>
+        )}
+
+        {/* Live Compact Size Budget Strip (always visible right above Compile/Download) */}
+        <div data-testid="dock-budget-strip">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+            <span className="truncate text-slate-600">
+              {compilation ? (
+                isCompiledMaster ? (
+                  <>
+                    <strong className="font-mono text-[#0f2942]">
+                      {formatSizeBadge(compilation.totalKB, locale)}
+                    </strong>
+                    <span className="text-slate-400"> · </span>
+                    <span className="font-medium text-slate-700">
+                      {t('Эталон 100%', 'Master 100%')}
+                    </span>
+                    <span className="text-slate-400"> · </span>
+                    <span className="font-mono text-slate-700">
+                      {compilation.totalPages} {t('стр.', 'pp.')}
+                    </span>
+                    {isCompilationStale && (
+                      <span
+                        className="ml-1.5 font-semibold text-amber-700"
+                        title={t(
+                          'Состав изменён после последней сборки',
+                          'Changed since last compile',
+                        )}
+                      >
+                        • {t('обновить', 'stale')}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <strong
+                      className={`font-mono ${
+                        isOverLimit ? 'text-red-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatSizeBadge(compilation.totalKB, locale)}
+                    </strong>
+                    <span className="text-slate-400"> / {limitKB} {t('КБ', 'KB')}</span>
+                    <span className="text-slate-400"> · </span>
+                    <span className="font-mono text-slate-700">
+                      {compilation.totalPages} {t('стр.', 'pp.')}
+                    </span>
+                    {isCompilationStale && (
+                      <span
+                        className="ml-1.5 font-semibold text-amber-700"
+                        title={t(
+                          'Состав изменён после последней сборки',
+                          'Changed since last compile',
+                        )}
+                      >
+                        • {t('обновить', 'stale')}
+                      </span>
+                    )}
+                  </>
+                )
+              ) : isMasterModeSelected ? (
+                <span>
+                  {t('Режим эталона (без лимита) · не собрано', 'Master mode (no limit) · not built')}
+                </span>
+              ) : (
+                <span>
+                  {t(`Лимит: ${limitKB} КБ · не собрано`, `Limit: ${limitKB} KB · not built`)}
+                </span>
+              )}
+            </span>
+            <span className="shrink-0 font-mono text-slate-500">
+              {isCompiledMaster ? '100%' : isMasterModeSelected && !compilation ? '—' : `${pct}%`}
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+            <div
+              className={`h-full transition-all ${
+                isCompiledMaster
+                  ? 'bg-[#0f2942]'
+                  : isOverLimit
+                    ? 'bg-red-600'
+                    : 'bg-emerald-600'
+              }`}
+              style={{ width: `${isCompiledMaster ? 100 : pct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Row 1: Single Dominant Primary Compile CTA + Cancel */}
+        <div className="flex items-stretch gap-1.5">
+          <button
+            type="button"
+            onClick={handleCompileWithCommittedLimit}
+            disabled={isCompiling || !hasActiveSources}
+            data-testid="compile-pdf-btn"
+            title={t(
+              'Обновить источники и скомпилировать PDF в выбранном режиме (Ctrl+Enter)',
+              'Refresh sources & compile PDF in the selected mode (Ctrl+Enter)',
+            )}
+            className={`flex min-w-0 flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-slate-300 ${
+              isPublicNoPii
+                ? 'bg-amber-700 hover:bg-amber-800 focus-visible:outline-amber-700'
+                : 'bg-[#0f2942] hover:bg-[#193d60] focus-visible:outline-[#0f2942]'
+            }`}
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 shrink-0 ${isCompiling ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              {isCompiling
+                ? t('Идёт компиляция...', 'Compiling...')
+                : isPublicNoPii
+                  ? t('Собрать публичный PDF', 'Compile Public PDF')
+                  : t('Скомпилировать PDF', 'Compile PDF')}
+            </span>
+            {!isCompiling && (
+              <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-white/85 sm:inline">
+                Ctrl+Enter
+              </span>
+            )}
+          </button>
+          {isCompiling && (
+            <button
+              type="button"
+              onClick={onCancelCompile}
+              data-testid="cancel-compile-btn"
+              title={t('Прервать текущую сборку PDF', 'Cancel current PDF compilation')}
+              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('Отменить', 'Cancel')}
+            </button>
+          )}
+        </div>
+
+        {/* Row 2: Output Actions (Download PDF + Open PDF + 1-click Copy SHA-256) */}
+        <div className="flex items-stretch gap-1.5">
+          <button
+            type="button"
+            onClick={onDownloadPdf}
+            disabled={!compilation || isCompiling}
+            data-testid="download-pdf-btn"
+            title={
+              !compilation
+                ? t('Активируется после компиляции PDF', 'Enabled after PDF compilation')
+                : isCompilationStale
+                  ? t(
+                      'Состав пакета изменился после последней сборки — рекомендуется перекомпилировать',
+                      'Package changed since last build — recompile recommended',
+                    )
+                  : isCompiledMaster
+                    ? t('Скачать эталонный PDF (без сжатия)', 'Download Master PDF (uncompressed)')
+                    : t('Скачать скомпилированный PDF', 'Download compiled PDF')
+            }
+            className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+              compilation && !isCompiling
+                ? isCompilationStale
+                  ? 'border border-amber-400 bg-emerald-700 text-white hover:bg-emerald-800'
+                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                : 'border border-slate-200 bg-slate-100 text-slate-400'
+            }`}
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate tabular-nums">
+              {t('Скачать PDF', 'Download PDF')}
+            </span>
+          </button>
+
+          {compiledPdfUrl && !isCompiling ? (
+            <a
+              href={compiledPdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="open-pdf-new-tab-btn"
+              title={t(
+                'Открыть скомпилированный PDF в новой вкладке браузера для просмотра',
+                'Open compiled PDF in a new browser tab for viewing',
+              )}
+              className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-700/45 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100/90"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
+            </a>
+          ) : (
+            <span
+              aria-disabled="true"
+              data-testid="open-pdf-new-tab-btn"
+              title={t(
+                'Открыть PDF в новой вкладке (активируется после компиляции)',
+                'Open PDF in new tab (enabled after compilation)',
+              )}
+              className="inline-flex min-w-0 flex-1 cursor-not-allowed items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-400"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('Открыть PDF', 'Open PDF')}</span>
+            </span>
+          )}
+
+          {compilation && !isCompiling && (
+            <button
+              type="button"
+              onClick={() => void handleCopyQuickSha()}
+              data-testid="copy-sha256-quick-btn"
+              title={t(
+                `Скопировать SHA-256: ${compilation.sha256Hex}`,
+                `Copy SHA-256: ${compilation.sha256Hex}`,
+              )}
+              aria-label={t('Скопировать SHA-256 собранного PDF', 'Copy compiled PDF SHA-256')}
+              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50"
+            >
+              {copiedQuickSha ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              )}
+              <span>{copiedQuickSha ? t('OK', 'OK') : 'SHA'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Row 3: Auto-fit toggle (in compressed mode) or Master mode caption */}
+        {!isMasterModeSelected ? (
+          <label
+            className="flex cursor-pointer items-center justify-between gap-2 rounded px-0.5 text-[11px] text-slate-700"
+            title={t(
+              `Если первая сборка превысит ${limitKB} КБ, автоматически подберёт ширину и JPEG для попадания в лимит`,
+              `If pass 1 exceeds ${limitKB} KB, automatically tunes width & JPEG quality to fit under the limit`,
+            )}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <input
+                type="checkbox"
+                data-testid="autofit-checkbox"
+                checked={autoFitEnabled}
+                disabled={isCompiling}
+                onChange={(e) => onChangeSettings({ autoFit: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-[#0f2942]"
+              />
+              <span className="truncate font-medium tabular-nums">
+                {t(`Автоподгон под лимит ${limitKB} КБ`, `Auto-fit to ${limitKB} KB limit`)}
+              </span>
+            </span>
+            <span className="shrink-0 font-mono text-[10px] text-slate-400">
+              {autoFitEnabled ? t('авто', 'auto') : t('вручную', 'manual')}
+            </span>
+          </label>
+        ) : (
+          <p className="px-0.5 text-[11px] text-slate-600">
+            {t(
+              'Эталон 100%: оригиналы фото и вектор без сжатия.',
+              '100% Master: original photos & vector without compression.',
+            )}
+          </p>
+        )}
+
+        {/* Row 4: Collapsible Pro-only Additional Export Drawer (Dual 2 PDFs · Multi-Volume Split · Release ZIP) */}
+        {uiFeatures.showDualAndVolumeActions && (
+          <div className="rounded-md border border-slate-200 bg-white">
+            <button
+              type="button"
+              data-testid="batch-export-menu-btn"
+              aria-expanded={showBatchExport}
+              onClick={() => setBatchExportOpen((v) => !v)}
+              className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                isOverLimit
+                  ? 'bg-amber-50/80 text-amber-950 hover:bg-amber-100/70'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <Package
+                  className={`h-3.5 w-3.5 shrink-0 ${isOverLimit ? 'text-amber-700' : 'text-sky-700'}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">
+                  {t('Дополнительный экспорт', 'Additional Export')}
+                </span>
+              </span>
+              {showBatchExport ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+              )}
+            </button>
+
+            {showBatchExport && (
+              <div className="space-y-1.5 border-t border-slate-200 p-2">
+                {uiFeatures.showDualBundleAction && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isEditingLimit) {
+                        limitSessionRef.current.skipNextBlur = true;
+                        commitLimitDraft();
+                      }
+                      onCompileDualBundle();
+                    }}
+                    disabled={isCompiling || !hasActiveSources}
+                    data-testid="compile-dual-bundle-btn"
+                    title={t(
+                      'Собрать за один проход сразу два PDF: полный для ведомства и публичный (_PUBLIC_NO_PII.pdf) без подписных листов и ПДн (или с вашей визуальной замазкой)',
+                      'Compile both PDFs in one pass: full Official PDF for the agency + sanitized Public (_PUBLIC_NO_PII.pdf) without personal data (or with your burned-in redactions)',
+                    )}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-300/90 bg-amber-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 transition-colors hover:border-amber-400 hover:bg-amber-100/80 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                    <span className="truncate">
+                      {t('Собрать 2 PDF: Ведомству + Без ПДн', 'Compile 2 PDFs: Official + No PII')}
+                    </span>
+                    {activePii > 0 && (
+                      <span className="shrink-0 font-mono text-[10px] font-medium text-amber-800 tabular-nums">
+                        · {t(`ПДн: ${activePii}`, `PII: ${activePii}`)}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isEditingLimit) {
+                      limitSessionRef.current.skipNextBlur = true;
+                      commitLimitDraft();
+                    }
+                    onCompileMultiVolume();
+                  }}
+                  disabled={isCompiling || !hasActiveSources}
+                  data-testid="split-volumes-btn"
+                  title={t(
+                    `Автоматически разбить досье на последовательные тома (Том 1 из N, Том 2 из N) строго ≤ ${limitKB} КБ со сводной SHA-256 описью`,
+                    `Automatically split dossier into sequential PDF volumes (Vol. 1 of N, Vol. 2 of N) strictly ≤ ${limitKB} KB with a combined SHA-256 inventory`,
+                  )}
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                    isOverLimit
+                      ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                      : 'border-slate-300 bg-white text-slate-800 hover:border-[#0f2942]/40 hover:bg-slate-50'
+                  }`}
+                >
+                  <BookCopy
+                    className={`h-3.5 w-3.5 shrink-0 ${isOverLimit ? 'text-amber-700' : 'text-[#0f2942]'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate tabular-nums">
+                    {t(`Разбить на тома ≤ ${limitKB} КБ`, `Split into Volumes ≤ ${limitKB} KB`)}
+                  </span>
+                </button>
+
+                {uiFeatures.showReleaseZipExport && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isEditingLimit) {
+                        limitSessionRef.current.skipNextBlur = true;
+                        commitLimitDraft();
+                      }
+                      onExportReleaseZip();
+                    }}
+                    disabled={isCompiling || isExportingZip || !hasActiveSources}
+                    data-testid="export-release-zip-btn"
+                    title={t(
+                      'Собрать полный пакет релиза (.zip) локально в браузере: официальный PDF, публичный PDF без ПДн, опись SHA-256, текст для веб-анкеты, шаблон project.json и MANIFEST.json',
+                      'Build a complete Release Package (.zip) 100% locally in browser: Official PDF, Public No-PII PDF, SHA-256 inventory, portal web-form text, sanitized project.json, and MANIFEST.json',
+                    )}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-sky-300 bg-sky-50/75 px-2.5 py-1.5 text-[11px] font-semibold text-[#0f2942] transition-colors hover:bg-sky-100/80 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {isExportingZip ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-700" aria-hidden="true" />
+                    ) : (
+                      <Package className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
+                    )}
+                    <span className="truncate">
+                      {isExportingZip
+                        ? t('Упаковка ZIP-релиза...', 'Packing Release ZIP...')
+                        : t('Собрать ZIP-релиз (PDF + опись + анкета)', 'Export Release ZIP (PDF + SHA-256 + form)')}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {!uiFeatures.showDualAndVolumeActions && onChangeUiMode && (
+          <div
+            data-testid="simple-mode-pro-hint"
+            className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600"
+          >
+            <span className="truncate">
+              {t('2 PDF без ПДн, тома, ZIP-релиз?', 'Dual No-PII PDFs, volumes, ZIP?')}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChangeUiMode('advanced')}
+              className="shrink-0 font-semibold text-[#0f2942] underline underline-offset-2 hover:text-sky-700"
+            >
+              {t('Профессиональный', 'Pro mode')}
+            </button>
+          </div>
+        )}
+
+        {/* Dual-Audience Bundle Download Card (when both Official & Public PDFs are built) */}
+        {dualBundle && !isCompiling && (
+          <div
+            data-testid="dual-bundle-result"
+            className="rounded-md border border-emerald-200 bg-emerald-50/60 p-2 text-[11px]"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-950">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+                {t('Комплект из 2 PDF готов', 'Dual PDF Bundle Ready')}
+              </span>
+              <button
+                type="button"
+                onClick={() => onDownloadDualBundle('both')}
+                data-testid="download-both-pdfs-btn"
+                className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-800"
+              >
+                <Download className="h-3 w-3" aria-hidden="true" />
+                {t('Скачать оба', 'Download Both')}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onDownloadDualBundle('official')}
+                data-testid="download-official-pdf-btn"
+                title={dualBundle.officialFileName}
+                className="flex flex-col items-start rounded border border-slate-200 bg-white px-2 py-1 text-left hover:border-[#0f2942]/40 hover:bg-slate-50"
+              >
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0f2942]">
+                  <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {t('Ведомству', 'Official')}
+                </span>
+                <span className="font-mono text-[10px] text-slate-600 tabular-nums">
+                  {formatSizeBadge(dualBundle.official.totalKB, locale)} · {dualBundle.official.totalPages} {t('стр.', 'pp.')}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDownloadDualBundle('public_no_pii')}
+                data-testid="download-public-pdf-btn"
+                title={dualBundle.publicFileName}
+                className="flex flex-col items-start rounded border border-amber-200 bg-amber-50/70 px-2 py-1 text-left hover:border-amber-400 hover:bg-amber-50"
+              >
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900">
+                  <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {t('Без ПДн', 'Public (No PII)')}
+                </span>
+                <span className="font-mono text-[10px] text-amber-800 tabular-nums">
+                  {formatSizeBadge(dualBundle.publicNoPii.totalKB, locale)} · {dualBundle.publicNoPii.totalPages} {t('стр.', 'pp.')}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Multi-Volume Split Download Card (Volume 1 of N ... Volume N of N <= limitKB) */}
+        {multiVolume && !isCompiling && (
+          <div
+            data-testid="multi-volume-result"
+            className="rounded-md border border-sky-200 bg-sky-50/70 p-2 text-[11px]"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-1.5">
+              <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-[#0f2942]">
+                <BookCopy className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
+                <span className="truncate tabular-nums">
+                  {t(
+                    `Тома готовы (${multiVolume.volumes.length} PDF)`,
+                    `Volumes Ready (${multiVolume.volumes.length} PDFs)`,
+                  )}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onDownloadVolume('all')}
+                data-testid="download-all-volumes-btn"
+                className="inline-flex shrink-0 items-center gap-1 rounded bg-[#0f2942] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#193d60]"
+              >
+                <Download className="h-3 w-3" aria-hidden="true" />
+                {t('Скачать все', 'Download All')}
+              </button>
+            </div>
+            <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+              {multiVolume.volumes.map((vol) => (
+                <button
+                  key={vol.volumeIndex}
+                  type="button"
+                  onClick={() => onDownloadVolume(vol.volumeIndex)}
+                  data-testid={`download-volume-${vol.volumeIndex}-btn`}
+                  title={`${vol.fileName}\nSHA-256: ${vol.sha256Hex}`}
+                  className="flex w-full items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1 text-left transition-colors hover:border-[#0f2942]/40 hover:bg-slate-50"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold text-[#0f2942] tabular-nums">
+                        {t(
+                          `Том ${vol.volumeIndex} из ${vol.totalVolumes}`,
+                          `Vol. ${vol.volumeIndex} of ${vol.totalVolumes}`,
+                        )}
+                      </span>
+                      <span
+                        className={`rounded px-1 py-0.5 font-mono text-[9px] font-semibold tabular-nums ${
+                          vol.exceedsLimit
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-emerald-100 text-emerald-900'
+                        }`}
+                      >
+                        {formatSizeBadge(vol.totalKB, locale)} · {vol.totalPages} {t('стр.', 'pp.')}
+                      </span>
+                    </div>
+                    {vol.sectionTitles.length > 0 && (
+                      <p className="truncate text-[10px] text-slate-500">
+                        {vol.sectionTitles.join('; ')}
+                      </p>
+                    )}
+                  </div>
+                  <Download className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[10px] leading-snug text-slate-600">
+              {t(
+                'Сводная опись SHA-256 всех томов загружена в раздел 3 и помощник веб-анкеты.',
+                'Combined SHA-256 inventory for all volumes is loaded in Section 3 and the Web-Form Helper.',
+              )}
+            </p>
+          </div>
+        )}
       </div>
     </aside>
   );

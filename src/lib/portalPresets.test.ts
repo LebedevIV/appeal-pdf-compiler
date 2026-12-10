@@ -18,6 +18,7 @@ test('loadPortalPresets preserves legacy RU/EN IDs and includes international co
     '1945',
     '2035',
     '4850',
+    'ru_pos_5mb',
     '9700',
     'eu_peti_5mb',
     'us_regulations_10mb',
@@ -32,6 +33,11 @@ test('loadPortalPresets preserves legacy RU/EN IDs and includes international co
   const dumaRu = ru.find((p) => p.id === '1945');
   assert.equal(dumaRu?.maxTextChars, 55000);
   assert.match(dumaRu?.note || '', /55\s*000/);
+
+  const posRu = ru.find((p) => p.id === 'ru_pos_5mb');
+  assert.equal(posRu?.limitKB, 4850);
+  assert.equal(posRu?.maxTextChars, 4000);
+  assert.match(posRu?.note || '', /4\s*000/);
 
   const usReg = en.find((p) => p.id === 'us_regulations_10mb');
   assert.equal(usReg?.limitKB, 9700);

@@ -7,6 +7,7 @@ import type { AppLocale } from '../i18n/locale';
 import type { CompilationResult, CompilerSettings, SectionItem } from '../types/compiler';
 import {
   countPiiSections,
+  getSectionPublicRedactionState,
   isChapterDivider,
   isSectionCompilable,
   isSectionExcluded,
@@ -23,7 +24,8 @@ export type PreflightIssueCode =
   | 'over_limit'
   | 'stale_build'
   | 'not_compiled'
-  | 'public_no_pii_unmarked';
+  | 'public_no_pii_unmarked'
+  | 'partial_pii_redactions';
 
 export interface PreflightIssue {
   code: PreflightIssueCode;
@@ -187,7 +189,31 @@ export function buildPreflightReport(params: {
     });
   }
 
-  // 6. Public (No PII) mode active, but no sections flagged as PII
+  // 6. Public (No PII) mode checks: unmarked PII or partially redacted PII sections
+  let partialRedactedCount = 0;
+  let firstPartialSectionId: number | undefined;
+  for (const sec of sections) {
+    if (isSectionExcluded(sec) || isChapterDivider(sec)) continue;
+    if (getSectionPublicRedactionState(sec).state === 'partial_redactions') {
+      partialRedactedCount += 1;
+      if (firstPartialSectionId === undefined) firstPartialSectionId = sec.id;
+    }
+  }
+  if (partialRedactedCount > 0) {
+    issues.push({
+      code: 'partial_pii_redactions',
+      severity: 'warn',
+      sectionId: firstPartialSectionId,
+      count: partialRedactedCount,
+      title: isEn
+        ? `Partial visual redaction in PII section (${partialRedactedCount})`
+        : `Частичная замазка в разделе ПДн (${partialRedactedCount})`,
+      detail: isEn
+        ? 'Some active files in a PII section lack redaction boxes, so Public builds will still use a 1-page legal notice until all active files are redacted.'
+        : 'Не на всех активных файлах раздела ПДн есть блоки замазки — в публичном PDF пока будет вставлена заглушка ФЗ-152, пока вы не замажете каждый файл.',
+    });
+  }
+
   if (audience === 'public_no_pii') {
     const { activePii } = countPiiSections(sections);
     if (activePii === 0) {

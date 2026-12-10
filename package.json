@@ -1,6 +1,6 @@
 {
   "name": "appeal-pdf-compiler",
-  "version": "6.4.1",
+  "version": "6.5.2",
   "description": "Open-source bilingual (EN/RU) browser-local PDF compiler for civic petitions and official evidence packages under strict portal size limits.",
   "keywords": [
     "local-first",

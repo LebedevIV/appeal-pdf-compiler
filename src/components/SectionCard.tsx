@@ -27,8 +27,10 @@ import {
   FileWarning,
   Globe,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   RotateCw,
   ScrollText,
   Shield,
@@ -54,6 +56,7 @@ import {
   buildDossierHeaderFromSections,
   getCloudMirrorUrlPlaceholder,
   getSectionDetectedOrientation,
+  getSectionPublicRedactionState,
   isChapterDivider,
   isSectionAutoDetectedPii,
   isSectionExcluded,
@@ -65,6 +68,7 @@ import {
   resolveSourceDisplayPath,
 } from '../lib/compilerLogic';
 import { extractDroppedEntriesFromDataTransfer } from '../lib/handleVault';
+import { humanizeFileNameForOutline } from '../lib/pdfOutlines';
 import { normalizeWebDocUrl } from '../lib/webDocUtils';
 import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
 import { useLocale } from '../i18n/LocaleContext';
@@ -622,6 +626,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
 
   const isPii = isSectionMarkedPii(section);
   const isAutoPii = isSectionAutoDetectedPii(section);
+  const piiRedaction = getSectionPublicRedactionState(section);
   const isHiddenByPublic = isSectionHiddenByAudience(section, buildAudience);
 
   const handleCopyPath = async (srcId: number, textToCopy: string) => {
@@ -767,14 +772,56 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                 <span aria-hidden="true">·</span>
               </>
             )}
-            {!isExcluded && isHiddenByPublic && (
+            {!isExcluded && piiRedaction.state === 'visually_redacted' && (
               <>
                 <span
-                  data-testid={`section-public-hidden-badge-${index}`}
+                  data-testid={`section-public-visual-redacted-badge-${index}`}
+                  title={t(
+                    'На все активные файлы нанесена визуальная замазка — в публичном PDF вместо листа-заглушки ФЗ-152 выведутся реальные страницы с необратимо вжжёнными чёрными блоками.',
+                    'Every active file carries visual redaction boxes — Public builds will render these burned-in redacted pages instead of the 1-page legal notice.',
+                  )}
+                  className="inline-flex items-center gap-1 rounded border border-emerald-400 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900"
+                >
+                  <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-700" aria-hidden="true" />
+                  {t(
+                    `Публичный PDF: скан с замазкой (${piiRedaction.totalBoxes})`,
+                    `Public PDF: redacted scan (${piiRedaction.totalBoxes})`,
+                  )}
+                </span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
+            {!isExcluded && piiRedaction.state === 'partial_redactions' && (
+              <>
+                <span
+                  data-testid={`section-public-partial-redacted-badge-${index}`}
+                  title={t(
+                    'Замазка нанесена не на все активные файлы раздела. Для защиты по ФЗ-152 в публичном PDF пока будет вставлена заглушка — нанесите хотя бы 1 блок на каждый активный файл, чтобы вывести замазанные сканы.',
+                    'Only some active files in this section have redaction boxes. To prevent PII leaks, Public builds still use a notice page until every active file is redacted.',
+                  )}
                   className="inline-flex items-center gap-1 rounded border border-amber-400 bg-amber-100/90 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950"
                 >
                   <ShieldCheck className="h-3 w-3 shrink-0 text-amber-700" aria-hidden="true" />
-                  {t('Скрыт в публичной сборке (ПДн)', 'Redacted in Public build (PII)')}
+                  {t(
+                    `Замазано ${piiRedaction.redactedSourceCount}/${piiRedaction.activeCount} — пока заглушка ФЗ-152`,
+                    `Redacted ${piiRedaction.redactedSourceCount}/${piiRedaction.activeCount} — notice page active`,
+                  )}
+                </span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
+            {!isExcluded && isHiddenByPublic && piiRedaction.state === 'placeholder' && (
+              <>
+                <span
+                  data-testid={`section-public-hidden-badge-${index}`}
+                  title={t(
+                    'Безопасный режим по умолчанию: в публичном PDF раздел заменяется на лист-заглушку ФЗ-152. Хотите показать сам скан с зачернёнными ФИО? Нажмите «Замазка ПДн» на файлах ниже.',
+                    'Safe default: replaced by a 1-page legal notice in Public PDF. Want to show the scan itself with blacked-out names? Click "Redact PII" on the files below.',
+                  )}
+                  className="inline-flex items-center gap-1 rounded border border-amber-400 bg-amber-100/90 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950"
+                >
+                  <ShieldCheck className="h-3 w-3 shrink-0 text-amber-700" aria-hidden="true" />
+                  {t('Публичный PDF: лист-заглушка ФЗ-152', 'Public PDF: PII notice page')}
                 </span>
                 <span aria-hidden="true">·</span>
               </>
@@ -790,12 +837,12 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                 isPii
                   ? isAutoPii
                     ? t(
-                        'Автоматически помечен как содержащий ПДн (подписной лист). В режиме «Публичная (без ПДн)» скрывается. Нажмите, чтобы снять метку ПДн.',
-                        'Auto-detected as PII (signature sheet). Automatically redacted in "Public (No PII)" builds. Click to clear PII flag.',
+                        'Автоматически помечен как содержащий ПДн (подписной лист). По умолчанию в «Публичной (без ПДн)» заменяется на лист-заглушку ФЗ-152, либо выводится с вжжённой «Замазкой ПДн», если замазаны все файлы. Нажмите, чтобы снять метку ПДн.',
+                        'Auto-detected as PII (signature sheet). Replaced by a 1-page legal notice in Public builds by default, or rendered with burned-in "Redact PII" boxes once all active files are redacted. Click to clear PII flag.',
                       )
                     : t(
-                        'Помечен как содержащий ПДн (только для ведомства). В режиме «Публичная (без ПДн)» скрывается. Нажмите, чтобы снять метку.',
-                        'Marked as containing PII (official-only). Automatically redacted in "Public (No PII)" builds. Click to clear flag.',
+                        'Помечен как содержащий ПДн (только для ведомства). По умолчанию заменяется на лист-заглушку ФЗ-152, либо выводится с вжжённой «Замазкой ПДн», если замазаны все файлы. Нажмите, чтобы снять метку.',
+                        'Marked as containing PII (official-only). Replaced by a 1-page legal notice in Public builds by default, or rendered with burned-in "Redact PII" boxes once all active files are redacted. Click to clear flag.',
                       )
                   : t(
                       'Пометить раздел как содержащий персональные данные (ПДн), чтобы автоматически скрывать его при публичной сборке для группы поддержки.',
@@ -1185,6 +1232,103 @@ export const SectionCard: React.FC<SectionCardProps> = ({
               testId: `source-toggle-${src.id}`,
               size: 'sm',
             });
+            const outlineTitleEditorEl =
+              section.sources.length >= 2 && src.kind !== 'inline_text'
+                ? (() => {
+                    const autoDefault =
+                      humanizeFileNameForOutline(src.fileName) || src.fileName;
+                    const hasCustom = Boolean(src.outlineTitle && src.outlineTitle.trim());
+                    return (
+                      <div className="mt-1 flex items-center gap-1.5 pl-4">
+                        <Bookmark
+                          className={`h-3 w-3 shrink-0 ${
+                            hasCustom ? 'text-[#0f2942]' : 'text-slate-400'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <label
+                          htmlFor={`src-outline-${src.id}`}
+                          className="shrink-0 text-[11px] font-medium text-slate-500"
+                        >
+                          {t('Подзаголовок в PDF:', 'PDF bookmark:')}
+                        </label>
+                        <input
+                          id={`src-outline-${src.id}`}
+                          data-testid={`src-outline-title-${src.id}`}
+                          type="text"
+                          value={src.outlineTitle ?? ''}
+                          onChange={(e) =>
+                            onUpdateSource(section.id, src.id, {
+                              outlineTitle: e.target.value,
+                            })
+                          }
+                          placeholder={autoDefault}
+                          title={t(
+                            'Подзаголовок этого файла в меню закладок PDF и панели «Разделы». Имя файла на диске не меняется (автопривязка сохраняется).',
+                            'Subtitle shown for this file in PDF bookmarks and the Sections sidebar. Disk filename stays unchanged (folder auto-relink stays intact).',
+                          )}
+                          className={`min-w-0 flex-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors focus:border-[#0f2942] focus:bg-white focus:text-slate-900 focus:outline-none ${
+                            hasCustom
+                              ? 'border-slate-300 bg-white font-medium text-[#0f2942]'
+                              : 'border-slate-200/80 bg-slate-50/70 text-slate-700 placeholder:text-slate-500 hover:border-slate-300 hover:bg-white'
+                          }`}
+                        />
+                        {hasCustom ? (
+                          <button
+                            type="button"
+                            data-testid={`reset-src-outline-title-${src.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateSource(section.id, src.id, { outlineTitle: undefined });
+                            }}
+                            title={t(
+                              `Сбросить к автозаголовку («${autoDefault}»)`,
+                              `Reset to auto-cleaned title ("${autoDefault}")`,
+                            )}
+                            aria-label={t(
+                              'Сбросить подзаголовок в PDF к автозаголовку',
+                              'Reset PDF bookmark title to auto-cleaned default',
+                            )}
+                            className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
+                          >
+                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        ) : (
+                          autoDefault && (
+                            <button
+                              type="button"
+                              data-testid={`prefill-src-outline-title-${src.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onUpdateSource(section.id, src.id, { outlineTitle: autoDefault });
+                                const el = document.getElementById(
+                                  `src-outline-${src.id}`,
+                                ) as HTMLInputElement | null;
+                                if (el) {
+                                  requestAnimationFrame(() => {
+                                    el.focus();
+                                    el.setSelectionRange(el.value.length, el.value.length);
+                                  });
+                                }
+                              }}
+                              title={t(
+                                'Подставить автозаголовок в поле для быстрой правки',
+                                'Prefill auto-cleaned title for quick editing',
+                              )}
+                              aria-label={t(
+                                'Подставить автозаголовок для правки',
+                                'Prefill auto-cleaned bookmark title for editing',
+                              )}
+                              className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
+                            >
+                              <Pencil className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          )
+                        )}
+                      </div>
+                    );
+                  })()
+                : null;
 
             if (src.kind === 'missing_file') {
               return (
@@ -1327,6 +1471,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                           </span>
                         )}
                       </div>
+                      {outlineTitleEditorEl}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1712,6 +1857,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                       </div>
                     </div>
                   )}
+                  {outlineTitleEditorEl}
                 </div>
               );
             }
@@ -1799,6 +1945,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                         </span>
                       )}
                     </div>
+                    {outlineTitleEditorEl}
                     {uiFeatures.showAdvancedSourceControls && (() => {
                       const pathInfo = resolveSourceDisplayPath(
                         src,
@@ -1951,7 +2098,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                     {onOpenRedaction &&
                       (src.fileType === 'image' || src.fileType === 'pdf') &&
                       (src.kind === 'file' || src.kind === 'web_doc') &&
-                      (uiFeatures.showRedactionTools || (src.redactions?.length ?? 0) > 0) && (
+                      (uiFeatures.showRedactionTools || isPii || (src.redactions?.length ?? 0) > 0) && (
                         <button
                           type="button"
                           data-testid={`source-redact-btn-${src.id}`}

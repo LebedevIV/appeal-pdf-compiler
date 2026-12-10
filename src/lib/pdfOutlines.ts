@@ -162,25 +162,52 @@ export function encodePdfUtf16BeHex(text: string): PDFHexString {
   return PDFHexString.of(hex);
 }
 
+const LEADING_SORT_PREFIX_RE =
+  /^(?:(?:\d{1,2}|0\d{2})_(?=\S)|(?:\d{1,2}|0\d{2})(?:\.\s+|\)\s*|\s+[-–—]\s+)(?=\S)|0\d{1,2}-(?=[A-Za-zА-Яа-яЁё«"(\[]))/;
+
+/**
+ * Produces a clean human-readable default bookmark title from a raw disk filename:
+ * - Strips known document/image file extensions (`.pdf`, `.docx`, `.jpg`, etc.)
+ * - Strips leading numeric sort-order prefixes (`01_`, `02_`, `001_`, `01. `, `01 - `, `1) `, `01-`)
+ *   while preserving 4-digit years (`2026_...`), statute codes (`59-ФЗ_...`), and reg numbers (`27.1-18-3927`).
+ * - Replaces underscores (`_`) with spaces and collapses repeated whitespace.
+ * Never mutates the underlying filename or relativePath.
+ */
+export function humanizeFileNameForOutline(fileName: string): string {
+  const raw = (fileName || '').trim();
+  if (!raw) return '';
+  const stripped = raw.replace(STRIP_EXTENSION_RE, '').trim();
+  const base = stripped || raw;
+  const withoutPrefix = base.replace(LEADING_SORT_PREFIX_RE, '').trim();
+  const effective = withoutPrefix || base;
+  const spaced = effective.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+  return spaced || base;
+}
+
 /**
  * Produces a clean human-readable level-3 bookmark title for a source inside a composite section.
+ * Honors an explicit user-edited `outlineTitle` verbatim; otherwise auto-cleans the filename via
+ * `humanizeFileNameForOutline`.
  */
 export function formatSourceOutlineTitle(
-  src: Pick<SourceItem, 'kind' | 'fileName' | 'inlineHeading' | 'pageRange'>,
+  src: Pick<SourceItem, 'kind' | 'fileName' | 'inlineHeading' | 'pageRange'> & {
+    outlineTitle?: string;
+  },
   indexInSection: number,
   locale: AppLocale = 'ru',
 ): string {
   const isEn = locale === 'en';
   let base = '';
-  if (src.kind === 'inline_text') {
+  const customOutline = (src.outlineTitle || '').trim();
+  if (customOutline) {
+    base = customOutline;
+  } else if (src.kind === 'inline_text') {
     base = (src.inlineHeading || '').trim();
     if (!base) {
       base = isEn ? `Text block ${indexInSection + 1}` : `Текстовый блок ${indexInSection + 1}`;
     }
   } else {
-    const rawName = (src.fileName || '').trim();
-    const stripped = rawName.replace(STRIP_EXTENSION_RE, '').trim();
-    base = stripped || rawName;
+    base = humanizeFileNameForOutline(src.fileName);
     if (!base) {
       base = isEn ? `Document ${indexInSection + 1}` : `Документ ${indexInSection + 1}`;
     }

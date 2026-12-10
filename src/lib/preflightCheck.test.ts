@@ -153,3 +153,54 @@ test('buildPreflightReport surfaces missing_files blocker when a freshly importe
   assert.equal(report.issues[0].code, 'missing_files');
   assert.equal(report.issues[0].sectionId, sections[0].id);
 });
+
+test('buildPreflightReport warns when a PII section has partial visual redactions and clears once all files are redacted', () => {
+  const sections = makeDemo();
+  const baseSrc = sections[0].sources[0];
+  sections.push({
+    ...sections[1],
+    id: 88,
+    title: 'Подписные листы',
+    sources: [
+      {
+        ...baseSrc,
+        id: 881,
+        kind: 'file',
+        fileType: 'image',
+        fileName: 'Sheet_1.jpg',
+        redactions: [{ id: 'box-1', page: 1, x: 0.1, y: 0.1, w: 0.4, h: 0.2 }],
+      },
+      {
+        ...baseSrc,
+        id: 882,
+        kind: 'file',
+        fileType: 'image',
+        fileName: 'Sheet_2.jpg',
+        redactions: [],
+      },
+    ],
+  });
+
+  const partialReport = buildPreflightReport({
+    sections,
+    settings: { ...DEFAULT_SETTINGS, buildAudience: 'public_no_pii' },
+    compilation: makeCompilation({ buildAudience: 'public_no_pii', redactedPiiSectionsCount: 1 }),
+    isCompilationStale: false,
+    locale: 'ru',
+  });
+  assert.equal(partialReport.status, 'warn');
+  assert.ok(partialReport.issues.some((i) => i.code === 'partial_pii_redactions'));
+
+  // Now redact the second sheet too
+  sections[sections.length - 1].sources[1].redactions = [
+    { id: 'box-2', page: 1, x: 0.1, y: 0.2, w: 0.4, h: 0.2 },
+  ];
+  const completeReport = buildPreflightReport({
+    sections,
+    settings: { ...DEFAULT_SETTINGS, buildAudience: 'public_no_pii' },
+    compilation: makeCompilation({ buildAudience: 'public_no_pii', redactedPiiSectionsCount: 0 }),
+    isCompilationStale: false,
+    locale: 'ru',
+  });
+  assert.equal(completeReport.issues.some((i) => i.code === 'partial_pii_redactions'), false);
+});

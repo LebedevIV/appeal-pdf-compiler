@@ -6,10 +6,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  WEB_FORM_TEXT_LIMIT_PRESETS,
   buildDualBundleFilenames,
   buildPortalWebFormReport,
   htmlToPortalPlainText,
   normalizePortalPlainText,
+  resolveWebFormTextLimit,
   selectDefaultWebFormSectionId,
 } from './portalWebForm';
 import type { SectionItem } from '../types/compiler';
@@ -184,4 +186,35 @@ test('buildDualBundleFilenames generates distinct official and public No-PII fil
   const master = buildDualBundleFilenames('Urban Safety Petition', true, 'en');
   assert.equal(master.officialFileName, 'Urban_Safety_Petition_ORIGINAL.pdf');
   assert.equal(master.publicFileName, 'Urban_Safety_Petition_PUBLIC_NO_PII_ORIGINAL.pdf');
+});
+
+test('WEB_FORM_TEXT_LIMIT_PRESETS and resolveWebFormTextLimit support 4,000-char POS Gosuslugi, 5,000, 55,000, auto, and none', () => {
+  const posPreset = WEB_FORM_TEXT_LIMIT_PRESETS.find((p) => p.id === 'pos_4000');
+  assert.ok(posPreset, 'expected pos_4000 preset');
+  assert.equal(posPreset?.maxTextChars, 4000);
+
+  const posResolvedRu = resolveWebFormTextLimit({
+    overrideId: 'pos_4000',
+    portalPresetMaxChars: 55000,
+    portalPresetShortLabel: 'Госдума РФ · 2 МБ',
+    locale: 'ru',
+  });
+  assert.equal(posResolvedRu.maxTextChars, 4000);
+  assert.match(posResolvedRu.label, /ПОС Госуслуги/i);
+
+  const autoResolved = resolveWebFormTextLimit({
+    overrideId: 'auto',
+    portalPresetMaxChars: 4000,
+    portalPresetShortLabel: 'ПОС Госуслуги / СФ РФ',
+    locale: 'ru',
+  });
+  assert.equal(autoResolved.maxTextChars, 4000);
+  assert.equal(autoResolved.label, 'ПОС Госуслуги / СФ РФ');
+
+  const noCap = resolveWebFormTextLimit({
+    overrideId: 'none',
+    portalPresetMaxChars: 55000,
+    locale: 'en',
+  });
+  assert.equal(noCap.maxTextChars, null);
 });
