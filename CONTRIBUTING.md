@@ -10,6 +10,7 @@ We welcome contributions from both **human developers** and **AI coding agents**
 Before making any code or documentation changes, please read:
 1. [`AGENTS.md`](AGENTS.md) — repository operating rules, commands, and non-negotiable architectural invariants.
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — module boundaries, data flows, and security model.
+3. [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — community standards and privacy etiquette.
 
 ## Contribution Requirements
 
