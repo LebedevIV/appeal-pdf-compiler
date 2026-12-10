@@ -83,11 +83,11 @@ This repository follows the single-agent + progressive-disclosure **Agent Skills
 | `src/lib/sizeBudget.ts` | Pure per-section KB breakdown calculator & 1-click optimization hints (`enable_bw_1bit`, `enable_smart_images`). |
 | `src/lib/scanHeuristic.ts` | Pure pixel classifier detecting paper document scans and blue rubber stamps for 1-click 1-bit B&W recommendations. |
 | `src/lib/rebuttalTemplateBuilder.ts` | Pure A4 Landscape Second-Wave Anti-Brushoff Rebuttal Matrix HTML generator (`en`/`ru`). |
-| `src/lib/agentApi.ts` | Pure, DOM-free capability manifest, privacy-safe `#appeal-agent-live-state` builder, & state snapshot types for `window.__APPEAL_COMPILER_API__` (`v1.2.0`). |
-| `src/lib/webMcpBridge.ts` | Progressive **WebMCP** (`navigator.modelContext`) adapter registering 11 browser AI-agent tools on top of `window.__APPEAL_COMPILER_API__` (no-op when unsupported). |
+| `src/lib/agentApi.ts` | Pure, DOM-free capability manifest, privacy-safe `#appeal-agent-live-state` builder, & state snapshot types for `window.__APPEAL_COMPILER_API__` (`v1.3.0`). |
+| `src/lib/webMcpBridge.ts` | Progressive **WebMCP** (`navigator.modelContext`) adapter registering 12 browser AI-agent tools on top of `window.__APPEAL_COMPILER_API__` (no-op when unsupported). |
 | `src/lib/bw1BitEncoder.ts` | Pure 1-bit bi-level `/FlateDecode` image encoder with adaptive local thresholding tuned for blue stamps and wet-ink signatures. |
 | `src/lib/pdfSmartImageRecompress.ts` | Selective embedded-photo recompression inside vector PDFs (`smart_images`) preserving 100% of selectable text, tables, and links. |
-| `src/lib/pdfOutlines.ts` | ISO 32000 UTF-16BE multi-level PDF `/Outlines` bookmark tree builder and internal heading extractor. |
+| `src/lib/pdfOutlines.ts` | ISO 32000 UTF-16BE multi-level PDF `/Outlines` bookmark tree builder, smart filename humanizer, and internal heading extractor. |
 | `src/lib/htmlPdfLayout.ts` | Pure, DOM-free HTML `@page` orientation detector and structured block/table parser for vector PDF rendering. |
 | `src/lib/pdfTemplateCodec.ts` | Invisible PDF Info-dict project template codec (`APC1:`) and legacy compiled-PDF structure/bookmarks/cloud-link recovery. |
 | `src/lib/pdfEngine.ts` & `src/lib/pdf/` | Modular browser PDF compiler (`pdfFonts.ts`, `pdfBanners.ts`, `pdfRasterUtils.ts`, `pdfPlainText.ts`, orchestrator `pdfEngine.ts`) using `pdf-lib`, `pdfjs-dist`, `mammoth`, and embedded DejaVu Sans fonts. |
@@ -97,8 +97,9 @@ This repository follows the single-agent + progressive-disclosure **Agent Skills
 | `src/mcp/` | Zero-dependency `stdio`-only MCP server (`appealMcpServer.ts`) & JSON-RPC 2.0 handlers (`mcpHandlers.ts`) exposing 8 tools (incl. async `inspect_pdf_file`) and 3 resources without opening any network port. |
 | `src/server/standaloneHtmlBuilder.ts` | Single-file offline HTML exporter (`Appeal_Compiler_Local.html`, `codeSplitting: false`) embedding production JS/CSS, JSON-LD passport, DejaVu Sans TTF fonts, and `pdf.worker.min.mjs`. |
 | `server.ts` | Express server serving Vite dev/static assets, SSRF-hardened `/api/fetch-web-doc` proxy, and `/api/export-standalone-html`. Never add mutating HTTP control endpoints. |
-| `AI_AGENT_GUIDE.md` & `public/llms.txt` | Universal AI-assistant handbook (compression matrix, browser side-panel AI / WebMCP / `#appeal-agent-live-state`, `window.__APPEAL_COMPILER_API__` v1.2.0, local `stdio` MCP) and `llmstxt.org` discovery index. |
+| `AI_AGENT_GUIDE.md` & `public/llms.txt` | Universal AI-assistant handbook (compression matrix, browser side-panel AI / WebMCP / `#appeal-agent-live-state`, `window.__APPEAL_COMPILER_API__` v1.3.0, local `stdio` MCP) and `llmstxt.org` discovery index. |
 | `.agents/skills/` | 5 portable `agentskills.io` workflows (`appeal-dossier-assembly`, `rebuttal-second-wave`, `privacy-public-release`, `signature-sheets-campaign`, `repo-release-workflow`) using progressive disclosure with `npm run mcp`. |
+| `docs/screenshots/` | Live `1440×900` README workspace screenshots (`workspace-en-light.png`, `workspace-en-dark.png`, `workspace-ru-light.png`, `workspace-ru-dark.png`). |
 | `methodology/` | Markdown methodology guides (`methodology/*.md` for Russian, `methodology/en/*.md` for English). |
 | `templates/` | Printable standalone A4 HTML templates (`templates/*.html` for Russian, `templates/en/*.html` for English). |
 | `scripts/verify-license-headers.ts` & `scripts/e2e-smoke.ts` | Automated SPDX MIT header & `SKILL.md` frontmatter verifier and HTTP/PWA/SSRF/Offline/Chromium E2E smoke script (`npm run test:e2e`). |
@@ -169,12 +170,27 @@ Agents **MUST NOT** violate any of the following invariants:
 - **Accessibility & Testability**: Keep semantic landmarks, explicit `aria-label`s on icon-only controls, and preserve existing `data-testid` attributes used by automated UI verification.
 - **Version bumps**: Update `package.json` version and `CHANGELOG.md` when shipping user-facing releases.
 
+## Change-Impact Synchronization Matrix
+
+Whenever you modify a subsystem below, **every matching artifact in the right column MUST be updated in the same change** before marking the task complete:
+
+| What Changed | Required Artifacts & Verifications |
+| :--- | :--- |
+| **UI Layout, Visual Controls, Themes, or Simple/Pro Mode** | • Verify both `?lang=en` and `?lang=ru` in Light & Dark themes (no clipping/overflow).<br>• Verify Simple vs. Pro visibility (`src/lib/uiMode.ts`).<br>• **Regenerate README screenshots** in `docs/screenshots/` (`workspace-en-light.png`, `workspace-en-dark.png`, `workspace-ru-light.png`, `workspace-ru-dark.png`) at `1440×900` with Pro mode + Demo package compiled, and verify `README.md` / `README.ru.md` links.<br>• Update `src/components/HelpGuideView.tsx` if user-facing controls or shortcuts changed. |
+| **Project Schema, Section/Source Fields, or Import/Export** | • Update `src/types/compiler.ts`, `serializeProjectConfig()`, and backwards-compatible `mergeImportedProjectConfig()` (`v1`–`v6` + legacy PDFs).<br>• Verify invisible `APC1:` PDF round-trip (`src/lib/pdfTemplateCodec.ts`), folder relink (`matchFilesToMissingSlots`), `extractSourceToSection`, workspace search (`src/lib/sectionFilter.ts`), and PII audit (`scanPrivacyRisks`).<br>• Add deterministic `node:test` cases in `src/lib/*.test.ts`. |
+| **PDF Engine, Compression, Redaction, Pre-Flight, or Export Modes** | • Sync `src/lib/preflightCheck.ts`, `src/lib/sizeBudget.ts`, and `src/lib/pdfOutlines.ts` where relevant.<br>• Verify standalone offline HTML compatibility (`src/server/standaloneHtmlBuilder.test.ts` — no new external CDN/server calls).<br>• Update `src/components/HelpGuideView.tsx`, `AI_AGENT_GUIDE.md` (compression/workflow tables), and `methodology/` (`RU` + `en/`) if tactics changed. |
+| **Portal Presets, Web-Form Limits, Templates, or Methodology** | • Update `src/data/portalPresets.json` / `src/lib/portalWebForm.ts` and matching unit tests.<br>• Keep strict bilingual parity across `templates/*.html` + `templates/en/*.html` and `methodology/*.md` + `methodology/en/*.md`.<br>• Update `README.md` and `README.ru.md` if showcased capabilities or case studies changed. |
+| **External AI Agent API, WebMCP, Local `stdio` MCP, or Skills** | • Update `src/lib/agentApi.ts` (bump `AGENT_API_VERSION`), `src/lib/webMcpBridge.ts`, `src/mcp/mcpHandlers.ts` (bump `MCP_SERVER_VERSION`), and their tests (`webMcpBridge.test.ts`, `mcpHandlers.test.ts`).<br>• Sync `AI_AGENT_GUIDE.md`, `public/llms.txt`, `.agents/skills/*/SKILL.md`, `src/components/HelpGuideView.tsx`, `src/server/standaloneHtmlBuilder.ts` (JSON-LD `featureList`), and the `AGENTS.md` Directory Map. |
+| **New Files, Modules, Server Routes, or Security Boundaries** | • Register every new `*.test.ts` file inside `package.json` → `scripts.test`.<br>• Audit SSRF / local-first invariants on `server.ts`.<br>• Update `ARCHITECTURE.md`, `AGENTS.md` Directory Map, and `SECURITY.md` (if threat model changed). |
+| **Version Release (GitHub / GitVerse)** | • Bump `"version"` in `package.json` (via targeted edit) and add a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md`.<br>• Prepare English-first + Russian collapsible `<details>` release notes (avoid `#`-anchors inside GitHub Release bodies). |
+
 ## Agent Pre-PR Checklist
 
 Before concluding any task or opening a pull request:
-- [ ] All new/modified files include the `MIT` SPDX header with `Lebedev Igor Viktorovich + Gemini`.
+- [ ] All applicable rows of the **Change-Impact Synchronization Matrix** above are satisfied (including regenerated `docs/screenshots/` for UI changes).
+- [ ] All new/modified files include the `MIT` SPDX header with `Lebedev Igor Viktorovich + Gemini` (and valid YAML frontmatter for `.agents/skills/*/SKILL.md`).
 - [ ] Both `EN` and `RU` UI copy are updated and checked for visual overflow.
-- [ ] Unit tests cover new or modified pure logic.
+- [ ] Unit tests cover new or modified pure logic and are registered in `package.json` → `scripts.test`.
 - [ ] Workspace audited for stray AI IDE / sandbox attachment folders (e.g., `public/assets/aistudio/`, `.aistudio/`, `.playwright-cli/`) — unreferenced attachments deleted and paths ignored in `.gitignore`.
 - [ ] `npm run check` (`lint` + `test` + `verify:headers` + `build`) passes with exit code `0`.
-- [ ] `ARCHITECTURE.md` and `AGENTS.md` are updated if module boundaries or invariants changed.
+- [ ] `ARCHITECTURE.md` and `AGENTS.md` are updated if module boundaries, versions, or invariants changed.

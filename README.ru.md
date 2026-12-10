@@ -23,7 +23,7 @@
 <details>
 <summary>Превью тёмной темы (1440×900)</summary>
 
-![Appeal PDF Compiler — Workspace (Dark Theme)](docs/screenshots/workspace-en-dark.png)
+![Appeal PDF Compiler — Рабочая область (Русский интерфейс, тёмная тема)](docs/screenshots/workspace-ru-dark.png)
 
 </details>
 

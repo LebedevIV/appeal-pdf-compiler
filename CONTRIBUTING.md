@@ -43,7 +43,8 @@ npm run check
 
 ## Pull Request Checklist
 
+- [ ] All applicable items in the **Change-Impact Synchronization Matrix** (`AGENTS.md`) were completed.
 - [ ] `npm run check` passes cleanly with zero errors.
-- [ ] Both `?lang=en` and `?lang=ru` were verified in a browser for UI changes.
+- [ ] Both `?lang=en` and `?lang=ru` (Light & Dark) were verified in a browser for UI changes, and `docs/screenshots/workspace-{en,ru}-{light,dark}.png` were regenerated if the interface changed.
 - [ ] New behavior is covered by unit tests.
 - [ ] `CHANGELOG.md` is updated for user-facing features or fixes.

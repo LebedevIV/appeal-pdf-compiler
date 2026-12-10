@@ -16,6 +16,19 @@ metadata:
 
 Follow this checklist before finishing any user-facing release, structural refactor, or pull request in **Appeal PDF Compiler**.
 
+## Change-Impact Synchronization Matrix
+
+Before finalizing any PR or release, match what changed and update **every** linked artifact in the same commit:
+
+| Change Category | Must Also Update / Verify |
+| :--- | :--- |
+| **UI Layout / Visual Controls / Themes / Simple vs. Pro** | Bilingual `EN` & `RU` copy, Light & Dark visual check, **regenerate `docs/screenshots/workspace-{en,ru}-{light,dark}.png`** (`1440×900`, Pro mode, Demo loaded & compiled), `src/components/HelpGuideView.tsx`, `README.md` & `README.ru.md`. |
+| **Project Schema / Section or Source Fields** | `src/types/compiler.ts`, `serializeProjectConfig`, `mergeImportedProjectConfig` (`v1`–`v6`), `APC1:` PDF round-trip (`pdfTemplateCodec.ts`), folder relink, `extractSourceToSection`, `sectionFilter.ts`, `scanPrivacyRisks`, `node:test` unit tests. |
+| **PDF Engine / Compression / Redaction / Export** | `preflightCheck.ts`, `sizeBudget.ts`, `standaloneHtmlBuilder.test.ts` (zero CDN/server regressions), `HelpGuideView.tsx`, `AI_AGENT_GUIDE.md`, `methodology/` (`RU` + `en/`). |
+| **Portal Presets / Web-Form Caps / Templates / Methodology** | `src/data/portalPresets.json`, `portalWebForm.ts`, bilingual `templates/` + `methodology/`, `README.md` & `README.ru.md`. |
+| **Agent API / WebMCP / `stdio` MCP / Skills** | `agentApi.ts` (`AGENT_API_VERSION`), `webMcpBridge.ts`, `mcpHandlers.ts` (`MCP_SERVER_VERSION`), unit tests, `AI_AGENT_GUIDE.md`, `public/llms.txt`, `.agents/skills/*/SKILL.md`, `HelpGuideView.tsx`, `standaloneHtmlBuilder.ts`, `AGENTS.md` Directory Map. |
+| **New Modules / Server Routes / Security Boundaries** | Register new `*.test.ts` in `package.json` → `scripts.test`, verify SSRF invariants on `server.ts`, update `ARCHITECTURE.md`, `AGENTS.md`, `SECURITY.md`. |
+
 ## Step-by-Step Checklist
 
 1. **Enforce Core Architecture & Pure-Logic Decoupling**
@@ -23,13 +36,16 @@ Follow this checklist before finishing any user-facing release, structural refac
    - Register every new `*.test.ts` file inside `package.json` → `scripts.test` so `npm test` runs it automatically.
    - Never break backwards compatibility for `v1`–`v6` project JSON imports (`mergeImportedProjectConfig`) or legacy compiled PDFs without `APC1:` metadata.
 
-2. **Verify Bilingual Parity (`RU` & `EN`) & Documentation Sync**
+2. **Verify Bilingual Parity (`RU` & `EN`), Screenshots & Documentation Sync**
    - Ensure every user-facing UI label, tooltip, warning, template, and Help section uses `useLocale()` (`t(ru, en)`) or an explicit `locale: AppLocale` parameter.
-   - When adding or modifying user-facing features, modes, MCP tools, or browser APIs, update:
-     - `src/components/HelpGuideView.tsx`
-     - `README.md` and `README.ru.md`
-     - `ARCHITECTURE.md` and `AGENTS.md` (if module boundaries or invariants changed)
-     - `AI_AGENT_GUIDE.md` and `public/llms.txt` (if agent APIs, WebMCP, MCP tools, or skills changed)
+   - **README Screenshot Regeneration Protocol (mandatory after UI/layout changes):**
+     - Open the live app (`http://localhost:3000`) at **`1440×900`** in headless Chromium (`playwright-cli`), switch to **Pro** mode, click **Load demo package** (`Загрузить демо-пакет`), click **Compile PDF** (`Скомпилировать PDF`) until **Download PDF** activates, and save all four captures:
+       - `docs/screenshots/workspace-en-light.png` (`?lang=en`, Light)
+       - `docs/screenshots/workspace-en-dark.png` (`?lang=en`, Dark)
+       - `docs/screenshots/workspace-ru-light.png` (`?lang=ru`, Light)
+       - `docs/screenshots/workspace-ru-dark.png` (`?lang=ru`, Dark)
+     - Visually inspect all four images (0 console errors, no clipping/overflow) and remove temporary `.playwright-cli/` artifacts afterward.
+   - Sync `HelpGuideView.tsx`, `README.md`, `README.ru.md`, `ARCHITECTURE.md`, `AGENTS.md`, `AI_AGENT_GUIDE.md`, and `public/llms.txt` per the matrix above.
 
 3. **Verify Standalone Offline HTML & PWA Compatibility**
    - Avoid runtime fetches to external CDNs or server-only APIs required for core compilation.
@@ -46,11 +62,12 @@ Follow this checklist before finishing any user-facing release, structural refac
 
 6. **Bump Version & Run Full Verification Gate**
    - For user-facing releases, bump `"version"` in `package.json` (via targeted edit) and add a `## [x.y.z] - YYYY-MM-DD` entry to `CHANGELOG.md`.
+   - For GitHub/GitVerse release descriptions, lead with **English** and place the **Russian** translation in a collapsible `<details><summary>` block at the top (avoid `#`-anchor links inside GitHub Release bodies).
    - Run `npm run check` (`lint` + `test` + `verify:headers` + `build`) and confirm exit code `0`.
    - Optionally run `npm run test:e2e` for live HTTP, PWA manifest, SSRF, and offline HTML smoke coverage.
 
 ## References
 
-- `AGENTS.md` — Non-negotiable architectural invariants and repository map.
+- `AGENTS.md` — Non-negotiable architectural invariants, Change-Impact Synchronization Matrix, and repository map.
 - `ARCHITECTURE.md` — System diagram, data flows, and security boundaries.
 - `CONTRIBUTING.md` — Human and AI contributor guidelines.
