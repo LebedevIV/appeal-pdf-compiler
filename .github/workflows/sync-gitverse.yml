@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
+
+name: Sync to GitVerse
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      force_push:
+        description: 'Force-update branch & tags on GitVerse (use only if histories diverged)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: sync-gitverse
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Push commits & tags to GitVerse
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check GitVerse secrets
+        id: check
+        env:
+          GITVERSE_REPO_URL: ${{ secrets.GITVERSE_REPO_URL }}
+          GITVERSE_TOKEN: ${{ secrets.GITVERSE_TOKEN }}
+        run: |
+          if [ -z "$GITVERSE_REPO_URL" ] || [ -z "$GITVERSE_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitVerse sync skipped: set GITVERSE_REPO_URL and GITVERSE_TOKEN in repository Secrets to enable automatic mirroring."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout full Git history
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Push branch and tags to GitVerse
+        if: steps.check.outputs.configured == 'true'
+        env:
+          GITVERSE_REPO_URL: ${{ secrets.GITVERSE_REPO_URL }}
+          GITVERSE_USERNAME: ${{ secrets.GITVERSE_USERNAME }}
+          GITVERSE_TOKEN: ${{ secrets.GITVERSE_TOKEN }}
+          FORCE_PUSH: ${{ inputs.force_push || false }}
+        run: |
+          set -euo pipefail
+
+          REPO_URL="${GITVERSE_REPO_URL%/}"
+          case "$REPO_URL" in
+            https://gitverse.ru/*) ;;
+            *)
+              echo "::error::GITVERSE_REPO_URL must start with https://gitverse.ru/"
+              exit 1
+              ;;
+          esac
+
+          # Fallback: extract owner login from https://gitverse.ru/<owner>/<repo>.git if GITVERSE_USERNAME is unset
+          USERNAME="$GITVERSE_USERNAME"
+          if [ -z "$USERNAME" ]; then
+            USERNAME="$(printf '%s' "$REPO_URL" | sed -E 's#^https://gitverse\.ru/([^/]+)/.*#\1#')"
+          fi
+          export GITVERSE_RESOLVED_USERNAME="$USERNAME"
+
+          ASKPASS_SCRIPT="$(mktemp)"
+          trap 'rm -f "$ASKPASS_SCRIPT"' EXIT
+          cat <<'EOF' > "$ASKPASS_SCRIPT"
+          #!/usr/bin/env sh
+          case "$1" in
+            *Username*) printf '%s\n' "$GITVERSE_RESOLVED_USERNAME" ;;
+            *) printf '%s\n' "$GITVERSE_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$ASKPASS_SCRIPT"
+
+          export GIT_ASKPASS="$ASKPASS_SCRIPT"
+          export GIT_TERMINAL_PROMPT=0
+
+          git remote remove gitverse 2>/dev/null || true
+          git remote add gitverse "$REPO_URL"
+
+          # Sync default branch (main or master) and all tags
+          TARGET_BRANCH=""
+          if git show-ref --verify --quiet refs/remotes/origin/main; then
+            TARGET_BRANCH="main"
+          elif git show-ref --verify --quiet refs/remotes/origin/master; then
+            TARGET_BRANCH="master"
+          fi
+
+          PUSH_FLAGS=""
+          if [ "$FORCE_PUSH" = "true" ]; then
+            PUSH_FLAGS="--force"
+          fi
+
+          if [ -n "$TARGET_BRANCH" ]; then
+            git push $PUSH_FLAGS gitverse "refs/remotes/origin/${TARGET_BRANCH}:refs/heads/${TARGET_BRANCH}"
+          fi
+          git push $PUSH_FLAGS gitverse --tags
+
+          echo "Successfully synced GitHub -> GitVerse (${TARGET_BRANCH:-tags only} + tags)."
