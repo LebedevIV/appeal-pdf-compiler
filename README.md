@@ -18,6 +18,15 @@
 
 Designed for **universal civic use in any country worldwide** — empowering both **citizens and AI assistants** to overcome bureaucratic bottlenecks, turn complex facts into crystal-clear illustrated dossiers that busy officials can verify in minutes, and leave zero room for formalistic brush-offs.
 
+![Appeal PDF Compiler — Workspace (English, Light Theme)](docs/screenshots/workspace-en-light.png)
+
+<details>
+<summary>Dark theme preview (1440×900)</summary>
+
+![Appeal PDF Compiler — Workspace (English, Dark Theme)](docs/screenshots/workspace-en-dark.png)
+
+</details>
+
 ---
 
 ## Why This Tool Exists
@@ -177,6 +186,7 @@ Individual commands:
 ├── README.md / README.ru.md         # Bilingual documentation
 ├── SECURITY.md                      # Privacy model, SSRF controls, and vulnerability disclosure
 ├── public/llms.txt                  # llmstxt.org AI discovery index (served at /llms.txt)
+├── docs/screenshots/                # README workspace screenshots (light & dark, EN & RU)
 ├── server.ts                        # Express server (SPA + SSRF-hardened web-doc proxy + offline HTML)
 ├── scripts/
 │   ├── verify-license-headers.ts    # Automated SPDX MIT header verifier
