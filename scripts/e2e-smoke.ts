@@ -122,19 +122,61 @@ function runBrowserSmokeIfAvailable(baseUrl: string): void {
   }
 }
 
+async function stopServerProcess(proc: ReturnType<typeof spawn> | null): Promise<void> {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
+    proc?.stdout?.destroy();
+    proc?.stderr?.destroy();
+    return;
+  }
+
+  const killGroup = (signal: NodeJS.Signals) => {
+    try {
+      if (process.platform !== 'win32' && typeof proc.pid === 'number') {
+        process.kill(-proc.pid, signal);
+      } else {
+        proc.kill(signal);
+      }
+    } catch {
+      // Process already exited
+    }
+  };
+
+  const exited = new Promise<void>((resolve) => {
+    proc.once('exit', () => resolve());
+    proc.once('close', () => resolve());
+  });
+
+  killGroup('SIGTERM');
+  await Promise.race([exited, delay(3_000)]);
+
+  if (proc.exitCode === null && proc.signalCode === null) {
+    killGroup('SIGKILL');
+    await Promise.race([exited, delay(1_000)]);
+  }
+
+  proc.stdout?.destroy();
+  proc.stderr?.destroy();
+  proc.unref();
+}
+
 async function main(): Promise<void> {
   let serverProc: ReturnType<typeof spawn> | null = null;
+  let serverStderr = '';
   try {
     if (!EXPLICIT_URL) {
       console.log(`[e2e] Starting production server on port ${TARGET_PORT}...`);
-      serverProc = spawn('npx', ['tsx', 'server.ts'], {
+      serverProc = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
         env: {
           ...process.env,
           NODE_ENV: 'production',
           PORT: String(TARGET_PORT),
           DISABLE_HMR: 'true',
         },
-        stdio: 'pipe',
+        detached: process.platform !== 'win32',
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      serverProc.stderr?.on('data', (chunk: Buffer) => {
+        serverStderr = (serverStderr + chunk.toString('utf-8')).slice(-4000);
       });
       await waitForServer(`${BASE_URL}/`);
     }
@@ -142,14 +184,21 @@ async function main(): Promise<void> {
     await runHttpChecks(BASE_URL);
     runBrowserSmokeIfAvailable(BASE_URL);
     console.log('[e2e] All smoke checks succeeded.');
-  } finally {
-    if (serverProc && !serverProc.killed) {
-      serverProc.kill('SIGTERM');
+  } catch (err) {
+    if (serverStderr.trim()) {
+      console.error(`[e2e] Server stderr:\n${serverStderr.trim()}`);
     }
+    throw err;
+  } finally {
+    await stopServerProcess(serverProc);
   }
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-});
+main()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  });

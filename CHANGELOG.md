@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - **GitHub Actions CI `npm install` `ERESOLVE` Conflict (`vite@8.4+` vs. `esbuild@^0.25.0`)**:
   - Removed the unused legacy `"esbuild": "^0.25.0"` devDependency from `package.json` (which conflicted with `vite@8.4+`'s `peerOptional esbuild@"^0.27.0 || ^0.28.0"`) and switched `src/server/standaloneHtmlBuilder.ts` from `minify: 'esbuild'` to Vite 8's native built-in minifier (`minify: true`).
+- **GitHub Actions CI `npm run test:e2e` Hang After Passing (`scripts/e2e-smoke.ts`, `server.ts`, `.github/workflows/ci.yml`)**:
+  - Replaced `npx tsx server.ts` (which left orphaned grandchild server processes holding pipes open after `SIGTERM`) with direct `node --import tsx server.ts` process-group spawning, bounded `SIGTERM`/`SIGKILL` teardown, graceful `httpServer.closeAllConnections()` shutdown in `server.ts`, and `timeout-minutes` CI workflow guards.
 
 ## [6.4.0] - 2026-12-09
 

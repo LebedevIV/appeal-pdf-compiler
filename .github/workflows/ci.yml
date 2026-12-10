@@ -12,6 +12,7 @@ jobs:
   verify:
     name: Lint, Test, License Headers & Build (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -42,4 +43,5 @@ jobs:
         run: npm run build
 
       - name: E2E smoke check (HTTP, PWA, SSRF, Offline HTML)
+        timeout-minutes: 3
         run: npm run test:e2e

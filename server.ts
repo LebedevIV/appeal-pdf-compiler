@@ -497,6 +497,17 @@ async function createApp() {
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Appeal PDF Compiler server listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = () => {
+    httpServer.closeAllConnections?.();
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 void createApp();
