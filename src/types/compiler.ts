@@ -46,6 +46,8 @@ export interface CloudLink {
   url: string;
 }
 
+export type RedactionScope = 'public_only' | 'all_builds';
+
 export interface RedactionRect {
   id: string;
   /** 1-based page number (1 for images, 1..N for PDFs) */
@@ -55,6 +57,12 @@ export interface RedactionRect {
   y: number;
   w: number;
   h: number;
+  /**
+   * Build audience scope for this redaction box:
+   * - 'public_only' (default when omitted): burned irreversibly ONLY in Public (No PII) builds
+   * - 'all_builds': burned irreversibly in ALL builds (both Official agency PDF and Public PDF)
+   */
+  scope?: RedactionScope;
   /** Optional editor-only tag (stripped from public PDF templates) */
   label?: string;
 }
@@ -135,7 +143,7 @@ export interface SourceItem {
     hasBlueStamp: boolean;
     confidence: number;
   };
-  /** Visual PII redaction boxes burned irreversibly into pixels in Public (No PII) builds only */
+  /** Visual redaction boxes burned irreversibly into pixels (per-box scope: 'public_only' or 'all_builds') */
   redactions?: RedactionRect[];
   cache: SourceCache;
 }

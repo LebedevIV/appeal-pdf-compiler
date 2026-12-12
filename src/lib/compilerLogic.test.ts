@@ -3209,6 +3209,70 @@ test('outlineTitle round-trips through JSON serialization, survives folder auto-
   assert.equal(extracted.next[1].title, 'Ответ мэрии от 18.11.2026 № 27.1-18-3927');
 });
 
+test('redaction scope ("all_builds" vs legacy omitted "public_only") round-trips through JSON export and import', () => {
+  const sec: SectionItem = {
+    id: 1,
+    title: 'Приложение 1 — Ответ ведомства',
+    printTitleInBanner: true,
+    headerMode: 'top_banner',
+    showCloudPanel: false,
+    cloudIntro: '',
+    cloudLinks: [],
+    lastSectionKB: null,
+    sources: [
+      {
+        id: 10,
+        kind: 'file',
+        file: null,
+        fileHandle: null,
+        fileName: 'reply_with_address.pdf',
+        fileSizeKB: 120,
+        fileType: 'pdf',
+        mode: 'vector',
+        bwScan: false,
+        pageRange: '',
+        inlineHeading: '',
+        inlineText: '',
+        redactions: [
+          { id: 'addr', page: 1, x: 0.1, y: 0.15, w: 0.35, h: 0.08, scope: 'all_builds' },
+          { id: 'sig', page: 2, x: 0.5, y: 0.75, w: 0.25, h: 0.1 },
+        ],
+        cache: {
+          rawBuffer: null,
+          pdfJsDoc: null,
+          extractedText: null,
+          renderedWidth: 0,
+          renderedBw: null,
+          canvases: {},
+          viewports: {},
+        },
+      },
+    ],
+  };
+
+  const exported = serializeProjectConfig(DEFAULT_SETTINGS, [sec], 'Redaction Scope Test', '', false, {}, 'ru');
+  const exportedRedactions = exported.sections[0].sourcesMeta[0].redactions;
+  assert.ok(exportedRedactions);
+  assert.equal(exportedRedactions.length, 2);
+  assert.equal(exportedRedactions[0].scope, 'all_builds');
+  assert.equal(exportedRedactions[1].scope, undefined);
+
+  let nextSecId = 50;
+  let nextSrcId = 60;
+  const imported = mergeImportedProjectConfig(
+    JSON.stringify(exported),
+    [],
+    () => nextSecId++,
+    () => nextSrcId++,
+    'ru',
+  );
+  const importedRedactions = imported.sections[0].sources[0].redactions;
+  assert.ok(importedRedactions);
+  assert.equal(importedRedactions.length, 2);
+  assert.equal(importedRedactions[0].scope, 'all_builds');
+  assert.equal('scope' in importedRedactions[1], false);
+});
+
 
 
 

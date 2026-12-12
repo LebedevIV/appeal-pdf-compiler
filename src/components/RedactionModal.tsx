@@ -6,25 +6,35 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   Eraser,
   Eye,
   EyeOff,
+  Loader2,
+  Lock,
   RotateCcw,
   ShieldAlert,
   Trash2,
   X,
 } from 'lucide-react';
-import type { RedactionRect, SourceItem } from '../types/compiler';
+import type { RedactionRect, RedactionScope, SourceItem } from '../types/compiler';
 import { useLocale } from '../i18n/LocaleContext';
 import {
+  countRedactionsByScope,
   getRedactionsForPage,
   mapNormalizedRectToCanvasPixels,
   normalizeRedactionRect,
+  normalizeRedactionScope,
 } from '../lib/pdfRedaction';
 import { loadImageFromFile, rotateCanvasClockwise } from '../lib/pdf/pdfRasterUtils';
 import { normalizePageRotation } from '../lib/compilerLogic';
+import {
+  compileStandaloneRedactedSourcePdf,
+  triggerBlobDownload,
+} from '../lib/pdfEngine';
 
 interface RedactionModalProps {
   isOpen: boolean;
@@ -43,13 +53,19 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
   onClose,
   onSave,
 }) => {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const [draftRects, setDraftRects] = useState<RedactionRect[]>([]);
+  const [activeScope, setActiveScope] = useState<RedactionScope>('public_only');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [isLoadingPage, setIsLoadingPage] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [previewOpaque, setPreviewOpaque] = useState(true);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<{
+    kind: 'ok' | 'error';
+    message: string;
+  } | null>(null);
   const [dragState, setDragState] = useState<{
     x1: number;
     y1: number;
@@ -64,10 +80,17 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
   // Sync draft redactions when modal opens for a source
   useEffect(() => {
     if (!isOpen || !source) return;
-    setDraftRects((source.redactions || []).map((r) => ({ ...r })));
+    const initial = (source.redactions || []).map((r) => ({ ...r }));
+    setDraftRects(initial);
+    const counts = countRedactionsByScope(initial);
+    setActiveScope(
+      counts.total > 0 && counts.allBuilds === counts.total ? 'all_builds' : 'public_only',
+    );
     setCurrentPage(1);
     setTotalPages(1);
     setLoadError('');
+    setExportFeedback(null);
+    setIsExportingPdf(false);
     setDragState(null);
     pdfDocRef.current = null;
   }, [isOpen, source]);
@@ -98,20 +121,27 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     const pageRects = getRedactionsForPage(draftRects, currentPage);
     for (let idx = 0; idx < pageRects.length; idx++) {
       const r = pageRects[idx];
+      const isAllBuilds = normalizeRedactionScope(r.scope) === 'all_builds';
       const px = mapNormalizedRectToCanvasPixels(r, target.width, target.height, 0);
-      ctx.fillStyle = previewOpaque ? '#000000' : 'rgba(15, 23, 42, 0.55)';
+      ctx.fillStyle = previewOpaque
+        ? '#000000'
+        : isAllBuilds
+          ? 'rgba(153, 27, 27, 0.58)'
+          : 'rgba(15, 23, 42, 0.55)';
       ctx.fillRect(px.x, px.y, px.w, px.h);
-      ctx.strokeStyle = previewOpaque ? '#f59e0b' : '#ef4444';
+      ctx.strokeStyle = isAllBuilds ? '#dc2626' : previewOpaque ? '#f59e0b' : '#ef4444';
       ctx.lineWidth = Math.max(1.5, Math.round(target.width / 450));
       ctx.strokeRect(px.x + 0.5, px.y + 0.5, Math.max(1, px.w - 1), Math.max(1, px.h - 1));
 
-      // Draw tiny box index badge
+      // Draw tiny box index badge (red for all_builds, amber for public_only)
       const badgeSize = Math.max(14, Math.round(target.width / 52));
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(px.x, Math.max(0, px.y - badgeSize), badgeSize * 1.4, badgeSize);
-      ctx.fillStyle = '#0f172a';
+      const badgeText = isAllBuilds ? `${idx + 1}!` : String(idx + 1);
+      const badgeW = badgeSize * (isAllBuilds ? 1.75 : 1.4);
+      ctx.fillStyle = isAllBuilds ? '#dc2626' : '#f59e0b';
+      ctx.fillRect(px.x, Math.max(0, px.y - badgeSize), badgeW, badgeSize);
+      ctx.fillStyle = isAllBuilds ? '#ffffff' : '#0f172a';
       ctx.font = `bold ${Math.round(badgeSize * 0.72)}px sans-serif`;
-      ctx.fillText(String(idx + 1), px.x + 4, Math.max(badgeSize * 0.8, px.y - 3));
+      ctx.fillText(badgeText, px.x + 4, Math.max(badgeSize * 0.8, px.y - 3));
     }
 
     if (dragState) {
@@ -121,19 +151,21 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         y1: dragState.y1,
         x2: dragState.x2,
         y2: dragState.y2,
+        scope: activeScope,
       });
       if (preview) {
         const px = mapNormalizedRectToCanvasPixels(preview, target.width, target.height, 0);
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+        ctx.fillStyle =
+          activeScope === 'all_builds' ? 'rgba(220, 38, 38, 0.35)' : 'rgba(245, 158, 11, 0.35)';
         ctx.fillRect(px.x, px.y, px.w, px.h);
         ctx.setLineDash([6, 4]);
-        ctx.strokeStyle = '#ef4444';
+        ctx.strokeStyle = activeScope === 'all_builds' ? '#dc2626' : '#d97706';
         ctx.lineWidth = 2;
         ctx.strokeRect(px.x, px.y, px.w, px.h);
         ctx.setLineDash([]);
       }
     }
-  }, [currentPage, draftRects, dragState, previewOpaque]);
+  }, [activeScope, currentPage, draftRects, dragState, previewOpaque]);
 
   // Render image or PDF page onto offscreen base canvas
   useEffect(() => {
@@ -272,19 +304,27 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       y1: dragState.y1,
       x2: dragState.x2,
       y2: dragState.y2,
+      scope: activeScope,
     });
     if (rect) {
       setDraftRects((prev) => [...prev, rect]);
+      setExportFeedback(null);
     }
     setDragState(null);
   };
 
   const pageRects = getRedactionsForPage(draftRects, currentPage);
+  const scopeCounts = countRedactionsByScope(draftRects);
+  const hasDifferentScopedBoxes =
+    draftRects.length > 0 &&
+    ((activeScope === 'all_builds' && scopeCounts.publicOnly > 0) ||
+      (activeScope === 'public_only' && scopeCounts.allBuilds > 0));
 
   const handleUndoPage = () => {
     for (let i = draftRects.length - 1; i >= 0; i--) {
       if (draftRects[i].page === currentPage) {
         setDraftRects((prev) => prev.filter((_, idx) => idx !== i));
+        setExportFeedback(null);
         return;
       }
     }
@@ -292,21 +332,89 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
 
   const handleClearPage = () => {
     setDraftRects((prev) => prev.filter((r) => r.page !== currentPage));
+    setExportFeedback(null);
   };
 
   const handleClearAll = () => {
     setDraftRects([]);
+    setExportFeedback(null);
   };
 
   const handleRemoveRect = (id: string) => {
     setDraftRects((prev) => prev.filter((r) => r.id !== id));
+    setExportFeedback(null);
+  };
+
+  const handleToggleRectScope = (id: string) => {
+    setDraftRects((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        const nextScope: RedactionScope =
+          normalizeRedactionScope(r.scope) === 'all_builds' ? 'public_only' : 'all_builds';
+        if (nextScope === 'all_builds') {
+          return { ...r, scope: 'all_builds' };
+        }
+        const copy = { ...r };
+        delete copy.scope;
+        return copy;
+      }),
+    );
+    setExportFeedback(null);
+  };
+
+  const handleApplyActiveScopeToAll = () => {
+    setDraftRects((prev) =>
+      prev.map((r) => {
+        if (activeScope === 'all_builds') {
+          return { ...r, scope: 'all_builds' };
+        }
+        const copy = { ...r };
+        delete copy.scope;
+        return copy;
+      }),
+    );
+    setExportFeedback(null);
+  };
+
+  const handleExportStandaloneRedactedPdf = async () => {
+    if (!source || draftRects.length === 0 || isExportingPdf) return;
+    setIsExportingPdf(true);
+    setExportFeedback(null);
+    try {
+      const result = await compileStandaloneRedactedSourcePdf({
+        source,
+        redactions: draftRects,
+        locale,
+      });
+      triggerBlobDownload(result.pdfBytes, result.fileName, 'application/pdf');
+      setExportFeedback({
+        kind: 'ok',
+        message: t(
+          `Скачан отдельный файл: ${result.fileName} (${result.totalKB} КБ, замазано стр.: ${result.redactedPagesCount}/${result.totalPages}, SHA-256: ${result.sha256Hex.slice(0, 12)}…)`,
+          `Downloaded standalone PDF: ${result.fileName} (${result.totalKB} KB, redacted pages: ${result.redactedPagesCount}/${result.totalPages}, SHA-256: ${result.sha256Hex.slice(0, 12)}…)`,
+        ),
+      });
+    } catch (err) {
+      setExportFeedback({
+        kind: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : t(
+                'Не удалось сформировать замазанный PDF этого файла.',
+                'Failed to build standalone redacted PDF.',
+              ),
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={t('Редактор визуальной замазки ПДн', 'Visual PII Redaction Editor')}
+      aria-label={t('Редактор визуальной замазки областей', 'Visual Redaction Editor')}
       data-testid="redaction-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-5"
       onClick={onClose}
@@ -321,7 +429,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
             <h2 className="flex items-center gap-2 text-sm font-bold text-[#0f2942]">
               <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
               <span className="truncate">
-                {t('Замазка ПДн для публичного PDF:', 'Visual PII Redaction (Public PDF):')}{' '}
+                {t('Визуальная замазка (адрес / ПДн):', 'Visual Redaction (Address / PII):')}{' '}
                 {source.fileName}
               </span>
             </h2>
@@ -340,8 +448,8 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         {/* Legal & safety explanation bar */}
         <div className="border-b border-amber-200 bg-amber-50/90 px-4 py-2 text-[11px] text-amber-950">
           {t(
-            'Оригинал на диске не изменяется. Замазка применяется ТОЛЬКО при сборке «Публичная (без ПДн)» и необратимо впекается в пиксели (текст и фото под чёрными блоками полностью уничтожаются). Проведите мышью по области, чтобы скрыть ФИО, адрес, телефон или подпись.',
-            'Your original disk file is never modified. Redactions apply ONLY to "Public (No PII)" builds and are permanently burned into raster pixels (underlying text and pixels are irreversibly destroyed). Click and drag across any area to redact names, addresses, phones, or signatures.',
+            'Оригинал на диске не изменяется. Замазка необратимо впекается в пиксели (текст под чёрным блоком физически уничтожается). Выберите область действия: «Только публичная» (янтарная рамка) или «Все сборки, включая ведомство» (красная рамка — например, чтобы скрыть домашний адрес везде). Для облачного зеркала нажмите «Скачать замазанный PDF» ниже.',
+            'Your original disk file is never modified. Boxes are permanently burned into raster pixels (underlying text is irreversibly destroyed). Choose scope: "Public only" (amber border) or "All builds incl. Official" (red border — e.g. to hide a home address everywhere). For safe cloud mirrors, use "Download Redacted PDF" below.',
           )}
           {isSectionPii && (
             <div className="mt-1 font-medium text-amber-900">
@@ -351,6 +459,76 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               )}
             </div>
           )}
+        </div>
+
+        {/* Scope selector bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-slate-700">
+              {t('Область действия новых блоков:', 'Scope for new boxes:')}
+            </span>
+            <div
+              role="group"
+              aria-label={t('Область действия замазки', 'Redaction build scope')}
+              className="inline-flex rounded-md border border-slate-300 bg-white p-0.5"
+            >
+              <button
+                type="button"
+                data-testid="redaction-scope-public-btn"
+                aria-pressed={activeScope === 'public_only'}
+                onClick={() => setActiveScope('public_only')}
+                className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  activeScope === 'public_only'
+                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {t('Только публичная (без ПДн)', 'Public only (No PII)')}
+              </button>
+              <button
+                type="button"
+                data-testid="redaction-scope-all-btn"
+                aria-pressed={activeScope === 'all_builds'}
+                onClick={() => setActiveScope('all_builds')}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  activeScope === 'all_builds'
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{t('Все сборки (включая ведомство)', 'All builds (incl. Official)')}</span>
+              </button>
+            </div>
+            {hasDifferentScopedBoxes && (
+              <button
+                type="button"
+                data-testid="redaction-apply-scope-all-btn"
+                onClick={handleApplyActiveScopeToAll}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+              >
+                {activeScope === 'all_builds'
+                  ? t(
+                      `Сделать все (${draftRects.length}) для всех сборок`,
+                      `Apply "All builds" to all (${draftRects.length})`,
+                    )
+                  : t(
+                      `Сделать все (${draftRects.length}) только публичными`,
+                      `Apply "Public only" to all (${draftRects.length})`,
+                    )}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-[11px] text-slate-600">
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2.5 w-2.5 rounded-xs bg-amber-500" aria-hidden="true" />
+              {t(`Публичн.: ${scopeCounts.publicOnly}`, `Public: ${scopeCounts.publicOnly}`)}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2.5 w-2.5 rounded-xs bg-rose-600" aria-hidden="true" />
+              {t(`Все сборки: ${scopeCounts.allBuilds}`, `All builds: ${scopeCounts.allBuilds}`)}
+            </span>
+          </div>
         </div>
 
         {/* Toolbar */}
@@ -443,7 +621,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         </div>
 
         {/* Workspace body: canvas + list of boxes on current page */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[1fr_220px]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[1fr_260px]">
           <div className="flex items-start justify-center overflow-auto bg-slate-100 p-4">
             {loadError ? (
               <div className="max-w-md rounded-lg border border-red-200 bg-red-50 p-4 text-xs text-red-800">
@@ -463,7 +641,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
                   onPointerMove={handlePointerMove}
                   onPointerUp={finishDrag}
                   onPointerCancel={finishDrag}
-                  className="block max-h-[62vh] max-w-full cursor-crosshair touch-none border border-slate-300 bg-white"
+                  className="block max-h-[56vh] max-w-full cursor-crosshair touch-none border border-slate-300 bg-white"
                 />
               </div>
             )}
@@ -482,54 +660,131 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
                   )}
                 </p>
               ) : (
-                pageRects.map((rect, idx) => (
-                  <div
-                    key={rect.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px]"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-semibold text-slate-800">
-                        #{idx + 1} · {Math.round(rect.w * 100)}%×{Math.round(rect.h * 100)}%
-                      </span>
-                      <div className="font-mono text-[10px] text-slate-500">
-                        x:{Math.round(rect.x * 100)}% y:{Math.round(rect.y * 100)}%
+                pageRects.map((rect, idx) => {
+                  const isAllBuilds = normalizeRedactionScope(rect.scope) === 'all_builds';
+                  return (
+                    <div
+                      key={rect.id}
+                      className={`rounded-md border bg-white px-2 py-1.5 text-[11px] ${
+                        isAllBuilds ? 'border-rose-300' : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-semibold text-slate-800">
+                            #{idx + 1} · {Math.round(rect.w * 100)}%×{Math.round(rect.h * 100)}%
+                          </span>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            x:{Math.round(rect.x * 100)}% y:{Math.round(rect.y * 100)}%
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRect(rect.id)}
+                          aria-label={t(`Удалить блок #${idx + 1}`, `Remove box #${idx + 1}`)}
+                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="mt-1.5">
+                        <button
+                          type="button"
+                          data-testid={`redaction-box-scope-toggle-${idx}`}
+                          onClick={() => handleToggleRectScope(rect.id)}
+                          title={t(
+                            'Нажмите, чтобы переключить область действия этого блока между «Только публичная» и «Все сборки (включая ведомство)»',
+                            'Click to toggle this box between "Public only" and "All builds (incl. Official)"',
+                          )}
+                          className={`inline-flex w-full items-center justify-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                            isAllBuilds
+                              ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                              : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                          }`}
+                        >
+                          {isAllBuilds ? (
+                            <>
+                              <Lock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                              <span>{t('Все сборки (и ведомство)', 'All builds (incl. Official)')}</span>
+                            </>
+                          ) : (
+                            <span>{t('Только публичная', 'Public only')}</span>
+                          )}
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveRect(rect.id)}
-                      aria-label={t(`Удалить блок #${idx + 1}`, `Remove box #${idx + 1}`)}
-                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </aside>
         </div>
 
+        {/* Optional standalone export status banner */}
+        {exportFeedback && (
+          <div
+            data-testid="redaction-export-feedback"
+            className={`flex items-center gap-2 border-t px-4 py-2 text-[11px] font-medium ${
+              exportFeedback.kind === 'ok'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-red-200 bg-red-50 text-red-800'
+            }`}
+          >
+            {exportFeedback.kind === 'ok' && (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+            )}
+            <span className="break-all">{exportFeedback.message}</span>
+          </div>
+        )}
+
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3">
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            data-testid="redaction-export-pdf-btn"
+            disabled={draftRects.length === 0 || isLoadingPage || Boolean(loadError) || isExportingPdf}
+            onClick={() => void handleExportStandaloneRedactedPdf()}
+            title={t(
+              'Локально впечь все нарисованные блоки в отдельный чистый PDF этого файла (без баннеров обращения) — безопасно для загрузки в облачное зеркало или отдельной отправки',
+              'Locally burn all drawn boxes into a standalone clean PDF of this file (no appeal banners) — safe to upload to cloud mirrors or share separately',
+            )}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
           >
-            {t('Отмена', 'Cancel')}
+            {isExportingPdf ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0f2942]" aria-hidden="true" />
+            ) : (
+              <Download className="h-3.5 w-3.5 text-[#0f2942]" aria-hidden="true" />
+            )}
+            <span>
+              {isExportingPdf
+                ? t('Сборка замазанного PDF...', 'Building redacted PDF...')
+                : t('Скачать замазанный PDF этого файла', 'Download Redacted PDF of this file')}
+            </span>
           </button>
-          <button
-            type="button"
-            data-testid="redaction-save-btn"
-            onClick={() => {
-              onSave(draftRects);
-              onClose();
-            }}
-            className="rounded-md bg-[#0f2942] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#163a5f]"
-          >
-            {t(`Сохранить замазки (${draftRects.length})`, `Save Redactions (${draftRects.length})`)}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              {t('Отмена', 'Cancel')}
+            </button>
+            <button
+              type="button"
+              data-testid="redaction-save-btn"
+              onClick={() => {
+                onSave(draftRects);
+                onClose();
+              }}
+              className="rounded-md bg-[#0f2942] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#163a5f]"
+            >
+              {t(
+                `Сохранить замазки (${draftRects.length})`,
+                `Save Redactions (${draftRects.length})`,
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

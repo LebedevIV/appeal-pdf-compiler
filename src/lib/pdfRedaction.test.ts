@@ -7,15 +7,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeRedactionsSignature,
+  countRedactionsByScope,
   countTotalRedactions,
+  formatRedactedStandaloneFileName,
+  getRedactedPagesForAudience,
   getRedactionsForPage,
+  isRedactionActiveForAudience,
   mapNormalizedRectToCanvasPixels,
   normalizeRedactionList,
   normalizeRedactionRect,
+  normalizeRedactionScope,
   sanitizeRedactionsForPublicTemplate,
 } from './pdfRedaction';
 
-test('normalizeRedactionRect normalizes reverse drag coordinates and rejects tiny clicks', () => {
+test('normalizeRedactionRect normalizes reverse drag coordinates, scope, and rejects tiny clicks', () => {
   const rect = normalizeRedactionRect({
     id: 'r1',
     page: 2,
@@ -23,6 +28,7 @@ test('normalizeRedactionRect normalizes reverse drag coordinates and rejects tin
     y1: 0.4,
     x2: 0.55,
     y2: 0.15,
+    scope: 'all_builds',
     label: '  ФИО и адрес  ',
   });
   assert.ok(rect);
@@ -31,7 +37,21 @@ test('normalizeRedactionRect normalizes reverse drag coordinates and rejects tin
   assert.equal(rect.y, 0.15);
   assert.equal(rect.w, 0.3);
   assert.equal(rect.h, 0.25);
+  assert.equal(rect.scope, 'all_builds');
   assert.equal(rect.label, 'ФИО и адрес');
+
+  // Default scope omits explicit property for compact backwards-compatible JSON
+  const defaultScopeRect = normalizeRedactionRect({
+    id: 'r2',
+    page: 1,
+    x1: 0.1,
+    y1: 0.1,
+    x2: 0.3,
+    y2: 0.2,
+  });
+  assert.ok(defaultScopeRect);
+  assert.equal('scope' in defaultScopeRect, false);
+  assert.equal(normalizeRedactionScope(defaultScopeRect.scope), 'public_only');
 
   const tooSmall = normalizeRedactionRect({
     page: 1,
@@ -61,26 +81,97 @@ test('mapNormalizedRectToCanvasPixels clamps bleed safely within canvas dimensio
   assert.deepEqual(edge, { x: 0, y: 0, w: 800, h: 600 });
 });
 
-test('sanitizeRedactionsForPublicTemplate strips labels while preserving coordinates', () => {
+test('sanitizeRedactionsForPublicTemplate strips labels while preserving coordinates and all_builds scope', () => {
   const input = normalizeRedactionList([
-    { id: 'a', page: 1, x: 0.1, y: 0.1, w: 0.2, h: 0.1, label: 'Иванов И.И.' },
+    { id: 'a', page: 1, x: 0.1, y: 0.1, w: 0.2, h: 0.1, label: 'Иванов И.И.', scope: 'all_builds' },
+    { id: 'b', page: 2, x: 0.2, y: 0.2, w: 0.2, h: 0.1, label: 'Телефон' },
     { invalid: true },
   ]);
-  assert.equal(input.length, 1);
+  assert.equal(input.length, 2);
   const sanitized = sanitizeRedactionsForPublicTemplate(input);
   assert.ok(sanitized);
-  assert.equal(sanitized.length, 1);
+  assert.equal(sanitized.length, 2);
   assert.equal('label' in sanitized[0], false);
+  assert.equal(sanitized[0].scope, 'all_builds');
   assert.equal(sanitized[0].x, 0.1);
+  assert.equal('label' in sanitized[1], false);
+  assert.equal('scope' in sanitized[1], false);
 });
 
-test('getRedactionsForPage, countTotalRedactions, and computeRedactionsSignature work deterministically', () => {
+test('audience filtering separates public_only vs all_builds boxes accurately', () => {
+  const pubOnly = normalizeRedactionRect({
+    id: 'pub',
+    page: 1,
+    x1: 0.1,
+    y1: 0.1,
+    x2: 0.3,
+    y2: 0.2,
+    scope: 'public_only',
+  })!;
+  const allBuilds = normalizeRedactionRect({
+    id: 'all',
+    page: 1,
+    x1: 0.4,
+    y1: 0.4,
+    x2: 0.6,
+    y2: 0.5,
+    scope: 'all_builds',
+  })!;
+  const page3All = normalizeRedactionRect({
+    id: 'p3',
+    page: 3,
+    x1: 0.2,
+    y1: 0.2,
+    x2: 0.4,
+    y2: 0.3,
+    scope: 'all_builds',
+  })!;
+
+  assert.equal(isRedactionActiveForAudience(pubOnly, 'official'), false);
+  assert.equal(isRedactionActiveForAudience(pubOnly, 'public_no_pii'), true);
+  assert.equal(isRedactionActiveForAudience(allBuilds, 'official'), true);
+  assert.equal(isRedactionActiveForAudience(allBuilds, 'public_no_pii'), true);
+
+  const list = [pubOnly, allBuilds, page3All];
+  // Editor view (no audience arg) returns all boxes on page 1
+  assert.equal(getRedactionsForPage(list, 1).length, 2);
+  // Official build gets ONLY all_builds boxes
+  assert.deepEqual(
+    getRedactionsForPage(list, 1, 'official').map((r) => r.id),
+    ['all'],
+  );
+  // Public build gets ALL boxes on page 1
+  assert.deepEqual(
+    getRedactionsForPage(list, 1, 'public_no_pii').map((r) => r.id),
+    ['pub', 'all'],
+  );
+
+  assert.deepEqual(Array.from(getRedactedPagesForAudience(list, 'official')).sort(), [1, 3]);
+  assert.deepEqual(Array.from(getRedactedPagesForAudience([pubOnly], 'official')), []);
+  assert.deepEqual(Array.from(getRedactedPagesForAudience([pubOnly], 'public_no_pii')), [1]);
+
+  assert.deepEqual(countRedactionsByScope(list), {
+    total: 3,
+    publicOnly: 1,
+    allBuilds: 2,
+  });
+});
+
+test('countTotalRedactions and computeRedactionsSignature account for scope deterministically', () => {
   const r1 = normalizeRedactionRect({ id: '1', page: 1, x1: 0.1, y1: 0.1, x2: 0.3, y2: 0.2 })!;
-  const r2 = normalizeRedactionRect({ id: '2', page: 3, x1: 0.2, y1: 0.2, x2: 0.4, y2: 0.3 })!;
+  const r2 = normalizeRedactionRect({
+    id: '2',
+    page: 3,
+    x1: 0.2,
+    y1: 0.2,
+    x2: 0.4,
+    y2: 0.3,
+    scope: 'all_builds',
+  })!;
   assert.equal(getRedactionsForPage([r1, r2], 1).length, 1);
   assert.equal(getRedactionsForPage([r1, r2], 2).length, 0);
 
-  const counts = countTotalRedactions([
+  const sections = [
     {
       excluded: false,
       sources: [
@@ -88,11 +179,50 @@ test('getRedactionsForPage, countTotalRedactions, and computeRedactionsSignature
         { excluded: true, redactions: [r1] } as never,
       ],
     },
-  ]);
-  assert.deepEqual(counts, { totalBoxes: 2, redactedSources: 1, redactedPages: 2 });
+  ];
+  assert.deepEqual(countTotalRedactions(sections), {
+    totalBoxes: 2,
+    allBuildsBoxes: 1,
+    publicOnlyBoxes: 1,
+    redactedSources: 1,
+    redactedPages: 2,
+  });
+  assert.deepEqual(countTotalRedactions(sections, 'official'), {
+    totalBoxes: 1,
+    allBuildsBoxes: 1,
+    publicOnlyBoxes: 0,
+    redactedSources: 1,
+    redactedPages: 1,
+  });
 
   assert.equal(
     computeRedactionsSignature([r1, r2]),
     computeRedactionsSignature([r2, r1]),
   );
+  const r1All = normalizeRedactionRect({
+    id: '1',
+    page: 1,
+    x1: 0.1,
+    y1: 0.1,
+    x2: 0.3,
+    y2: 0.2,
+    scope: 'all_builds',
+  })!;
+  assert.notEqual(computeRedactionsSignature([r1]), computeRedactionsSignature([r1All]));
+});
+
+test('formatRedactedStandaloneFileName produces clean portable PDF filenames', () => {
+  assert.equal(
+    formatRedactedStandaloneFileName('02_Ответ_ведомства.pdf', 'ru'),
+    '02_Ответ_ведомства_BEZ_PDN.pdf',
+  );
+  assert.equal(
+    formatRedactedStandaloneFileName('Exhibit 04 Home Address.jpg', 'en'),
+    'Exhibit_04_Home_Address_REDACTED.pdf',
+  );
+  assert.equal(
+    formatRedactedStandaloneFileName('folder/scan_REDACTED.pdf', 'en'),
+    'scan_REDACTED.pdf',
+  );
+  assert.equal(formatRedactedStandaloneFileName('', 'en'), 'document_REDACTED.pdf');
 });

@@ -498,13 +498,16 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               </li>
               <li>
                 <strong className="text-slate-900">
-                  Visual PII Redaction (Irreversible Burn-In for Public Builds)
+                  Visual Redaction (Public-Only or All Builds + Standalone Export)
                 </strong>{' '}
                 — in <em>Pro</em> mode, click <strong>Redact PII</strong> on any image or PDF page
                 to draw permanent black redaction boxes over phone numbers, home addresses, or
-                signatures. Boxes are burned directly into raster pixels during{' '}
-                <em>Public (No PII)</em> builds while leaving your original files and Official
-                agency PDF completely untouched.
+                signatures. Choose per-box scope: <em>Public only</em> (amber — burned only in{' '}
+                <em>Public (No PII)</em> builds) or <em>All builds incl. Official</em> (red — burned
+                into both Official and Public PDFs). Use{' '}
+                <strong>Download Redacted PDF of this file</strong> to export a standalone clean
+                redacted PDF locally for safe cloud mirror uploads while keeping your original file
+                on disk untouched.
               </li>
               <li>
                 <strong className="text-slate-900">
@@ -577,12 +580,15 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               </li>
               <li>
                 <strong className="text-slate-900">
-                  Визуальная замазка ПДн (необратимое вжигание в публичный PDF)
+                  Визуальная замазка (публичная или все сборки + отдельный PDF)
                 </strong>{' '}
                 — в <em>Профессиональном</em> режиме нажмите <strong>«Замазка ПДн»</strong> на любом
-                скане или PDF-странице, чтобы нарисовать чёрные маски поверх телефонов, адресов или
-                подписей. В <em>Публичной (без ПДн)</em> сборке области намертво вжигаются в пиксели
-                (с сохранением исходных файлов и официального PDF для ведомства нетронутыми).
+                скане или PDF-странице, чтобы обвести домашний адрес, телефон или подпись. Выберите
+                область действия блока: <em>Только публичная</em> (янтарная рамка) или{' '}
+                <em>Все сборки, включая ведомство</em> (красная рамка — адрес скроется везде).
+                Кнопка <strong>«Скачать замазанный PDF этого файла»</strong> локально создаст чистый
+                отдельный файл для безопасной загрузки в облачное зеркало без изменения оригинала на
+                диске.
               </li>
               <li>
                 <strong className="text-slate-900">
@@ -765,10 +771,11 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   accessible <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code> controls, progressive{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  16 tools), and <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.4.0</code>: compile, Dual Bundle, Multi-Volume,{' '}
+                  18 tools), and <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.5.0</code>: compile, Dual Bundle, Multi-Volume,{' '}
                   <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
+                  <code className="font-mono">exportRedactedSourcePdf</code>,{' '}
                   <code className="font-mono">fillSignatureSheet</code>,{' '}
                   <code className="font-mono">generateRebuttalMatrix</code>,{' '}
                   <code className="font-mono">getPortalWebFormText</code>,{' '}
@@ -832,10 +839,11 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code>, прогрессивный{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  16 инструментов) и <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.4.0</code>: компиляция, оба PDF, тома,{' '}
+                  18 инструментов) и <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.5.0</code>: компиляция, оба PDF, тома,{' '}
                   <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
+                  <code className="font-mono">exportRedactedSourcePdf</code>,{' '}
                   <code className="font-mono">fillSignatureSheet</code>,{' '}
                   <code className="font-mono">generateRebuttalMatrix</code>,{' '}
                   <code className="font-mono">getPortalWebFormText</code>,{' '}

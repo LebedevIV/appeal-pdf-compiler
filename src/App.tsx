@@ -77,6 +77,7 @@ import {
   compileMultiVolumePackage,
   compilePackagePdf,
   compileSingleSectionPdf,
+  compileStandaloneRedactedSourcePdf,
   extractSectionPlainText,
   fetchWebDocSource,
   probeSourceMetadata,
@@ -107,7 +108,7 @@ import type {
 } from './components/TemplatesStudio';
 import { buildReleaseZipBytes } from './lib/releaseZipBuilder';
 import { inspectCompiledPdfBytes } from './lib/pdfInspector';
-import { normalizeRedactionList } from './lib/pdfRedaction';
+import { countRedactionsByScope, normalizeRedactionList } from './lib/pdfRedaction';
 import { recommendModeFromPdfDiagnostics } from './lib/pdfSmartImageRecompress';
 import {
   extractLegacyStructureFromPdf,
@@ -1375,15 +1376,25 @@ export default function App() {
     );
     markStaleIfCompiled();
     setRedactionTarget(null);
-    showActionToast(
-      'ok',
-      nextRedactions.length > 0
-        ? t(
-            `Сохранено масок ПДн: ${nextRedactions.length}. Они необратимо впекутся в сборке «Публичный без ПДн».`,
-            `Saved ${nextRedactions.length} PII redaction mask(s). Permanently burned into "Public (No PII)" builds.`,
-          )
-        : t('Все маски замазки ПДн сняты с этого файла.', 'Cleared all PII redaction masks on this file.'),
-    );
+    const scopeSummary = countRedactionsByScope(nextRedactions);
+    const toastMsg =
+      scopeSummary.total === 0
+        ? t('Все маски замазки сняты с этого файла.', 'Cleared all redaction masks on this file.')
+        : scopeSummary.allBuilds > 0 && scopeSummary.publicOnly > 0
+          ? t(
+              `Сохранено масок: ${scopeSummary.total} (${scopeSummary.allBuilds} — во все сборки, включая ведомство; ${scopeSummary.publicOnly} — только в публичную).`,
+              `Saved ${scopeSummary.total} redaction mask(s): ${scopeSummary.allBuilds} for ALL builds (incl. Official) and ${scopeSummary.publicOnly} for Public only.`,
+            )
+          : scopeSummary.allBuilds > 0
+            ? t(
+                `Сохранено масок: ${scopeSummary.allBuilds}. Они необратимо впекутся ВО ВСЕ сборки (включая ведомство и публичную).`,
+                `Saved ${scopeSummary.allBuilds} redaction mask(s). Permanently burned into ALL builds (both Official and Public).`,
+              )
+            : t(
+                `Сохранено масок ПДн: ${scopeSummary.publicOnly}. Они необратимо впекутся в сборке «Публичный без ПДн».`,
+                `Saved ${scopeSummary.publicOnly} PII redaction mask(s). Permanently burned into "Public (No PII)" builds.`,
+              );
+    showActionToast('ok', toastMsg);
   };
 
   const handleCreateCompositeSection = (defaultTitle: string) => {
@@ -3779,6 +3790,42 @@ export default function App() {
       });
       return true;
     },
+    exportRedactedSourcePdf: async (sectionId, sourceId, options) => {
+      const sec = sectionsRef.current.find((s) => s.id === sectionId);
+      const src = sec?.sources.find((item) => item.id === sourceId);
+      if (!src) {
+        return { ok: false, error: 'Source not found.' };
+      }
+      if (!src.redactions || src.redactions.length === 0) {
+        return { ok: false, error: 'Source has no redaction boxes defined.' };
+      }
+      try {
+        const res = await compileStandaloneRedactedSourcePdf({
+          source: src,
+          redactions: src.redactions,
+          bwScan: options?.bwScan,
+          locale,
+        });
+        const shouldDownload = options?.download !== false;
+        if (shouldDownload) {
+          triggerBlobDownload(res.pdfBytes, res.fileName, 'application/pdf');
+        }
+        return {
+          ok: true,
+          fileName: res.fileName,
+          totalKB: res.totalKB,
+          totalPages: res.totalPages,
+          redactedPagesCount: res.redactedPagesCount,
+          sha256Hex: res.sha256Hex,
+          downloaded: shouldDownload,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Standalone redacted PDF export failed.',
+        };
+      }
+    },
     enableAll: () => handleEnableAllItems(),
     reorderSection: (fromIndex, toIndex) => {
       const len = sectionsRef.current.length;
@@ -4184,6 +4231,8 @@ export default function App() {
         agentBridgeRef.current!.setSourceOutlineTitle(secId, srcId, title),
       setSourceRedactions: (secId, srcId, rects) =>
         agentBridgeRef.current!.setSourceRedactions(secId, srcId, rects),
+      exportRedactedSourcePdf: (secId, srcId, opts) =>
+        agentBridgeRef.current!.exportRedactedSourcePdf(secId, srcId, opts),
       enableAll: () => agentBridgeRef.current!.enableAll(),
       reorderSection: (from, to) => agentBridgeRef.current!.reorderSection(from, to),
       removeSection: (id) => agentBridgeRef.current!.removeSection(id),

@@ -28,6 +28,9 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.methods.includes('exportReleaseZip()'));
   assert.ok(manifestEn.methods.includes('inspectCurrentPdf(expectedSha256?)'));
   assert.ok(manifestEn.methods.includes('setSourceRedactions(sectionId, sourceId, rects)'));
+  assert.ok(
+    manifestEn.methods.includes('exportRedactedSourcePdf(sectionId, sourceId, { download?, bwScan? })'),
+  );
   assert.ok(manifestEn.methods.includes('setSectionExcluded(sectionId, excluded)'));
   assert.ok(manifestEn.methods.includes('setSectionContainsPii(sectionId, containsPii)'));
   assert.ok(manifestEn.methods.includes('setUiMode(mode)'));
@@ -56,6 +59,7 @@ test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while st
   demo[0].sources[0].inlineText = 'PRIVATE_PETITION_BODY_PHONE_79991112233';
   demo[0].sources[0].redactions = [
     { id: 'r1', page: 1, x: 0.1, y: 0.2, w: 0.3, h: 0.1 },
+    { id: 'r2', page: 1, x: 0.4, y: 0.5, w: 0.2, h: 0.1, scope: 'all_builds' },
   ];
 
   const snap = buildAgentStateSnapshot({
@@ -85,7 +89,8 @@ test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while st
   assert.equal(snap.apiVersion, AGENT_API_VERSION);
   assert.equal(snap.uiMode, 'simple');
   assert.equal(snap.hasActiveSources, true);
-  assert.equal(snap.sections[0].sources[0].redactionsCount, 1);
+  assert.equal(snap.sections[0].sources[0].redactionsCount, 2);
+  assert.equal(snap.sections[0].sources[0].redactionsAllBuildsCount, 1);
   assert.deepEqual(snap.excludedCounts, {
     excludedSections: 1,
     excludedSources: 0,
@@ -116,7 +121,8 @@ test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while st
   const safeDom = buildSafeDomLiveState(snap);
   const serialized = JSON.stringify(safeDom);
   assert.equal(safeDom.sectionCount, 2);
-  assert.equal(safeDom.sections[0].redactionsTotal, 1);
+  assert.equal(safeDom.sections[0].redactionsTotal, 2);
+  assert.equal(safeDom.sections[0].redactionsAllBuildsTotal, 1);
   assert.equal(safeDom.automation.browserApiGlobal, 'window.__APPEAL_COMPILER_API__');
   assert.ok(!serialized.includes('PRIVATE_PETITION_BODY'));
   assert.ok(!serialized.includes('SECRET_BANNER_NOTE'));

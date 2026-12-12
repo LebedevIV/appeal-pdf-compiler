@@ -54,6 +54,7 @@ export interface AgentSourceSummary {
   rotation: number;
   excluded: boolean;
   redactionsCount: number;
+  redactionsAllBuildsCount: number;
   sourceUrl?: string;
   webExportFormat?: WebExportFormat;
   webFetchStatus?: SectionItem['sources'][number]['webFetchStatus'];
@@ -195,6 +196,17 @@ export interface AgentPdfInspectResult {
   report?: PdfInspectionReport;
 }
 
+export interface AgentExportRedactedSourcePdfResult {
+  ok: boolean;
+  error?: string;
+  fileName?: string;
+  totalKB?: number;
+  totalPages?: number;
+  redactedPagesCount?: number;
+  sha256Hex?: string;
+  downloaded?: boolean;
+}
+
 export interface AgentFillSignatureSheetInput {
   addressees?: string;
   initiator?: string;
@@ -305,6 +317,7 @@ export interface SafeBrowserAgentLiveState {
     sourceCount: number;
     modesSummary: string[];
     redactionsTotal: number;
+    redactionsAllBuildsTotal: number;
   }>;
   compilation: {
     totalKB: number;
@@ -373,6 +386,11 @@ export interface AppealCompilerAgentApi {
   setSourceExcluded: (sectionId: number, sourceId: number, excluded: boolean) => boolean;
   setSourceOutlineTitle: (sectionId: number, sourceId: number, outlineTitle: string) => boolean;
   setSourceRedactions: (sectionId: number, sourceId: number, rects: RedactionRect[]) => boolean;
+  exportRedactedSourcePdf: (
+    sectionId: number,
+    sourceId: number,
+    options?: { download?: boolean; bwScan?: boolean },
+  ) => Promise<AgentExportRedactedSourcePdfResult>;
   enableAll: () => void;
   reorderSection: (fromIndex: number, toIndex: number) => boolean;
   removeSection: (sectionId: number) => boolean;
@@ -405,7 +423,7 @@ export interface AppealCompilerAgentApi {
   redo: () => boolean;
 }
 
-export const AGENT_API_VERSION = '1.4.0';
+export const AGENT_API_VERSION = '1.5.0';
 
 export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
   const presets = getPortalPresets(locale).map((p) => ({
@@ -481,6 +499,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'setSourceExcluded(sectionId, sourceId, excluded)',
       'setSourceOutlineTitle(sectionId, sourceId, outlineTitle)',
       'setSourceRedactions(sectionId, sourceId, rects)',
+      'exportRedactedSourcePdf(sectionId, sourceId, { download?, bwScan? })',
       'enableAll()',
       'reorderSection(fromIndex, toIndex)',
       'removeSection(sectionId)',
@@ -594,6 +613,9 @@ export function buildAgentStateSnapshot(params: {
         rotation: normalizePageRotation(src.rotation),
         excluded: isSourceExcluded(src),
         redactionsCount: Array.isArray(src.redactions) ? src.redactions.length : 0,
+        redactionsAllBuildsCount: Array.isArray(src.redactions)
+          ? src.redactions.filter((r) => r.scope === 'all_builds').length
+          : 0,
         ...(src.sourceUrl ? { sourceUrl: src.sourceUrl } : {}),
         ...(src.webExportFormat ? { webExportFormat: src.webExportFormat } : {}),
         ...(src.webFetchStatus ? { webFetchStatus: src.webFetchStatus } : {}),
@@ -677,6 +699,10 @@ export function buildSafeDomLiveState(snapshot: AgentStateSnapshot): SafeBrowser
         ),
       ),
       redactionsTotal: s.sources.reduce((acc, src) => acc + src.redactionsCount, 0),
+      redactionsAllBuildsTotal: s.sources.reduce(
+        (acc, src) => acc + src.redactionsAllBuildsCount,
+        0,
+      ),
     })),
     compilation: snapshot.compilation
       ? {
@@ -712,6 +738,11 @@ export function buildSafeDomLiveState(snapshot: AgentStateSnapshot): SafeBrowser
         sigBulkPasteDrawer: 'sig-bulk-paste-drawer',
         sigBulkApplyBtn: 'sig-bulk-apply-btn',
         sigClearTableBtn: 'sig-clear-table-btn',
+        redactionModal: 'redaction-modal',
+        redactionScopePublicBtn: 'redaction-scope-public-btn',
+        redactionScopeAllBtn: 'redaction-scope-all-btn',
+        redactionExportPdfBtn: 'redaction-export-pdf-btn',
+        redactionSaveBtn: 'redaction-save-btn',
       },
     },
   };

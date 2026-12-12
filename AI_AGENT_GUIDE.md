@@ -83,7 +83,7 @@ When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Ope
 
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
-Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.4.0"`, 36 methods).
+Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.5.0"`, 37 methods).
 
 ### Available Methods
 
@@ -137,8 +137,11 @@ api.setSectionContainsPii(appendixId, true);  // redacted automatically in 'publ
 api.setSourceOutlineTitle(sectionId, sourceId, 'Ответ мэрии от 18.11.2026 № 27.1-18-3927');
 // ^ custom level-3 PDF bookmark & sidebar label without altering disk fileName/relativePath (pass '' to reset to auto-cleaned default)
 api.setSourceRedactions(sectionId, sourceId, [
-  { id: 'r1', page: 1, x: 0.1, y: 0.8, w: 0.35, h: 0.08, label: 'Phone number' },
-]); // burned irreversibly into pixels during 'public_no_pii' builds (Official PDF stays untouched)
+  { id: 'r1', page: 1, x: 0.1, y: 0.8, w: 0.35, h: 0.08, scope: 'public_only', label: 'Phone number' },
+  { id: 'r2', page: 1, x: 0.1, y: 0.22, w: 0.5, h: 0.06, scope: 'all_builds', label: 'Home address' },
+]); // 'public_only' burns only in Public builds; 'all_builds' burns irreversibly in BOTH Official & Public builds
+await api.exportRedactedSourcePdf(sectionId, sourceId, { download: true });
+// ^ exports a standalone clean redacted PDF of that single file (safe for cloud mirrors; zero banners/APC1 metadata)
 api.setSectionExcluded(appendixId, true);
 api.setSectionExcluded(appendixId, false);
 api.setSourceExcluded(sectionId, sourceId, true);
@@ -213,7 +216,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 > **Reference Standard — Clean Separation of Browser AI vs. Local `stdio` MCP:**
 > 1. **Not started on port `3000`:** Running `npm run dev` or `npm start` **never** starts MCP over HTTP/TCP. Exposing zero mutating localhost HTTP endpoints prevents any malicious browser tab from controlling local files via cross-site `localhost` CSRF.
 > 2. **Works completely independently:** Your desktop/IDE AI client launches `npm run mcp` as a child process over `stdin`/`stdout` (zero open network ports) — it works even when the web server on port `3000` is stopped.
-> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` (16 tools) + `window.__APPEAL_COMPILER_API__` v1.4.0**), requiring zero Node.js and zero server.
+> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` (18 tools) + `window.__APPEAL_COMPILER_API__` v1.5.0**), requiring zero Node.js and zero server.
 
 ### MCP Client Configuration Example
 

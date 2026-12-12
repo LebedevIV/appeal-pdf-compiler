@@ -70,6 +70,7 @@ import {
 import { extractDroppedEntriesFromDataTransfer } from '../lib/handleVault';
 import { humanizeFileNameForOutline } from '../lib/pdfOutlines';
 import { normalizeWebDocUrl } from '../lib/webDocUtils';
+import { countRedactionsByScope } from '../lib/pdfRedaction';
 import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
 import { useLocale } from '../i18n/LocaleContext';
 
@@ -2098,29 +2099,47 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                     {onOpenRedaction &&
                       (src.fileType === 'image' || src.fileType === 'pdf') &&
                       (src.kind === 'file' || src.kind === 'web_doc') &&
-                      (uiFeatures.showRedactionTools || isPii || (src.redactions?.length ?? 0) > 0) && (
-                        <button
-                          type="button"
-                          data-testid={`source-redact-btn-${src.id}`}
-                          onClick={() => onOpenRedaction(section.id, src.id)}
-                          title={t(
-                            'Визуальная замазка ПДн (ФИО, адреса, подписи) — необратимо впекается в пиксели ТОЛЬКО в публичной сборке без ПДн',
-                            'Visual PII redaction (names, addresses, signatures) — permanently burned into pixels ONLY in Public (No PII) builds',
-                          )}
-                          className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors ${
-                            (src.redactions?.length ?? 0) > 0
-                              ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>
-                            {(src.redactions?.length ?? 0) > 0
-                              ? t(`Замазка (${src.redactions!.length})`, `Redact (${src.redactions!.length})`)
-                              : t('Замазка ПДн', 'Redact PII')}
-                          </span>
-                        </button>
-                      )}
+                      (uiFeatures.showRedactionTools || isPii || (src.redactions?.length ?? 0) > 0) && (() => {
+                        const redCounts = countRedactionsByScope(src.redactions);
+                        const hasAllBuilds = redCounts.allBuilds > 0;
+                        return (
+                          <button
+                            type="button"
+                            data-testid={`source-redact-btn-${src.id}`}
+                            onClick={() => onOpenRedaction(section.id, src.id)}
+                            title={
+                              hasAllBuilds
+                                ? t(
+                                    `Визуальная замазка: ${redCounts.total} блок(ов), из них ${redCounts.allBuilds} впекаются ВО ВСЕ сборки (включая ведомство) и ${redCounts.publicOnly} — только в публичную`,
+                                    `Visual redaction: ${redCounts.total} box(es) — ${redCounts.allBuilds} burned into ALL builds (incl. Official) and ${redCounts.publicOnly} Public-only`,
+                                  )
+                                : t(
+                                    'Визуальная замазка (адрес, ФИО, подписи) — выберите «Только публичная» или «Все сборки (включая ведомство)» + экспорт отдельного замазанного PDF',
+                                    'Visual redaction (address, names, signatures) — choose "Public only" or "All builds (incl. Official)" + standalone redacted PDF export',
+                                  )
+                            }
+                            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors ${
+                              hasAllBuilds
+                                ? 'border-rose-400 bg-rose-50 text-rose-950 hover:bg-rose-100'
+                                : redCounts.total > 0
+                                  ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              {hasAllBuilds
+                                ? t(
+                                    `Замазка (${redCounts.total} · все)`,
+                                    `Redact (${redCounts.total} · all)`,
+                                  )
+                                : redCounts.total > 0
+                                  ? t(`Замазка (${redCounts.total})`, `Redact (${redCounts.total})`)
+                                  : t('Замазка ПДн', 'Redact PII')}
+                            </span>
+                          </button>
+                        );
+                      })()}
 
                     {uiFeatures.showAdvancedSourceControls && src.fileType === 'pdf' && (
                       <label className="flex items-center gap-1.5 text-slate-600">

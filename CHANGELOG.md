@@ -9,6 +9,21 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [6.6.0] - 2026-12-12
+
+### Added
+- **Scoped Visual Redaction (`Public only` vs. `All builds incl. Official`) & Standalone Redacted PDF Export (`src/types/compiler.ts`, `src/lib/pdfRedaction.ts`, `src/lib/pdfEngine.ts`, `src/components/RedactionModal.tsx`, `src/components/SectionCard.tsx`)**:
+  - Added per-box `scope?: 'public_only' | 'all_builds'` on `RedactionRect` (100% backwards-compatible: omitted `scope` defaults to `'public_only'`, round-trips cleanly via JSON and sanitized `APC1:` PDF templates).
+  - Updated `pdfEngine.ts` (`ensureSourcePrepared` and `appendSectionToPdfDoc`, compressed and Master/uncompressed paths) so `all_builds` boxes irreversibly burn into pixels in **both Official agency PDFs and Public PDFs** (e.g., to redact a home address everywhere), while `public_only` boxes burn exclusively in **Public (No PII)** builds and unredacted PDF pages remain lossless vector.
+  - Upgraded **Visual Redaction Editor** (`RedactionModal`) with a **Scope for new boxes** toggle (`Public only` amber vs. `All builds incl. Official` red), 1-click **Apply scope to all boxes**, per-box scope toggle pills in the sidebar, distinct amber/red canvas borders & badges, and a scope-aware button badge (`Redact (N · all)` / `Замазка (N · все)`) on source cards.
+  - Added **`compileStandaloneRedactedSourcePdf()`** and a 1-click **Download Redacted PDF of this file** (`Скачать замазанный PDF этого файла`) button in `RedactionModal` that locally burns all drawn boxes into a clean standalone single-file PDF (zero appeal banners, zero `APC1:` project metadata, lossless vector on unredacted pages, with SHA-256 confirmation) — safe for cloud mirror uploads without exposing the unredacted original.
+- **Full Human–Agent Feature Parity (`src/lib/agentApi.ts` `v1.5.0`, `src/lib/webMcpBridge.ts` 18 tools)**:
+  - Upgraded `window.__APPEAL_COMPILER_API__` to **`v1.5.0`** (37 methods): added `exportRedactedSourcePdf(sectionId, sourceId, { download?, bwScan? })`, exposed `redactionsAllBuildsCount` / `redactionsAllBuildsTotal` in live state snapshots, and added redaction modal controls to `keyTestIds`.
+  - Expanded progressive **WebMCP** (`navigator.modelContext`) from 16 to **18 structured tools** with `appeal_set_source_redactions` (supporting `scope: 'public_only' | 'all_builds'`) and `appeal_export_redacted_source_pdf`.
+  - Synchronized `AI_AGENT_GUIDE.md`, `public/llms.txt`, `HelpGuideView.tsx`, `standaloneHtmlBuilder.ts`, `ARCHITECTURE.md`, `README.md`, and `README.ru.md`.
+- **Community Standards Compliance (`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`)**:
+  - Added bilingual English/Russian `CODE_OF_CONDUCT.md` (Contributor Covenant v2.1 + civic privacy/PII safeguards) linked from `CONTRIBUTING.md` for full 5/5 repository standards compliance.
+
 ## [6.5.3] - 2026-12-10
 
 ### Added

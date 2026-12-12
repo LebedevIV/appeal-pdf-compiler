@@ -32,6 +32,7 @@ import type {
   PdfLayerDiagnostics,
   PreviewItem,
   ProjectConfigExport,
+  RedactionRect,
   SectionItem,
   SmartImageCacheEntry,
   SourceItem,
@@ -136,7 +137,11 @@ import {
   renderSmartImageCandidateToCanvas,
   rotateCanvasClockwise,
 } from './pdf/pdfRasterUtils';
-import { getRedactionsForPage } from './pdfRedaction';
+import {
+  formatRedactedStandaloneFileName,
+  getRedactedPagesForAudience,
+  getRedactionsForPage,
+} from './pdfRedaction';
 import { extractSectionPlainText } from './pdf/pdfPlainText';
 
 export { ensureCyrillicFontsLoaded, triggerBlobDownload, extractSectionPlainText };
@@ -1734,10 +1739,7 @@ async function ensureSourcePrepared(
     const selectedPages = parsePageRange(src.pageRange, maxP);
     src.cache.selectedPages = selectedPages;
 
-    const redactedPageNums =
-      buildAudience === 'public_no_pii' && src.redactions && src.redactions.length > 0
-        ? new Set(src.redactions.map((r) => r.page))
-        : new Set<number>();
+    const redactedPageNums = getRedactedPagesForAudience(src.redactions, buildAudience);
 
     if (uncompressedMode || src.mode === 'vector' || src.mode === 'smart_images') {
       const seenOrients = new Set<'portrait' | 'landscape'>();
@@ -1748,7 +1750,7 @@ async function ensureSourcePrepared(
         src.cache.viewports[p] = applyRotationToDims({ width: vp.width, height: vp.height }, srcRot);
         seenOrients.add(vp.width > vp.height * 1.02 ? 'landscape' : 'portrait');
       }
-      // In Public (No PII) mode, any PDF page carrying visual redactions MUST be rasterized
+      // Any PDF page carrying active visual redactions for this build audience MUST be rasterized
       // so solid black pixel burn-in permanently destroys underlying text/images on that page.
       if (redactedPageNums.size > 0) {
         const renderWidth = uncompressedMode ? Math.max(targetWidth, 1800) : targetWidth;
@@ -1822,9 +1824,8 @@ async function ensureSourcePrepared(
     src.cache.renderedBw = src.bwScan;
     src.cache.renderedRotation = srcRot;
   } else if (src.fileType === 'image' && src.file) {
-    const hasPublicImgRedactions =
-      buildAudience === 'public_no_pii' && getRedactionsForPage(src.redactions, 1).length > 0;
-    if (uncompressedMode && !hasPublicImgRedactions) {
+    const hasActiveImgRedactions = getRedactionsForPage(src.redactions, 1, buildAudience).length > 0;
+    if (uncompressedMode && !hasActiveImgRedactions) {
       const img = await loadImageFromFile(src.file);
       src.detectedOrientation = img.width > img.height * 1.02 ? 'landscape' : 'portrait';
       const rotDims = applyRotationToDims({ width: img.width, height: img.height }, srcRot);
@@ -2154,8 +2155,7 @@ async function appendSectionToPdfDoc(
       let vectorPageCount = 0;
 
       for (const p of selectedPages) {
-        const pageRedactions =
-          buildAudience === 'public_no_pii' ? getRedactionsForPage(src.redactions, p) : [];
+        const pageRedactions = getRedactionsForPage(src.redactions, p, buildAudience);
         const useVectorForThisPage =
           pageRedactions.length === 0 &&
           (uncompressedMode ||
@@ -2244,8 +2244,7 @@ async function appendSectionToPdfDoc(
           const nativeVp = src.cache.viewports[p];
           const rawCanvas = src.cache.canvases[p];
           if (!nativeVp || !rawCanvas) continue;
-          const pageRedactions =
-            buildAudience === 'public_no_pii' ? getRedactionsForPage(src.redactions, p) : [];
+          const pageRedactions = getRedactionsForPage(src.redactions, p, buildAudience);
           const c =
             pageRedactions.length > 0
               ? cloneCanvasWithRedactions(rawCanvas, pageRedactions)
@@ -2330,7 +2329,7 @@ async function appendSectionToPdfDoc(
       uncompressedMode &&
       src.file &&
       src.cache.rawBuffer &&
-      !(buildAudience === 'public_no_pii' && getRedactionsForPage(src.redactions, 1).length > 0)
+      !(getRedactionsForPage(src.redactions, 1, buildAudience).length > 0)
     ) {
       const isPng = /\.png$/i.test(src.fileName) || src.file.type === 'image/png';
       let embImg;
@@ -2392,8 +2391,7 @@ async function appendSectionToPdfDoc(
         const rawCanvas = src.cache.canvases[p];
         const nativeVp = src.cache.viewports[p];
         if (!rawCanvas || !nativeVp) continue;
-        const pageRedactions =
-          buildAudience === 'public_no_pii' ? getRedactionsForPage(src.redactions, p) : [];
+        const pageRedactions = getRedactionsForPage(src.redactions, p, buildAudience);
         const c =
           pageRedactions.length > 0
             ? cloneCanvasWithRedactions(rawCanvas, pageRedactions)
@@ -3223,5 +3221,255 @@ export async function compileMultiVolumePackage(params: {
     redactedPiiSectionsCount: totalRedactedPii,
     isUncompressed: Boolean(uncompressedMode),
     combinedSummaryText,
+  };
+}
+
+export interface StandaloneRedactedPdfResult {
+  pdfBytes: Uint8Array<ArrayBuffer>;
+  sha256Hex: string;
+  totalPages: number;
+  totalKB: number;
+  redactedPagesCount: number;
+  fileName: string;
+}
+
+/**
+ * Compiles a single PDF or image source into a clean, standalone PDF with ALL supplied visual
+ * redaction boxes permanently burned into raster pixels (destroying underlying text/images on
+ * redacted pages while keeping unredacted PDF pages lossless vector).
+ * Produces a neutral PDF with zero appeal banners and zero embedded APC1 project metadata,
+ * making it safe for cloud mirrors or standalone filing.
+ */
+export async function compileStandaloneRedactedSourcePdf(params: {
+  source: SourceItem;
+  redactions?: RedactionRect[];
+  maxWidthPx?: number;
+  jpegQuality?: number;
+  bwScan?: boolean;
+  locale?: AppLocale;
+  signal?: AbortSignal;
+}): Promise<StandaloneRedactedPdfResult> {
+  const {
+    source,
+    redactions,
+    maxWidthPx = 1800,
+    jpegQuality = 0.88,
+    bwScan,
+    locale = 'ru',
+    signal,
+  } = params;
+  const isEn = locale === 'en';
+  const effectiveRedactions = redactions ?? source.redactions ?? [];
+  const srcRot = normalizePageRotation(source.rotation);
+  const useBw = typeof bwScan === 'boolean' ? bwScan : Boolean(source.bwScan);
+  const outDoc = await PDFDocument.create();
+  let redactedPagesCount = 0;
+
+  if (source.fileType === 'pdf') {
+    let rawBuf = source.cache.rawBuffer;
+    if (!rawBuf && source.file) {
+      rawBuf = await source.file.arrayBuffer();
+    }
+    if (!rawBuf) {
+      throw new Error(
+        isEn
+          ? 'PDF bytes are unavailable — attach the original file from disk first.'
+          : 'PDF-файл недоступен — сначала подключите оригинал с диска.',
+      );
+    }
+
+    const srcPdf = await PDFDocument.load(rawBuf, { ignoreEncryption: true });
+    const pdfDocProxy = await pdfjsLib.getDocument({ data: rawBuf.slice(0) }).promise;
+    const totalSrcPages = pdfDocProxy.numPages;
+
+    type StandaloneStep =
+      | {
+          type: 'vector';
+          pageNum: number;
+          planIdx: number;
+          targetDims: { width: number; height: number };
+          totalRotCw: PageRotationDegrees;
+        }
+      | {
+          type: 'raster';
+          pageNum: number;
+          rects: RedactionRect[];
+        };
+
+    const steps: StandaloneStep[] = [];
+    const transferPlans: PdfPageTransferPlan[] = [];
+
+    for (let p = 1; p <= totalSrcPages; p++) {
+      const pageRects = getRedactionsForPage(effectiveRedactions, p);
+      if (pageRects.length === 0) {
+        const srcIdx = p - 1;
+        const origPage = srcPdf.getPage(srcIdx);
+        const origSize = origPage.getSize();
+        const nativePageRot = normalizePageRotation(origPage.getRotation().angle);
+        const totalRotCw = normalizePageRotation(nativePageRot + srcRot);
+        const targetDims = applyRotationToDims(origSize, totalRotCw);
+        const planIdx = transferPlans.length;
+        transferPlans.push({
+          srcPageIndex: srcIdx,
+          kind: srcRot !== 0 ? 'embed' : 'copy',
+        });
+        steps.push({ type: 'vector', pageNum: p, planIdx, targetDims, totalRotCw });
+      } else {
+        steps.push({ type: 'raster', pageNum: p, rects: pageRects });
+      }
+    }
+
+    const transferred =
+      transferPlans.length > 0 ? await transferPdfPagesBatched(outDoc, srcPdf, transferPlans) : [];
+
+    for (const step of steps) {
+      await yieldToMain(signal);
+      if (step.type === 'vector') {
+        const item = transferred[step.planIdx];
+        if (item.kind === 'embed') {
+          const embPage = item.embeddedPage;
+          const pW = step.targetDims.width;
+          const pH = step.targetDims.height;
+          const newPage = outDoc.addPage([pW, pH]);
+          const place = computeRotatedEmbedPlacement(
+            embPage.width,
+            embPage.height,
+            0,
+            0,
+            pW,
+            pH,
+            step.totalRotCw,
+          );
+          newPage.drawPage(embPage, {
+            x: place.x,
+            y: place.y,
+            width: place.width,
+            height: place.height,
+            ...(place.pdfRotateDeg !== 0 ? { rotate: degrees(place.pdfRotateDeg) } : {}),
+          });
+        } else {
+          outDoc.addPage(item.page);
+        }
+      } else {
+        const page = await pdfDocProxy.getPage(step.pageNum);
+        const origVp = page.getViewport({ scale: 1.0 });
+        const rotVpDims = applyRotationToDims(
+          { width: origVp.width, height: origVp.height },
+          srcRot,
+        );
+        const renderWidth = Math.max(900, Math.min(2400, maxWidthPx));
+        const scale = renderWidth / Math.max(1, rotVpDims.width);
+        const vp = page.getViewport({ scale });
+        const rawCanvas = document.createElement('canvas');
+        rawCanvas.width = Math.max(1, Math.floor(vp.width));
+        rawCanvas.height = Math.max(1, Math.floor(vp.height));
+        const ctx = rawCanvas.getContext('2d')!;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
+        await page.render({ canvasContext: ctx, viewport: vp, canvas: rawCanvas }).promise;
+        const rotated = rotateCanvasClockwise(rawCanvas, srcRot);
+        const burned = cloneCanvasWithRedactions(rotated, step.rects);
+        const encoded = await encodeCanvasForPdf(burned, jpegQuality, useBw);
+        if (!encoded) continue;
+
+        const newPage = outDoc.addPage([rotVpDims.width, rotVpDims.height]);
+        const drawRect = { x: 0, y: 0, width: rotVpDims.width, height: rotVpDims.height };
+        if (encoded.kind === 'flate_1bit') {
+          const bwRef = register1BitFlateImageXObject(
+            outDoc,
+            encoded.bytes,
+            encoded.width,
+            encoded.height,
+          );
+          drawImageXObjectOnPage(newPage, bwRef, drawRect);
+        } else {
+          const jpg = await outDoc.embedJpg(encoded.bytes);
+          newPage.drawImage(jpg, drawRect);
+        }
+        redactedPagesCount += 1;
+      }
+    }
+  } else if (source.fileType === 'image') {
+    if (!source.file) {
+      throw new Error(
+        isEn
+          ? 'Image file is unavailable — attach the original file from disk first.'
+          : 'Файл изображения недоступен — сначала подключите оригинал с диска.',
+      );
+    }
+    const img = await loadImageFromFile(source.file);
+    const visualRawW = srcRot === 90 || srcRot === 270 ? img.height : img.width;
+    const capW = Math.max(1200, Math.min(2800, maxWidthPx));
+    const scale = visualRawW > capW ? capW / visualRawW : 1;
+    const rawCanvas = document.createElement('canvas');
+    rawCanvas.width = Math.max(1, Math.floor(img.width * scale));
+    rawCanvas.height = Math.max(1, Math.floor(img.height * scale));
+    const ctx = rawCanvas.getContext('2d')!;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
+    ctx.drawImage(img, 0, 0, rawCanvas.width, rawCanvas.height);
+    const rotated = rotateCanvasClockwise(rawCanvas, srcRot);
+    const pageRects = getRedactionsForPage(effectiveRedactions, 1);
+    const burned = pageRects.length > 0 ? cloneCanvasWithRedactions(rotated, pageRects) : rotated;
+    if (pageRects.length > 0) redactedPagesCount += 1;
+
+    const encoded = await encodeCanvasForPdf(burned, jpegQuality, useBw);
+    if (!encoded) {
+      throw new Error(
+        isEn ? 'Failed to encode redacted image.' : 'Не удалось закодировать замазанное изображение.',
+      );
+    }
+    const isLand = burned.width > burned.height * 1.02;
+    const vp = isLand ? { ...A4_LANDSCAPE } : { ...A4_PORTRAIT };
+    const newPage = outDoc.addPage([vp.width, vp.height]);
+    const availW = vp.width - 20;
+    const availH = vp.height - 20;
+    const ratio = Math.min(availW / burned.width, availH / burned.height);
+    const drawW = burned.width * ratio;
+    const drawH = burned.height * ratio;
+    const drawRect = {
+      x: (vp.width - drawW) / 2,
+      y: (vp.height - drawH) / 2,
+      width: drawW,
+      height: drawH,
+    };
+    if (encoded.kind === 'flate_1bit') {
+      const bwRef = register1BitFlateImageXObject(
+        outDoc,
+        encoded.bytes,
+        encoded.width,
+        encoded.height,
+      );
+      drawImageXObjectOnPage(newPage, bwRef, drawRect);
+    } else {
+      const jpg = await outDoc.embedJpg(encoded.bytes);
+      newPage.drawImage(jpg, drawRect);
+    }
+  } else {
+    throw new Error(
+      isEn
+        ? 'Standalone redacted PDF export is supported for PDF and image files.'
+        : 'Экспорт отдельного замазанного PDF поддерживается для PDF и изображений.',
+    );
+  }
+
+  const fileName = formatRedactedStandaloneFileName(source.fileName, locale);
+  applyPdfDocumentMetadata(outDoc, {
+    title: fileName.replace(/\.pdf$/i, ''),
+    locale,
+  });
+
+  const rawPdfBytes = await outDoc.save({ useObjectStreams: true });
+  const pdfBytes = new Uint8Array(rawPdfBytes);
+  const sha256Hex = await computeSha256Hex(pdfBytes);
+  const totalKB = Math.max(1, Math.round(pdfBytes.byteLength / 1024));
+
+  return {
+    pdfBytes,
+    sha256Hex,
+    totalPages: outDoc.getPageCount(),
+    totalKB,
+    redactedPagesCount,
+    fileName,
   };
 }

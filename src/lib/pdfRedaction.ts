@@ -3,7 +3,14 @@
  * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
  */
 
-import type { RedactionRect, SectionItem, SourceItem } from '../types/compiler';
+import type {
+  BuildAudience,
+  RedactionRect,
+  RedactionScope,
+  SectionItem,
+  SourceItem,
+} from '../types/compiler';
+import type { AppLocale } from '../i18n/locale';
 
 export const MIN_REDACTION_NORM_SIZE = 0.005;
 
@@ -19,6 +26,29 @@ export function clamp01(val: number): number {
   return Math.max(0, Math.min(1, val));
 }
 
+export function normalizeRedactionScope(raw: unknown): RedactionScope {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (clean === 'all_builds' || clean === 'all' || clean === 'official_and_public') {
+      return 'all_builds';
+    }
+  }
+  return 'public_only';
+}
+
+/**
+ * Returns true if a redaction box must be irreversibly burned into pixels for the given build audience.
+ * - `public_no_pii` ALWAYS burns both `public_only` and `all_builds` boxes.
+ * - `official` burns ONLY boxes explicitly marked `scope: 'all_builds'`.
+ */
+export function isRedactionActiveForAudience(
+  rect: Pick<RedactionRect, 'scope'>,
+  audience: BuildAudience,
+): boolean {
+  if (audience === 'public_no_pii') return true;
+  return normalizeRedactionScope(rect.scope) === 'all_builds';
+}
+
 /**
  * Normalizes a drag-drawn rectangle (which may have negative width/height if dragged upward/left)
  * into clamped [0..1] top-left coordinates. Returns null if the box is too tiny (<0.5%).
@@ -30,6 +60,7 @@ export function normalizeRedactionRect(input: {
   y1: number;
   x2: number;
   y2: number;
+  scope?: unknown;
   label?: string;
 }): RedactionRect | null {
   const page = Math.max(1, Math.floor(Number(input.page) || 1));
@@ -42,6 +73,7 @@ export function normalizeRedactionRect(input: {
   if (w < MIN_REDACTION_NORM_SIZE || h < MIN_REDACTION_NORM_SIZE) {
     return null;
   }
+  const scope = normalizeRedactionScope(input.scope);
   const cleanLabel =
     typeof input.label === 'string' && input.label.trim().length > 0
       ? input.label.trim().slice(0, 48)
@@ -53,6 +85,7 @@ export function normalizeRedactionRect(input: {
     y: Number(top.toFixed(4)),
     w,
     h,
+    ...(scope === 'all_builds' ? { scope: 'all_builds' } : {}),
     ...(cleanLabel ? { label: cleanLabel } : {}),
   };
 }
@@ -82,6 +115,7 @@ export function normalizeRedactionList(raw: unknown): RedactionRect[] {
       y1: y,
       x2: x + w,
       y2: y + h,
+      scope: rec.scope,
       label: typeof rec.label === 'string' ? rec.label : undefined,
     });
     if (normalized) result.push(normalized);
@@ -91,19 +125,20 @@ export function normalizeRedactionList(raw: unknown): RedactionRect[] {
 
 /**
  * Strips editor-only labels from redactions before embedding into a public PDF template
- * so no PII hint accidentally leaks via the label field.
+ * so no PII hint accidentally leaks via the label field, while preserving coordinates & scope.
  */
 export function sanitizeRedactionsForPublicTemplate(
   redactions: RedactionRect[] | undefined,
 ): RedactionRect[] | undefined {
   if (!redactions || redactions.length === 0) return undefined;
-  return redactions.map(({ id, page, x, y, w, h }) => ({
+  return redactions.map(({ id, page, x, y, w, h, scope }) => ({
     id,
     page,
     x,
     y,
     w,
     h,
+    ...(normalizeRedactionScope(scope) === 'all_builds' ? { scope: 'all_builds' } : {}),
   }));
 }
 
@@ -137,24 +172,78 @@ export function mapNormalizedRectToCanvasPixels(
   };
 }
 
+/**
+ * Returns redaction boxes on `pageNumber`.
+ * When `audience` is provided, filters to boxes active for that build audience.
+ * When `audience` is omitted (e.g. in the visual editor), returns all boxes on `pageNumber`.
+ */
 export function getRedactionsForPage(
   redactions: RedactionRect[] | undefined,
   pageNumber: number,
+  audience?: BuildAudience,
 ): RedactionRect[] {
   if (!redactions || redactions.length === 0) return [];
-  return redactions.filter((r) => r.page === pageNumber);
+  return redactions.filter(
+    (r) => r.page === pageNumber && (!audience || isRedactionActiveForAudience(r, audience)),
+  );
+}
+
+/**
+ * Returns the set of 1-based page numbers carrying at least one redaction box
+ * active for the specified build audience.
+ */
+export function getRedactedPagesForAudience(
+  redactions: RedactionRect[] | undefined,
+  audience: BuildAudience,
+): Set<number> {
+  const pages = new Set<number>();
+  if (!redactions || redactions.length === 0) return pages;
+  for (const r of redactions) {
+    if (isRedactionActiveForAudience(r, audience)) {
+      pages.add(r.page);
+    }
+  }
+  return pages;
+}
+
+export function countRedactionsByScope(redactions: RedactionRect[] | undefined): {
+  total: number;
+  publicOnly: number;
+  allBuilds: number;
+} {
+  if (!redactions || redactions.length === 0) {
+    return { total: 0, publicOnly: 0, allBuilds: 0 };
+  }
+  let allBuilds = 0;
+  for (const r of redactions) {
+    if (normalizeRedactionScope(r.scope) === 'all_builds') {
+      allBuilds += 1;
+    }
+  }
+  return {
+    total: redactions.length,
+    publicOnly: redactions.length - allBuilds,
+    allBuilds,
+  };
 }
 
 export function countSourceRedactions(source: Pick<SourceItem, 'redactions'>): number {
   return Array.isArray(source.redactions) ? source.redactions.length : 0;
 }
 
-export function countTotalRedactions(sections: Array<Pick<SectionItem, 'sources' | 'excluded'>>): {
+export function countTotalRedactions(
+  sections: Array<Pick<SectionItem, 'sources' | 'excluded'>>,
+  audience?: BuildAudience,
+): {
   totalBoxes: number;
+  allBuildsBoxes: number;
+  publicOnlyBoxes: number;
   redactedSources: number;
   redactedPages: number;
 } {
   let totalBoxes = 0;
+  let allBuildsBoxes = 0;
+  let publicOnlyBoxes = 0;
   let redactedSources = 0;
   let redactedPages = 0;
 
@@ -162,25 +251,62 @@ export function countTotalRedactions(sections: Array<Pick<SectionItem, 'sources'
     if (sec.excluded) continue;
     for (const src of sec.sources) {
       if (src.excluded) continue;
-      const list = src.redactions;
-      if (!list || list.length === 0) continue;
-      totalBoxes += list.length;
+      const rawList = src.redactions;
+      if (!rawList || rawList.length === 0) continue;
+      const list = audience
+        ? rawList.filter((r) => isRedactionActiveForAudience(r, audience))
+        : rawList;
+      if (list.length === 0) continue;
+      const byScope = countRedactionsByScope(list);
+      totalBoxes += byScope.total;
+      allBuildsBoxes += byScope.allBuilds;
+      publicOnlyBoxes += byScope.publicOnly;
       redactedSources += 1;
       const pageSet = new Set(list.map((r) => r.page));
       redactedPages += pageSet.size;
     }
   }
 
-  return { totalBoxes, redactedSources, redactedPages };
+  return { totalBoxes, allBuildsBoxes, publicOnlyBoxes, redactedSources, redactedPages };
 }
 
 /**
- * Deterministic signature string for cache invalidation when redactions change on a page.
+ * Deterministic signature string for cache invalidation when redactions or scopes change on a page.
  */
 export function computeRedactionsSignature(redactions: RedactionRect[] | undefined): string {
   if (!redactions || redactions.length === 0) return '';
   return redactions
-    .map((r) => `${r.page}:${r.x.toFixed(4)},${r.y.toFixed(4)},${r.w.toFixed(4)},${r.h.toFixed(4)}`)
+    .map(
+      (r) =>
+        `${r.page}:${normalizeRedactionScope(r.scope)}:${r.x.toFixed(4)},${r.y.toFixed(4)},${r.w.toFixed(4)},${r.h.toFixed(4)}`,
+    )
     .sort()
     .join('|');
+}
+
+/**
+ * Builds a clean, filesystem-safe filename for a standalone single-file redacted PDF export
+ * (e.g., for safe upload to cloud mirrors without exposing the unredacted original).
+ */
+export function formatRedactedStandaloneFileName(
+  originalFileName: string,
+  locale: AppLocale = 'en',
+): string {
+  const trimmed = (originalFileName || '').trim();
+  const baseName = trimmed.replace(/^.*[\\/]/, '');
+  const withoutExt = baseName.replace(/\.[^./\\]{1,10}$/, '');
+  const cleanStem = withoutExt
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 96);
+  const fallback = locale === 'ru' ? 'document' : 'document';
+  const suffix = locale === 'ru' ? '_BEZ_PDN' : '_REDACTED';
+  const stem = cleanStem || fallback;
+  // Avoid duplicating suffix if the file was already named with it
+  if (stem.toUpperCase().endsWith(suffix)) {
+    return `${stem}.pdf`;
+  }
+  return `${stem}${suffix}.pdf`;
 }

@@ -4,7 +4,7 @@
  */
 
 import type { AppealCompilerAgentApi } from './agentApi';
-import type { BuildAudience, CompileMode } from '../types/compiler';
+import type { BuildAudience, CompileMode, RedactionRect, RedactionScope } from '../types/compiler';
 import type { UiMode } from './uiMode';
 
 export interface WebMcpToolDefinition {
@@ -180,6 +180,79 @@ export function buildWebMcpToolDefinitions(
         const ok = api.setSourceOutlineTitle(sectionId, sourceId, outlineTitle);
         return { ok, sectionId, sourceId, outlineTitle: outlineTitle || null };
       },
+    },
+    {
+      name: 'appeal_set_source_redactions',
+      description:
+        'Set or clear irreversible pixel burn-in visual redaction boxes on a PDF or image source. Each box uses normalized [0..1] top-left coordinates (page, x, y, w, h) and optional scope: "public_only" (default — burned only in Public No-PII builds) or "all_builds" (burned in BOTH Official agency PDF and Public PDF, e.g. to redact a home address everywhere). Pass an empty array [] to clear.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          sourceId: { type: 'number' },
+          rects: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                page: { type: 'number', minimum: 1 },
+                x: { type: 'number', minimum: 0, maximum: 1 },
+                y: { type: 'number', minimum: 0, maximum: 1 },
+                w: { type: 'number', minimum: 0.005, maximum: 1 },
+                h: { type: 'number', minimum: 0.005, maximum: 1 },
+                scope: { type: 'string', enum: ['public_only', 'all_builds'] },
+                label: { type: 'string' },
+              },
+              required: ['page', 'x', 'y', 'w', 'h'],
+            },
+          },
+        },
+        required: ['sectionId', 'sourceId', 'rects'],
+      },
+      execute: (args) => {
+        const sectionId = Number(args.sectionId);
+        const sourceId = Number(args.sourceId);
+        const rawRects = Array.isArray(args.rects) ? args.rects : [];
+        const rects: RedactionRect[] = rawRects
+          .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+          .map((r, idx) => {
+            const scope: RedactionScope =
+              r.scope === 'all_builds' ? 'all_builds' : 'public_only';
+            return {
+              id: typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `webmcp-red-${idx + 1}`,
+              page: Math.max(1, Math.floor(Number(r.page) || 1)),
+              x: Number(r.x) || 0,
+              y: Number(r.y) || 0,
+              w: Number(r.w) || 0,
+              h: Number(r.h) || 0,
+              ...(scope === 'all_builds' ? { scope: 'all_builds' } : {}),
+              ...(typeof r.label === 'string' && r.label.trim() ? { label: r.label.trim() } : {}),
+            };
+          });
+        const ok = api.setSourceRedactions(sectionId, sourceId, rects);
+        return { ok, sectionId, sourceId, count: rects.length };
+      },
+    },
+    {
+      name: 'appeal_export_redacted_source_pdf',
+      description:
+        'Burn all drawn redaction boxes on a single PDF/image source into a clean standalone PDF locally in the browser (no appeal banners or APC1 metadata), suitable for safe cloud mirror uploads or standalone filing, and return size, pages, and SHA-256.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          sourceId: { type: 'number' },
+          download: { type: 'boolean', default: true },
+          bwScan: { type: 'boolean' },
+        },
+        required: ['sectionId', 'sourceId'],
+      },
+      execute: (args) =>
+        api.exportRedactedSourcePdf(Number(args.sectionId), Number(args.sourceId), {
+          ...(typeof args.download === 'boolean' ? { download: args.download } : {}),
+          ...(typeof args.bwScan === 'boolean' ? { bwScan: args.bwScan } : {}),
+        }),
     },
     {
       name: 'appeal_compile_pdf',
