@@ -4,7 +4,17 @@
  */
 
 import type { AppealCompilerAgentApi } from './agentApi';
-import type { BuildAudience, CompileMode, RedactionRect, RedactionScope } from '../types/compiler';
+import type { AgentFileUploadInput } from './dossierAutoAssembler';
+import type {
+  BannerMode,
+  BuildAudience,
+  CompileMode,
+  ProcessingMode,
+  RedactionRect,
+  RedactionScope,
+  SectionItem,
+  SourceItem,
+} from '../types/compiler';
 import type { UiMode } from './uiMode';
 
 export interface WebMcpToolDefinition {
@@ -130,6 +140,277 @@ export function buildWebMcpToolDefinitions(
           title: String(args.title || 'Text section'),
           heading: typeof args.heading === 'string' ? args.heading : undefined,
           text: String(args.text || ''),
+        }),
+    },
+    {
+      name: 'appeal_add_files',
+      description:
+        'Inject one or more local files (PDF, JPG, PNG, WebP, DOCX, HTML, TXT, MD) provided by the user in chat directly into the open Appeal PDF Compiler workspace via base64, data URL, or UTF-8 textContent. Supports creating new sections or appending into an existing sectionId.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          files: {
+            type: 'array',
+            minItems: 1,
+            items: {
+              type: 'object',
+              properties: {
+                fileName: { type: 'string' },
+                mimeType: { type: 'string' },
+                base64: { type: 'string', description: 'Raw base64 or data:<mime>;base64,... string.' },
+                textContent: { type: 'string', description: 'UTF-8 HTML/text/Markdown content.' },
+                sectionId: { type: 'number', description: 'Optional existing section ID to append into.' },
+                sectionTitle: { type: 'string', description: 'Optional custom title for newly created section.' },
+                mode: {
+                  type: 'string',
+                  enum: ['vector', 'vector_text', 'smart_images', 'hybrid_p1_vector', 'compress_all'],
+                },
+                bwScan: { type: 'boolean' },
+                outlineTitle: { type: 'string' },
+              },
+              required: ['fileName'],
+            },
+          },
+        },
+        required: ['files'],
+      },
+      execute: (args) => {
+        const rawFiles = Array.isArray(args.files) ? args.files : [];
+        const normalized: AgentFileUploadInput[] = rawFiles
+          .filter((f): f is Record<string, unknown> => Boolean(f && typeof f === 'object'))
+          .map((f) => ({
+            fileName: typeof f.fileName === 'string' ? f.fileName : '',
+            ...(typeof f.mimeType === 'string' ? { mimeType: f.mimeType } : {}),
+            ...(typeof f.base64 === 'string' ? { base64: f.base64 } : {}),
+            ...(typeof f.textContent === 'string' ? { textContent: f.textContent } : {}),
+            ...(typeof f.sectionId === 'number' && Number.isFinite(f.sectionId)
+              ? { sectionId: f.sectionId }
+              : {}),
+            ...(typeof f.sectionTitle === 'string' ? { sectionTitle: f.sectionTitle } : {}),
+            ...(typeof f.mode === 'string' ? { mode: f.mode as ProcessingMode } : {}),
+            ...(typeof f.bwScan === 'boolean' ? { bwScan: f.bwScan } : {}),
+            ...(typeof f.outlineTitle === 'string' ? { outlineTitle: f.outlineTitle } : {}),
+          }));
+        return api.addFiles(normalized);
+      },
+    },
+    {
+      name: 'appeal_update_section',
+      description:
+        'Update metadata on an existing section (title, headerMode, bannerNote, pageOrientation, containsPii, excluded, printTitleInBanner).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          title: { type: 'string' },
+          headerMode: { type: 'string', enum: ['none', 'top_banner', 'cover_page'] },
+          bannerNote: { type: 'string' },
+          pageOrientation: { type: 'string', enum: ['auto', 'portrait', 'landscape'] },
+          containsPii: { type: 'boolean' },
+          excluded: { type: 'boolean' },
+          printTitleInBanner: { type: 'boolean' },
+        },
+        required: ['sectionId'],
+      },
+      execute: (args) => {
+        const sectionId = Number(args.sectionId);
+        const patch: Partial<SectionItem> = {};
+        if (typeof args.title === 'string') patch.title = args.title;
+        if (
+          args.headerMode === 'none' ||
+          args.headerMode === 'top_banner' ||
+          args.headerMode === 'cover_page'
+        ) {
+          patch.headerMode = args.headerMode as BannerMode;
+        }
+        if (typeof args.bannerNote === 'string') patch.bannerNote = args.bannerNote;
+        if (
+          args.pageOrientation === 'auto' ||
+          args.pageOrientation === 'portrait' ||
+          args.pageOrientation === 'landscape'
+        ) {
+          patch.pageOrientation = args.pageOrientation as SectionItem['pageOrientation'];
+        }
+        if (typeof args.containsPii === 'boolean') patch.containsPii = args.containsPii;
+        if (typeof args.excluded === 'boolean') patch.excluded = args.excluded ? true : undefined;
+        if (typeof args.printTitleInBanner === 'boolean') {
+          patch.printTitleInBanner = args.printTitleInBanner;
+        }
+        const ok = api.updateSection(sectionId, patch);
+        return { ok, sectionId, applied: patch };
+      },
+    },
+    {
+      name: 'appeal_update_source',
+      description:
+        'Configure compression mode, 1-bit B&W Flate scan toggle, rotation (0/90/180/270), page range, page orientation, bookmark subtitle, or exclusion on a specific source file inside a section.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          sourceId: { type: 'number' },
+          mode: {
+            type: 'string',
+            enum: ['vector', 'vector_text', 'smart_images', 'hybrid_p1_vector', 'compress_all'],
+          },
+          bwScan: { type: 'boolean' },
+          rotation: { type: 'number', enum: [0, 90, 180, 270] },
+          pageRange: { type: 'string' },
+          pageOrientation: { type: 'string', enum: ['inherit', 'auto', 'portrait', 'landscape'] },
+          outlineTitle: { type: 'string' },
+          excluded: { type: 'boolean' },
+        },
+        required: ['sectionId', 'sourceId'],
+      },
+      execute: (args) => {
+        const sectionId = Number(args.sectionId);
+        const sourceId = Number(args.sourceId);
+        const patch: Partial<SourceItem> = {};
+        if (
+          args.mode === 'vector' ||
+          args.mode === 'vector_text' ||
+          args.mode === 'smart_images' ||
+          args.mode === 'hybrid_p1_vector' ||
+          args.mode === 'compress_all'
+        ) {
+          patch.mode = args.mode as ProcessingMode;
+          patch.modeUserModified = true;
+        }
+        if (typeof args.bwScan === 'boolean') {
+          patch.bwScan = args.bwScan;
+          patch.bwScanUserModified = true;
+        }
+        if (args.rotation === 0 || args.rotation === 90 || args.rotation === 180 || args.rotation === 270) {
+          patch.rotation = args.rotation;
+        }
+        if (typeof args.pageRange === 'string') patch.pageRange = args.pageRange;
+        if (
+          args.pageOrientation === 'inherit' ||
+          args.pageOrientation === 'auto' ||
+          args.pageOrientation === 'portrait' ||
+          args.pageOrientation === 'landscape'
+        ) {
+          patch.pageOrientation = args.pageOrientation as SourceItem['pageOrientation'];
+        }
+        if (typeof args.outlineTitle === 'string') {
+          patch.outlineTitle = args.outlineTitle.trim() || undefined;
+        }
+        if (typeof args.excluded === 'boolean') {
+          patch.excluded = args.excluded ? true : undefined;
+        }
+        const ok = api.updateSource(sectionId, sourceId, patch);
+        return { ok, sectionId, sourceId, applied: patch };
+      },
+    },
+    {
+      name: 'appeal_reorder_section',
+      description: 'Move a section from one zero-based index to another in the appeal package.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          fromIndex: { type: 'number', minimum: 0 },
+          toIndex: { type: 'number', minimum: 0 },
+        },
+        required: ['fromIndex', 'toIndex'],
+      },
+      execute: (args) => {
+        const fromIndex = Math.floor(Number(args.fromIndex));
+        const toIndex = Math.floor(Number(args.toIndex));
+        const ok = api.reorderSection(fromIndex, toIndex);
+        return { ok, fromIndex, toIndex };
+      },
+    },
+    {
+      name: 'appeal_merge_sections',
+      description:
+        'Combine one or more source sections (e.g., separately dropped evidence photos or scans) into a single composite target section.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          targetSectionId: { type: 'number' },
+          sourceSectionIds: {
+            type: 'array',
+            minItems: 1,
+            items: { type: 'number' },
+          },
+        },
+        required: ['targetSectionId', 'sourceSectionIds'],
+      },
+      execute: (args) => {
+        const targetSectionId = Number(args.targetSectionId);
+        const sourceSectionIds = Array.isArray(args.sourceSectionIds)
+          ? args.sourceSectionIds.map((id) => Number(id)).filter((id) => Number.isFinite(id))
+          : [];
+        return api.mergeSections(targetSectionId, sourceSectionIds);
+      },
+    },
+    {
+      name: 'appeal_import_project_json',
+      description:
+        'Import an Appeal PDF Compiler project JSON schema (e.g., generated by stdio MCP plan_appeal_package) and automatically re-bind any already-loaded files.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectJson: {
+            description: 'JSON string or parsed AppealProjectConfig object.',
+          },
+        },
+        required: ['projectJson'],
+      },
+      execute: (args) => {
+        const payload = args.projectJson;
+        if (typeof payload === 'string' || (payload && typeof payload === 'object')) {
+          return api.importProjectJson(payload as string | Record<string, unknown>);
+        }
+        return {
+          ok: false,
+          sectionCount: 0,
+          matchedCount: 0,
+          missingCount: 0,
+          error: 'projectJson must be a JSON string or object.',
+        };
+      },
+    },
+    {
+      name: 'appeal_auto_assemble_dossier',
+      description:
+        'Organize all loaded sections into a portal-ready appeal structure in one step: apply portal preset/limit & Auto-Fit, sort petition-first + numbered appendices + signature sheets, flag PII & 1-bit B&W Flate on signature sheets, switch heavy PDFs to Smart Compress, auto-fill Page-1 Dossier Header Frame, and run Pre-Flight + Privacy checks — leaving final human review and the Compile PDF button ready for the user.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectTitle: { type: 'string' },
+          preset: {
+            type: 'string',
+            description: 'Portal preset ID (e.g. "1945", "4850", "ru_pos_5mb", "9700", "eu_peti_5mb", "us_regulations_10mb").',
+          },
+          targetLimitKB: { type: 'number', minimum: 150, maximum: 102400 },
+          sortOrder: { type: 'boolean', default: true },
+          optimizeCompression: { type: 'boolean', default: true },
+          flagSignatureSheetsPii: { type: 'boolean', default: true },
+          applyDossierHeader: { type: 'boolean', default: true },
+          enableAutoFit: { type: 'boolean', default: true },
+        },
+      },
+      execute: (args) =>
+        api.autoAssembleDossier({
+          ...(typeof args.projectTitle === 'string' ? { projectTitle: args.projectTitle } : {}),
+          ...(typeof args.preset === 'string' ? { preset: args.preset } : {}),
+          ...(typeof args.targetLimitKB === 'number' && Number.isFinite(args.targetLimitKB)
+            ? { targetLimitKB: args.targetLimitKB }
+            : {}),
+          ...(typeof args.sortOrder === 'boolean' ? { sortOrder: args.sortOrder } : {}),
+          ...(typeof args.optimizeCompression === 'boolean'
+            ? { optimizeCompression: args.optimizeCompression }
+            : {}),
+          ...(typeof args.flagSignatureSheetsPii === 'boolean'
+            ? { flagSignatureSheetsPii: args.flagSignatureSheetsPii }
+            : {}),
+          ...(typeof args.applyDossierHeader === 'boolean'
+            ? { applyDossierHeader: args.applyDossierHeader }
+            : {}),
+          ...(typeof args.enableAutoFit === 'boolean'
+            ? { enableAutoFit: args.enableAutoFit }
+            : {}),
         }),
     },
     {

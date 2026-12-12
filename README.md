@@ -100,10 +100,10 @@ Appeal PDF Compiler is designed from day one to be **equally clear for human cit
 - **[`public/llms.txt`](public/llms.txt)** (served at **`/llms.txt`** and linked via `<link rel="alternate">`) — Machine-readable discovery index following the [`llmstxt.org`](https://llmstxt.org/) standard.
 - **Browser Side-Panel AI Chat Ergonomics (Online & Offline `Appeal_Compiler_Local.html`)**:
   - **JSON-LD `SoftwareApplication` Passport** + **Privacy-Safe Live State JSON (`<script id="appeal-agent-live-state" type="application/json">`)**: lets read-only browser AI sidebars instantly inspect preset, byte budget, pre-flight blockers, and compiled SHA-256 without ever exposing raw petition text, PII notes, OS disk paths, or custom proxy URLs.
-  - **Progressive WebMCP Bridge (`navigator.modelContext`)**: registers **18 structured tools** (including `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_export_redacted_source_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, and `appeal_get_portal_web_form_text`) when supported by WebMCP-capable browsers (clean no-op elsewhere).
-  - **Typed Browser Automation API (`window.__APPEAL_COMPILER_API__` v1.5.0, 37 methods)**: clean, 100% browser-local JS interface (`getManifest()`, `getState()`, `addTextSection`, `addWebDocSection`, `setSectionExcluded`, `setSourceExcluded`, `setSourceOutlineTitle`, `setSourceRedactions`, `exportRedactedSourcePdf`, `enableAll`, `compile()`, `compileDualBundle()`, `compileMultiVolume()`, `exportReleaseZip()`, `inspectCurrentPdf()`, `fillSignatureSheet({ bulkText?, rows?, ... })`, `clearSignatureSheetRows()`, `generateRebuttalMatrix()`, `getPortalWebFormText()`, `downloadPdf()`).
+  - **Progressive WebMCP Bridge (`navigator.modelContext`)**: registers **25 structured tools** (including `appeal_add_files`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_import_project_json`, `appeal_auto_assemble_dossier`, `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_export_redacted_source_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, and `appeal_get_portal_web_form_text`) when supported by WebMCP-capable browsers (clean no-op elsewhere).
+  - **Typed Browser Automation API (`window.__APPEAL_COMPILER_API__` v1.6.0, 41 methods)**: clean, 100% browser-local JS interface (`getManifest()`, `getState()`, `addFiles`, `updateSection`, `updateSource`, `mergeSections`, `autoAssembleDossier`, `addTextSection`, `addWebDocSection`, `setSectionExcluded`, `setSourceExcluded`, `setSourceOutlineTitle`, `setSourceRedactions`, `exportRedactedSourcePdf`, `enableAll`, `compile()`, `compileDualBundle()`, `compileMultiVolume()`, `exportReleaseZip()`, `inspectCurrentPdf()`, `fillSignatureSheet({ bulkText?, rows?, ... })`, `clearSignatureSheetRows()`, `generateRebuttalMatrix()`, `getPortalWebFormText()`, `downloadPdf()`).
 - **Local `stdio` MCP Server (`npm run mcp`)** — Zero-dependency Model Context Protocol server (`src/mcp/appealMcpServer.ts`, zero open network ports, no mutating HTTP API) for **Claude Desktop, Gemini CLI, Cursor**, and other local MCP clients, exposing **9 tools** (`list_portal_presets`, `recommend_compression_strategy`, `inspect_project_folder` with `suggestedOutlineTitle`, `build_project_json` with multi-file `files[]` & `outlineTitle`, `audit_project_privacy`, `generate_rebuttal_matrix_html`, `generate_signature_sheets_html` with chat/Excel `bulkSignatoriesText` & `prefilledRows`, `format_portal_web_form_text`, `inspect_pdf_file`) and 3 resources.
-- **Portable Agent Skills (`.agents/skills/`, `agentskills.io` Standard)** — 5 progressive-disclosure `SKILL.md` workflows (`appeal-dossier-assembly`, `rebuttal-second-wave`, `privacy-public-release`, `signature-sheets-campaign`, `repo-release-workflow`) pairing a single general-purpose agent (Codex, Gemini CLI, Cursor, Claude Code) with our deterministic MCP tools and browser APIs.
+- **Portable Agent Skills (`.agents/skills/`, `agentskills.io` Standard)** — 6 progressive-disclosure `SKILL.md` workflows (`change-sync-autopilot`, `appeal-dossier-assembly`, `rebuttal-second-wave`, `privacy-public-release`, `signature-sheets-campaign`, `repo-release-workflow`) pairing a single general-purpose agent (Codex, Gemini CLI, Cursor, Claude Code) with our deterministic MCP tools, browser APIs, and automated repo-sync checks.
 - **Declarative `appeal-project.json` Generation** — Any LLM without browser access can generate a valid `appeal-project.json` (schema `v6`) with sections, custom `outlineTitle` PDF bookmarks, compression modes, cloud mirrors, and portal caps that the user drops straight into the studio.
 
 ### Reference Architecture: How Online Server, Standalone Offline HTML & `stdio` MCP Stay Cleanly Decoupled
@@ -112,12 +112,12 @@ Appeal PDF Compiler serves as an open **reference blueprint for privacy-first, A
 
 | Execution Mode | Needs Node.js / Port `3000`? | Active AI & Automation Surface | Security & Privacy Boundary |
 | :--- | :---: | :--- | :--- |
-| **Standalone Offline `Appeal_Compiler_Local.html` (`file://`) or Installed PWA** | **No** (zero server, zero terminal) | **Browser-Native AI Layer** embedded directly inside the HTML: JSON-LD `SoftwareApplication`, privacy-safe `#appeal-agent-live-state`, ARIA/`data-testid`, progressive **WebMCP** (`navigator.modelContext`, 18 tools), and **`window.__APPEAL_COMPILER_API__` v1.5.0** | 100% browser sandbox; zero network calls; zero OS process execution; raw petition text, signatory PII, PII notes, disk paths, and proxy URLs omitted from DOM state |
+| **Standalone Offline `Appeal_Compiler_Local.html` (`file://`) or Installed PWA** | **No** (zero server, zero terminal) | **Browser-Native AI Layer** embedded directly inside the HTML: JSON-LD `SoftwareApplication`, privacy-safe `#appeal-agent-live-state`, ARIA/`data-testid`, progressive **WebMCP** (`navigator.modelContext`, 25 tools), and **`window.__APPEAL_COMPILER_API__` v1.6.0** (works with built-in browser AI chats for 1-step autonomous dossier assembly!) | 100% browser sandbox; zero network calls; zero OS process execution; raw petition text, signatory PII, PII notes, disk paths, and proxy URLs omitted from DOM state |
 | **Local / Hosted Web Server (`npm run dev` / `npm start`, port `3000`)** | Yes (HTTP `:3000`) | Same **Browser-Native AI Layer** + `/llms.txt`, offline HTML exporter, and SSRF-hardened `POST /api/fetch-web-doc` | **Never starts MCP on port `3000`** and exposes **zero mutating HTTP control endpoints**, eliminating cross-site `localhost` CSRF attack surfaces |
 | **Desktop / IDE `stdio` MCP (`npm run mcp`)** | **No** (port `3000` can stay off) | **9 deterministic local tools + 3 resources** over `stdin`/`stdout` (folder scan, v6 `appeal-project.json` builder, privacy audit, printable templates incl. bulk signatory pre-fill, portal web-form formatter, local PDF SHA-256 & metadata leak verifier) | Zero open TCP/HTTP ports; launched on demand as a child process by Claude Desktop, Cursor, Gemini CLI, or Codex CLI |
-| **Portable Agent Skills (`.agents/skills/`) + `AGENTS.md` + `llms.txt`** | **No** (plain repo files) | **5 progressive-disclosure `SKILL.md` playbooks** (`agentskills.io`) routing a single general-purpose AI agent to the right tools without bloating context | Version-controlled, vendor-neutral, verified automatically in CI (`npm run verify:headers`) |
+| **Portable Agent Skills (`.agents/skills/`) + `AGENTS.md` + `llms.txt`** | **No** (plain repo files) | **6 progressive-disclosure `SKILL.md` playbooks** (`agentskills.io`, incl. `change-sync-autopilot`) routing a single general-purpose AI agent to the right tools without bloating context | Version-controlled, vendor-neutral, verified automatically in CI (`npm run verify:headers` + `npm run verify:sync`) |
 
-> **Tip for citizens:** Open your browser's built-in AI sidebar next to the app or standalone `Appeal_Compiler_Local.html` (or give any AI assistant `/llms.txt` + `AI_AGENT_GUIDE.md`) and say: *"Inspect the current dossier state and help me optimize compression (1-bit B&W for scans, Smart Compress for illustrated PDFs), check for privacy leaks, and fit cleanly under my portal's size cap"* — or paste a list of signatories and ask it to fill the printable Signature Sheet (`appeal_fill_signature_sheet`).
+> **Tip for citizens:** Even when you open the standalone offline **`Appeal_Compiler_Local.html`** directly in your browser (zero server, zero Node.js), your browser's built-in AI sidebar can still control the local compiler! Drop your documents & photos into the studio (or straight into the browser AI chat) and say: *"Assemble and verify my appeal dossier (`appeal_add_files` / `appeal_auto_assemble_dossier`) under my portal's size limit so I only need to review and click Compile PDF"* — or paste a list of signatories to fill the printable Signature Sheet (`appeal_fill_signature_sheet`).
 
 ---
 
@@ -168,7 +168,9 @@ Individual commands:
 - `npm run lint` — TypeScript check (`tsc --noEmit`)
 - `npm test` — Node.js unit test suite (`node:test` + `tsx`)
 - `npm run test:e2e` — HTTP, PWA manifest, SSRF, offline HTML & optional Chromium E2E smoke test
-- `npm run verify:headers` — verifies `MIT` SPDX headers and author attribution on every file
+- `npm run verify:headers` — verifies `MIT` SPDX headers, author attribution, and `SKILL.md` frontmatter on every file
+- `npm run verify:sync` (`-- --diff`) — verifies zero drift across AI connectors, EN/RU parity, screenshots, test registration, agent routers, and sandbox hygiene
+- `npm run screenshots` — automatically regenerates all multi-locale (`EN`/`RU`) Light & Dark `1440×900` README screenshots via headless Chromium
 - `npm run build` — builds production bundle into `dist/`
 - `npm start` — serves the built app (`server.ts`, port `3000` by default)
 
@@ -177,8 +179,10 @@ Individual commands:
 ## Repository Structure
 
 ```text
-├── .agents/skills/                  # 5 portable agentskills.io workflows (progressive disclosure)
+├── .agents/skills/                  # 6 portable agentskills.io workflows (incl. change-sync-autopilot)
 ├── AGENTS.md                        # Linux Foundation / AAIF open-standard coding-agent instructions & skill router
+├── CLAUDE.md                        # Thin-shim pointer -> @AGENTS.md (single source of truth)
+├── .github/copilot-instructions.md  # Thin-shim pointer -> AGENTS.md (single source of truth)
 ├── AI_AGENT_GUIDE.md                # AI-assistant, browser side-panel AI, WebMCP & stdio MCP reference
 ├── ARCHITECTURE.md                  # System architecture, data flows, i18n, and threat model
 ├── CHANGELOG.md                     # Release history
@@ -191,7 +195,9 @@ Individual commands:
 ├── examples/case-study-sim-regulation/ # Verified real-world State Duma & POS Gosuslugi case study (EN & RU)
 ├── server.ts                        # Express server (SPA + SSRF-hardened web-doc proxy + offline HTML)
 ├── scripts/
-│   ├── verify-license-headers.ts    # Automated SPDX MIT header verifier
+│   ├── verify-license-headers.ts    # Automated SPDX MIT header & SKILL.md frontmatter verifier
+│   ├── verify-repo-sync.ts          # Automated connector, i18n, screenshot, test & router drift audit
+│   ├── generate-screenshots.ts      # 1-command multi-locale Light/Dark README screenshot generator
 │   └── e2e-smoke.ts                 # HTTP/PWA/SSRF/Offline/Chromium E2E smoke test
 ├── methodology/                     # Russian & English (methodology/en/) civic methodology chapters
 ├── templates/                       # Standalone printable A4 HTML templates (RU & templates/en/)
@@ -200,8 +206,8 @@ Individual commands:
     ├── components/                  # Bilingual React UI workstation (incl. RedactionModal, PdfInspectorPanel)
     ├── hooks/                       # PWA, online status, UI mode, and undo/redo hooks
     ├── data/                        # Portal presets JSON, bundled methodology chapters & template builders
-    ├── i18n/                        # Locale detection, context, and unit tests
-    ├── lib/                         # Pure logic, 1-bit B&W, smart recompress, redaction, Release ZIP, PDF verifier, agentApi, webMcpBridge, PDF engine
+    ├── i18n/                        # Locale detection, SUPPORTED_LOCALES, context, and unit tests
+    ├── lib/                         # Pure logic, 1-bit B&W, smart recompress, redaction, Release ZIP, PDF verifier, agentApi, webMcpBridge, repoSyncAudit, PDF engine
     ├── mcp/                         # Local stdio-only MCP server (9 tools, 3 resources)
     └── server/                      # Single-file offline HTML bundle builder
 ```
@@ -215,7 +221,7 @@ This repository is structured for seamless collaboration between human maintaine
 - **`AGENTS.md`** follows the vendor-neutral [Agentic AI Foundation (`AGENTS.md`)](https://agents.md/) open standard with a compact progressive-disclosure router to **`.agents/skills/`** ([`agentskills.io`](https://agentskills.io/)).
 - **`AI_AGENT_GUIDE.md`**, **`/llms.txt`**, **JSON-LD + `#appeal-agent-live-state`**, **WebMCP**, and **portless `stdio` MCP** together establish a reusable blueprint for privacy-first, AI-ready web apps and standalone single-file HTML pages.
 - **`ARCHITECTURE.md`** maps every module boundary, data flow, and security invariant.
-- **`npm run check`** provides a single deterministic verification gate (`lint` + `test` + `verify:headers` + `build`) enforced in GitHub Actions CI.
+- **`npm run check`** provides a single deterministic verification gate (`lint` + `test` + `verify:headers` + `verify:sync` + `build`) enforced in GitHub Actions CI.
 
 ### Recommended GitHub Repository Topics / Tags
 

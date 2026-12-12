@@ -12,8 +12,13 @@ import type {
   ProjectConfigExport,
   RedactionRect,
   SectionItem,
+  SourceItem,
   WebExportFormat,
 } from '../types/compiler';
+import type {
+  AgentFileUploadInput,
+  AutoAssembleDossierOptions,
+} from './dossierAutoAssembler';
 import type { PdfInspectionReport } from './pdfInspector';
 import type { PortalWebFormStatus } from './portalWebForm';
 import type { RebuttalQuestionItem, RebuttalRowItem } from './rebuttalTemplateBuilder';
@@ -207,6 +212,45 @@ export interface AgentExportRedactedSourcePdfResult {
   downloaded?: boolean;
 }
 
+export interface AgentAddFilesResult {
+  ok: boolean;
+  addedCount: number;
+  createdSectionIds: number[];
+  affectedSectionIds: number[];
+  items: Array<{
+    fileName: string;
+    sectionId: number;
+    sourceId: number;
+    fileType: SourceItem['fileType'];
+    mode: SourceItem['mode'];
+    bwScan: boolean;
+    fileSizeKB: number;
+  }>;
+  errors: string[];
+}
+
+export interface AgentMergeSectionsResult {
+  ok: boolean;
+  targetSectionId: number | null;
+  mergedCount: number;
+  sourceCount: number;
+  error?: string;
+}
+
+export interface AgentAutoAssembleDossierResult {
+  ok: boolean;
+  sectionCount: number;
+  appliedChanges: string[];
+  preflightStatus: PreflightReport['status'];
+  blockerCount: number;
+  warnCount: number;
+  privacyRisksCount: number;
+  piiSectionsCount: number;
+  missingFilesCount: number;
+  readyToCompile: boolean;
+  nextStepHint: string;
+}
+
 export interface AgentFillSignatureSheetInput {
   addressees?: string;
   initiator?: string;
@@ -342,6 +386,12 @@ export interface AgentCompressionGuideItem {
   preservesVectorText: boolean;
 }
 
+export interface AgentWorkflowGuideItem {
+  id: 'studio_dropzone_to_ai_organize' | 'chat_upload_to_studio_assembly' | 'folder_via_stdio_mcp';
+  title: string;
+  steps: string[];
+}
+
 export interface AgentCapabilityManifest {
   name: string;
   apiVersion: string;
@@ -350,6 +400,7 @@ export interface AgentCapabilityManifest {
   privacyModel: string;
   globalApplicability: string;
   compressionGuide: AgentCompressionGuideItem[];
+  recommendedWorkflows: AgentWorkflowGuideItem[];
   portalPresets: Array<{ id: string; limitKB: number; label: string }>;
   methods: string[];
 }
@@ -363,6 +414,7 @@ export interface AppealCompilerAgentApi {
   setView: (view: StudioViewId) => void;
   setProjectTitle: (title: string, lock?: boolean) => void;
   setSettings: (patch: Partial<CompilerSettings>) => void;
+  addFiles: (files: AgentFileUploadInput[]) => AgentAddFilesResult;
   addTextSection: (input: {
     title: string;
     heading?: string;
@@ -381,6 +433,9 @@ export interface AppealCompilerAgentApi {
     includeToc?: boolean;
   }) => { sectionId: number; index: number };
   updateSection: (sectionId: number, patch: Partial<SectionItem>) => boolean;
+  updateSource: (sectionId: number, sourceId: number, patch: Partial<SourceItem>) => boolean;
+  mergeSections: (targetSectionId: number, sourceSectionIds: number[]) => AgentMergeSectionsResult;
+  autoAssembleDossier: (options?: AutoAssembleDossierOptions) => AgentAutoAssembleDossierResult;
   setSectionExcluded: (sectionId: number, excluded: boolean) => boolean;
   setSectionContainsPii: (sectionId: number, containsPii: boolean) => boolean;
   setSourceExcluded: (sectionId: number, sourceId: number, excluded: boolean) => boolean;
@@ -423,7 +478,7 @@ export interface AppealCompilerAgentApi {
   redo: () => boolean;
 }
 
-export const AGENT_API_VERSION = '1.5.0';
+export const AGENT_API_VERSION = '1.6.0';
 
 export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
   const presets = getPortalPresets(locale).map((p) => ({
@@ -481,6 +536,37 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
         preservesVectorText: false,
       },
     ],
+    recommendedWorkflows: [
+      {
+        id: 'studio_dropzone_to_ai_organize',
+        title: 'User drops files into Studio dropzone (works online, PWA, and offline Appeal_Compiler_Local.html)',
+        steps: [
+          'Call getState() / appeal_get_state to inspect dropped files and section IDs.',
+          'Group related photos/scans with mergeSections() / appeal_merge_sections and refine titles/modes with updateSection() & updateSource().',
+          'Call autoAssembleDossier({ projectTitle?, preset? }) / appeal_auto_assemble_dossier to sort petition-first + appendices, flag PII signature sheets, enable 1-bit B&W / Smart Compress, fill Page-1 Dossier Header, and run Pre-Flight.',
+          'Present the summary to the user so they can perform final review and click "Compile PDF".',
+        ],
+      },
+      {
+        id: 'chat_upload_to_studio_assembly',
+        title: 'User drags documents or photos directly into Browser AI chat',
+        steps: [
+          'Call getManifest() / appeal_get_manifest to discover portal presets and compression rules.',
+          'Inject user-provided files into the open studio via addFiles([...]) / appeal_add_files (base64, data URL, or UTF-8 HTML/text).',
+          'Group/rename sections as needed, then call autoAssembleDossier() / appeal_auto_assemble_dossier to organize and verify Pre-Flight readiness.',
+          'Report readyToCompile status and nextStepHint so the user can review and click "Compile PDF".',
+        ],
+      },
+      {
+        id: 'folder_via_stdio_mcp',
+        title: 'User points a desktop/IDE agent at a local folder (portless stdio MCP)',
+        steps: [
+          'Inspect folder filenames via local filesystem and call stdio MCP tool plan_appeal_package to generate appeal-project.json.',
+          'Optionally verify PII risks via audit_privacy_risks or build signature sheets via generate_signature_sheets_html.',
+          'Have the user open that folder in Appeal PDF Compiler (or standalone Appeal_Compiler_Local.html) — the structure loads automatically, ready for final review and "Compile PDF".',
+        ],
+      },
+    ],
     portalPresets: presets,
     methods: [
       'getManifest()',
@@ -490,10 +576,14 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'setView(view)',
       'setProjectTitle(title, lock?)',
       'setSettings(patch)',
+      'addFiles(files)',
       'addTextSection({ title, heading?, text, headerMode?, bannerNote? })',
       'addWebDocSection({ title?, url, exportFormat? })',
       'addChapterDivider({ title, subtitle?, includeToc? })',
       'updateSection(sectionId, patch)',
+      'updateSource(sectionId, sourceId, patch)',
+      'mergeSections(targetSectionId, sourceSectionIds)',
+      'autoAssembleDossier(options?)',
       'setSectionExcluded(sectionId, excluded)',
       'setSectionContainsPii(sectionId, containsPii)',
       'setSourceExcluded(sectionId, sourceId, excluded)',

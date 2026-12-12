@@ -163,6 +163,6 @@ This document describes the technical architecture, data flows, key modules, and
 | **Localhost CSRF / unauthorized AI control** | `server.ts` (`:3000`) exposes zero mutating HTTP control endpoints and never binds MCP to a TCP port. Browser AI agents use in-page WebMCP / `window.__APPEAL_COMPILER_API__` (works offline in `Appeal_Compiler_Local.html`), while desktop/IDE agents spawn portless `stdio` MCP (`npm run mcp`) independently. |
 | **Browser sandbox boundaries** | Graceful fallback when File System Access API or write permissions are unavailable in iframes, `file://`, Firefox, or Safari. |
 
-## 6. Licensing & Attribution
+## 6. Licensing, Attribution & Automated Repository Synchronization
 
-Every source, documentation, template, and workflow file in this repository is licensed under **MIT License (`MIT`)** and attributed to **Lebedev Igor Viktorovich + Gemini**. Compliance is enforced automatically in CI via `npm run verify:headers`.
+Every source, documentation, template, and workflow file in this repository is licensed under **MIT License (`MIT`)** and attributed to **Lebedev Igor Viktorovich + Gemini**. Compliance and cross-artifact synchronization (AI connector versions/counts, EN/RU methodology & template parity, multi-locale Light/Dark `docs/screenshots/`, test registration, cross-agent router integrity, and sandbox hygiene) are enforced automatically in CI via `npm run verify:headers` and `npm run verify:sync` (paired with `.agents/skills/change-sync-autopilot/SKILL.md` and `npm run screenshots`).

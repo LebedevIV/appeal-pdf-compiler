@@ -9,6 +9,39 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [6.7.0] - 2026-12-12
+
+### Added
+- **End-to-End Autonomous AI-Agent Dossier Assembly (`src/lib/dossierAutoAssembler.ts`, Browser API `v1.6.0` / 41 methods, WebMCP 25 tools)**:
+  - Added pure, unit-tested **`src/lib/dossierAutoAssembler.ts`** (`decodeAgentFileUpload` supporting base64, data URLs, and UTF-8 HTML/text with a 50 MB per-file safety cap, plus `buildAutoAssembledDossier` for 1-step deterministic dossier organization).
+  - Upgraded **`window.__APPEAL_COMPILER_API__` to `v1.6.0` (41 methods)** with 4 new orchestration methods + `recommendedWorkflows` in `getManifest()`:
+    - `addFiles(files)` — inject documents/photos directly from a browser AI chat into live studio sections (preserving real `File` objects and automatic metadata/scan probing).
+    - `updateSource(sectionId, sourceId, patch)` — configure per-source compression mode (`smart_images`/`vector`/`compress_all`/`hybrid_p1_vector`), 1-bit B&W Flate, rotation, page range, orientation, or bookmark subtitle.
+    - `mergeSections(targetSectionId, sourceSectionIds)` — combine separately dropped photos/files into a single composite appendix section.
+    - `autoAssembleDossier(options?)` — apply portal preset/limit & Auto-Fit, sort petition-first + numbered/lettered appendices + signature sheets, mark signature sheets PII + 1-bit B&W Flate, switch heavy PDFs (`>= 400 KB`) to Smart Compress, auto-populate the Page-1 Dossier Header Frame, and run Pre-Flight + Privacy checks — leaving only final review and clicking **Compile PDF** for the user.
+  - Expanded progressive **WebMCP (`navigator.modelContext`) from 18 to 25 structured tools** by adding `appeal_add_files`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_import_project_json`, and `appeal_auto_assemble_dossier`.
+- **Prominent Offline Local HTML + Browser AI Chat Callout in Bilingual Help (`src/components/HelpGuideView.tsx`)**:
+  - Added a dedicated highlighted callout (`data-testid="help-offline-ai-callout"`) in both **Russian** and **English** emphasizing that even when users double-click the standalone offline **`Appeal_Compiler_Local.html`** (zero internet, zero server, zero Node.js), it still runs inside their browser where built-in browser AI chats/side-panels can control the local compiler directly.
+  - Documented all **3 autonomous assembly workflows** (drop files in Studio dropzone, drop files into Browser AI chat, or point a desktop/IDE agent at a local folder via portless `stdio` MCP) so users only need final review and 1 click on **Compile PDF**.
+
+## [6.6.1] - 2026-12-12
+
+### Added
+- **Reactive Repository Synchronization Autopilot (`.agents/skills/change-sync-autopilot/SKILL.md`, `src/lib/repoSyncAudit.ts`, `scripts/verify-repo-sync.ts`, `scripts/generate-screenshots.ts`)**:
+  - Added dedicated `agentskills.io` post-change skill **`.agents/skills/change-sync-autopilot/SKILL.md`** routed from `AGENTS.md`, `CLAUDE.md`, and `.github/copilot-instructions.md` so any AI coding agent automatically synchronizes bilingual Help & READMEs, AI connectors, multi-locale screenshots, and tests after every change.
+  - Built pure, unit-tested drift verifier **`src/lib/repoSyncAudit.ts`** + CLI **`npm run verify:sync`** (with `-- --diff` git change-impact planner), wired directly into **`npm run check`** and **`.github/workflows/ci.yml`** to deterministically fail on:
+    - AI connector version/count drift (`AGENT_API_VERSION`, WebMCP tool count, local `stdio` MCP tool count across `AGENTS.md`, `AI_AGENT_GUIDE.md`, `public/llms.txt`, `HelpGuideView.tsx`).
+    - Bilingual `EN` ↔ `RU` parity gaps in `methodology/` and `templates/`.
+    - Missing, tiny, or unreferenced multi-locale Light/Dark screenshots in `docs/screenshots/` (driven from single source of truth `SUPPORTED_LOCALES` in `src/i18n/locale.ts`).
+    - Unregistered `src/**/*.test.ts` files omitted from `package.json` → `scripts.test`.
+    - Broken cross-agent routers (`CLAUDE.md`, `.github/copilot-instructions.md`) or unrouted `.agents/skills/*` folders.
+    - Stray sandbox attachments inside `public/assets/aistudio/`.
+  - Added 1-command multi-locale screenshot generator **`npm run screenshots`** (`scripts/generate-screenshots.ts`) automatically capturing `1440×900` Light & Dark Pro+Demo compiled workspace screenshots for every locale in `SUPPORTED_LOCALES` with 0 console errors and automatic `.playwright-cli/` cleanup.
+
+### Fixed
+- Simplified `CLAUDE.md` (`@AGENTS.md`) and `.github/copilot-instructions.md` (`AGENTS.md`) into minimal MIT-headed thin-shim pointers so `AGENTS.md` remains the single source of truth with zero duplicated rules (enforced automatically by `npm run verify:sync`).
+- Fixed stale `AGENTS.md` Browser API / WebMCP version references (`v1.5.0`, 37 methods, 18 WebMCP tools).
+
 ## [6.6.0] - 2026-12-12
 
 ### Added

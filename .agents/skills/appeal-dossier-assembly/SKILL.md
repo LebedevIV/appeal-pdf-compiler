@@ -26,8 +26,8 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
 
 | Mode | When to Use | Tools / Surface |
 | :--- | :--- | :--- |
-| **Folder + Declarative JSON** | User has a local case folder and runs CLI/IDE agent | Local `stdio` MCP (`npm run mcp`) |
-| **Live Browser Control** | Appeal PDF Compiler is open (online or offline `Appeal_Compiler_Local.html`) | WebMCP (`navigator.modelContext`, 12 tools) or `window.__APPEAL_COMPILER_API__` v1.3.0 |
+| **Folder + Declarative JSON** | User has a local case folder and runs CLI/IDE agent | Local `stdio` MCP (`npm run mcp`, 9 tools) |
+| **Live Browser Control** | Appeal PDF Compiler is open (online, PWA, or offline `Appeal_Compiler_Local.html`) | WebMCP (`navigator.modelContext`, 25 tools) or `window.__APPEAL_COMPILER_API__` v1.6.0 (`addFiles`, `mergeSections`, `updateSource`, `autoAssembleDossier`) |
 | **Advisory (No Tools)** | User asks from a plain chat window | Read `#appeal-agent-live-state` / `AI_AGENT_GUIDE.md` and emit a ready-to-import `appeal-project.json` |
 
 ## Step-by-Step Procedure
@@ -48,9 +48,10 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
    - Mark any section containing citizen personal data or signature sheets with `containsPii: true` so Public (No-PII) builds redact it automatically.
    - For Google Docs / Word drafts without CORS issues, recommend **Google Drive / Yandex.Disk Desktop Sync** or **Rich Clipboard Paste (`+ Paste (Docs/Word)`)** rather than brittle remote URL scraping.
 
-4. **Compile & Handle Oversized Packages**
-   - If controlling the browser directly, check `api.getState().preflight`, then run `await api.compile({ mode: 'compressed', autoFit: true })` (or `await api.compileDualBundle()` for Official + Public PDFs in one pass).
-   - If high-resolution exhibits still exceed the portal limit, run `await api.compileMultiVolume(targetLimitKB)` to split into sequential `Vol. 1 of N` PDFs with a combined SHA-256 inventory.
+4. **Autonomous Live Browser Assembly (Studio Dropzone or Browser AI Chat Uploads)**
+   - If the user dragged files directly into the browser AI chat, inject them via `api.addFiles(files)` / WebMCP `appeal_add_files` (base64, data URL, or UTF-8 HTML/text).
+   - If files are already in the Studio dropzone (including offline `Appeal_Compiler_Local.html`), inspect `api.getState()`, group multi-photo appendices with `api.mergeSections(targetId, sourceIds)` / `appeal_merge_sections`, refine per-source modes with `api.updateSource(...)` / `appeal_update_source`, and call **`api.autoAssembleDossier({ projectTitle?, preset? })` / `appeal_auto_assemble_dossier`** to sort petition-first + appendices, flag PII + 1-bit B&W on signature sheets, switch heavy PDFs to Smart Compress, populate the Page-1 Dossier Header Frame, and run Pre-Flight.
+   - Hand the verified workspace back to the user so they can perform final review and click **Compile PDF** (or run `await api.compile({ mode: 'compressed', autoFit: true })` / `compileDualBundle()` / `compileMultiVolume(targetLimitKB)` if the user asked you to compile directly).
    - If working in CLI only, instruct the user to click **Open folder** in Appeal PDF Compiler and press `Ctrl+Enter`.
 
 5. **Verify the Compiled PDF Locally**
@@ -58,6 +59,6 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
 
 ## References (Single Source of Truth)
 
-- `AI_AGENT_GUIDE.md` — Compression matrix, Browser Side-Panel AI 3-tier model, API v1.3.0, and MCP reference.
+- `AI_AGENT_GUIDE.md` — Compression matrix, Browser Side-Panel AI 3-tier model, API v1.6.0, WebMCP (25 tools), and MCP reference.
 - `src/data/portalPresets.json` — International government portal upload & text-box limits.
 - `methodology/02-institutional-routing.md` & `methodology/en/02-institutional-routing.md` — Routing & portal limits.

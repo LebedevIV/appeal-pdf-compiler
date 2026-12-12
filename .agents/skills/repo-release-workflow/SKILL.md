@@ -41,31 +41,27 @@ Before finalizing any PR or release, match what changed and update **every** lin
 2. **Verify Bilingual Parity (`RU` & `EN`), Screenshots & Documentation Sync**
    - Ensure every user-facing UI label, tooltip, warning, template, and Help section uses `useLocale()` (`t(ru, en)`) or an explicit `locale: AppLocale` parameter.
    - **README Screenshot Regeneration Protocol (mandatory after UI/layout changes):**
-     - Open the live app (`http://localhost:3000`) at **`1440×900`** in headless Chromium (`playwright-cli`), switch to **Pro** mode, click **Load demo package** (`Загрузить демо-пакет`), click **Compile PDF** (`Скомпилировать PDF`) until **Download PDF** activates, and save all four captures:
-       - `docs/screenshots/workspace-en-light.png` (`?lang=en`, Light)
-       - `docs/screenshots/workspace-en-dark.png` (`?lang=en`, Dark)
-       - `docs/screenshots/workspace-ru-light.png` (`?lang=ru`, Light)
-       - `docs/screenshots/workspace-ru-dark.png` (`?lang=ru`, Dark)
-     - Visually inspect all four images (0 console errors, no clipping/overflow) and remove temporary `.playwright-cli/` artifacts afterward.
-   - Sync `HelpGuideView.tsx`, `README.md`, `README.ru.md`, `ARCHITECTURE.md`, `AGENTS.md`, `AI_AGENT_GUIDE.md`, and `public/llms.txt` per the matrix above.
+     - Run **`npm run screenshots`** (automatically iterates over all `SUPPORTED_LOCALES × ['light', 'dark']` at `1440×900` in headless Chromium, switches to **Pro** mode, loads & compiles the Demo package, saves `docs/screenshots/workspace-{en,ru}-{light,dark}.png`, verifies `0` console errors, and cleans `.playwright-cli/`).
+     - Visually inspect all generated screenshots for clipping or overflow.
+   - Sync `HelpGuideView.tsx`, `README.md`, `README.ru.md`, `ARCHITECTURE.md`, `AGENTS.md`, `AI_AGENT_GUIDE.md`, and `public/llms.txt` per `.agents/skills/change-sync-autopilot/SKILL.md` and the matrix above.
 
 3. **Verify Standalone Offline HTML & PWA Compatibility**
    - Avoid runtime fetches to external CDNs or server-only APIs required for core compilation.
    - Ensure fonts (`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`) and `pdf.worker.min.mjs` remain loadable from both `/fonts/...` and `window.__APPEAL_EMBEDDED_ASSETS__`.
    - Confirm `src/server/standaloneHtmlBuilder.test.ts` passes (production JSX without `jsxDEV`, escaped inline scripts, embedded JSON-LD passport).
 
-4. **Check License Headers & `SKILL.md` Frontmatter**
+4. **Check License Headers, `SKILL.md` Frontmatter & Automated Sync Drift**
    - Every code, style, HTML, Markdown, and YAML file must carry `SPDX-License-Identifier: MIT` and `Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini`.
    - Every `SKILL.md` under `.agents/skills/<name>/` must begin on line 1 with valid YAML frontmatter (`name` matching folder, `description`, `license: MIT`) followed immediately by the HTML SPDX comment block.
-   - Run `npm run verify:headers`.
+   - Run `npm run verify:headers` and `npm run verify:sync -- --diff`.
 
 5. **Audit AI IDE / Sandbox Service Folders (Zero PII Leaks)**
-   - Inspect and remove stray unreferenced files in `public/assets/aistudio/`, `.aistudio/`, and `.playwright-cli/` before running the final build so user attachments never leak into `dist/` or Git history.
+   - Inspect and remove stray unreferenced files in `public/assets/aistudio/`, `.aistudio/`, and `.playwright-cli/` before running the final build so user attachments never leak into `dist/` or Git history (`npm run verify:sync` enforces this automatically).
 
 6. **Bump Version & Run Full Verification Gate**
    - For user-facing releases, bump `"version"` in `package.json` (via targeted edit) and add a `## [x.y.z] - YYYY-MM-DD` entry to `CHANGELOG.md`.
    - For GitHub/GitVerse release descriptions, lead with **English** and place the **Russian** translation in a collapsible `<details><summary>` block at the top (avoid `#`-anchor links inside GitHub Release bodies).
-   - Run `npm run check` (`lint` + `test` + `verify:headers` + `build`) and confirm exit code `0`.
+   - Run `npm run check` (`lint` + `test` + `verify:headers` + `verify:sync` + `build`) and confirm exit code `0`.
    - Optionally run `npm run test:e2e` for live HTTP, PWA manifest, SSRF, and offline HTML smoke coverage.
 
 ## References

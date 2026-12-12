@@ -21,7 +21,14 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.compressionGuide.length >= 5);
   assert.ok(manifestEn.compressionGuide.some((g) => g.mode.includes('1-bit')));
   assert.ok(manifestEn.compressionGuide.some((g) => g.mode.includes('smart_images')));
+  assert.equal(manifestEn.recommendedWorkflows.length, 3);
+  assert.ok(manifestEn.recommendedWorkflows.some((w) => w.id === 'chat_upload_to_studio_assembly'));
   assert.ok(manifestEn.portalPresets.length >= 3);
+  assert.equal(manifestEn.methods.length, 41);
+  assert.ok(manifestEn.methods.includes('addFiles(files)'));
+  assert.ok(manifestEn.methods.includes('updateSource(sectionId, sourceId, patch)'));
+  assert.ok(manifestEn.methods.includes('mergeSections(targetSectionId, sourceSectionIds)'));
+  assert.ok(manifestEn.methods.includes('autoAssembleDossier(options?)'));
   assert.ok(manifestEn.methods.includes('compile({ mode?, autoFit? })'));
   assert.ok(manifestEn.methods.includes('compileDualBundle()'));
   assert.ok(manifestEn.methods.includes('compileMultiVolume(targetLimitKB?)'));

@@ -15,10 +15,10 @@ import {
 function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
   const calls: string[] = [];
   const api = {
-    version: '1.5.0',
+    version: '1.6.0',
     getManifest: () => {
       calls.push('getManifest');
-      return { apiVersion: '1.5.0' } as never;
+      return { apiVersion: '1.6.0' } as never;
     },
     getState: () => {
       calls.push('getState');
@@ -30,9 +30,56 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
     setSettings: (patch: Record<string, unknown>) => {
       calls.push(`setSettings:${JSON.stringify(patch)}`);
     },
+    addFiles: (files: Array<{ fileName: string }>) => {
+      calls.push(`addFiles:${files.map((f) => f.fileName).join(',')}`);
+      return {
+        ok: true,
+        addedCount: files.length,
+        createdSectionIds: [11],
+        affectedSectionIds: [11],
+        items: [],
+        errors: [],
+      };
+    },
     addTextSection: (input: { title: string; text: string }) => {
       calls.push(`addTextSection:${input.title}`);
       return { sectionId: 10, index: 0 };
+    },
+    updateSection: (sectionId: number, patch: Record<string, unknown>) => {
+      calls.push(`updateSection:${sectionId}:${JSON.stringify(patch)}`);
+      return true;
+    },
+    updateSource: (sectionId: number, sourceId: number, patch: Record<string, unknown>) => {
+      calls.push(`updateSource:${sectionId}:${sourceId}:${JSON.stringify(patch)}`);
+      return true;
+    },
+    reorderSection: (fromIndex: number, toIndex: number) => {
+      calls.push(`reorderSection:${fromIndex}:${toIndex}`);
+      return true;
+    },
+    mergeSections: (targetSectionId: number, sourceSectionIds: number[]) => {
+      calls.push(`mergeSections:${targetSectionId}:${sourceSectionIds.join(',')}`);
+      return { ok: true, targetSectionId, mergedCount: sourceSectionIds.length, sourceCount: 2 };
+    },
+    importProjectJson: () => {
+      calls.push('importProjectJson');
+      return { ok: true, sectionCount: 2, matchedCount: 2, missingCount: 0 };
+    },
+    autoAssembleDossier: (opts?: { preset?: string }) => {
+      calls.push(`autoAssembleDossier:${opts?.preset ?? 'default'}`);
+      return {
+        ok: true,
+        sectionCount: 3,
+        appliedChanges: ['sorted'],
+        preflightStatus: 'ready',
+        blockerCount: 0,
+        warnCount: 0,
+        privacyRisksCount: 0,
+        piiSectionsCount: 1,
+        missingFilesCount: 0,
+        readyToCompile: true,
+        nextStepHint: 'Ready',
+      };
     },
     setSectionExcluded: (id: number, excluded: boolean) => {
       calls.push(`setSectionExcluded:${id}:${excluded}`);
@@ -152,12 +199,29 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'registerTool');
-  assert.equal(res.registeredCount, 18);
-  assert.equal(registered.length, 18);
+  assert.equal(res.registeredCount, 25);
+  assert.equal(registered.length, 25);
 
   const byName = new Map(registered.map((t) => [t.name, t]));
   await byName.get('appeal_set_ui_mode')!.execute({ mode: 'simple' });
   await byName.get('appeal_set_settings')!.execute({ targetLimitKB: 50, buildAudience: 'public_no_pii' });
+  await byName.get('appeal_add_files')!.execute({
+    files: [{ fileName: 'petition.html', textContent: '<h1>Appeal</h1>' }],
+  });
+  await byName.get('appeal_update_section')!.execute({ sectionId: 3, title: 'Appendix 1' });
+  await byName.get('appeal_update_source')!.execute({
+    sectionId: 3,
+    sourceId: 7,
+    mode: 'smart_images',
+    bwScan: true,
+  });
+  await byName.get('appeal_reorder_section')!.execute({ fromIndex: 2, toIndex: 0 });
+  await byName.get('appeal_merge_sections')!.execute({
+    targetSectionId: 3,
+    sourceSectionIds: [4, 5],
+  });
+  await byName.get('appeal_import_project_json')!.execute({ projectJson: { version: 6 } });
+  await byName.get('appeal_auto_assemble_dossier')!.execute({ preset: '1945' });
   await byName.get('appeal_toggle_section')!.execute({ sectionId: 3, excluded: true, containsPii: true });
   await byName.get('appeal_set_source_outline_title')!.execute({
     sectionId: 3,
@@ -192,6 +256,17 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
   assert.ok(calls.includes('setUiMode:simple'));
   // targetLimitKB clamped to 150 floor
   assert.ok(calls.includes('setSettings:{"targetLimitKB":150,"buildAudience":"public_no_pii"}'));
+  assert.ok(calls.includes('addFiles:petition.html'));
+  assert.ok(calls.includes('updateSection:3:{"title":"Appendix 1"}'));
+  assert.ok(
+    calls.includes(
+      'updateSource:3:7:{"mode":"smart_images","modeUserModified":true,"bwScan":true,"bwScanUserModified":true}',
+    ),
+  );
+  assert.ok(calls.includes('reorderSection:2:0'));
+  assert.ok(calls.includes('mergeSections:3:4,5'));
+  assert.ok(calls.includes('importProjectJson'));
+  assert.ok(calls.includes('autoAssembleDossier:1945'));
   assert.ok(calls.includes('setSectionExcluded:3:true'));
   assert.ok(calls.includes('setSectionContainsPii:3:true'));
   assert.ok(calls.includes('setSourceOutlineTitle:3:7:Ответ мэрии 18.11.2026'));
@@ -205,7 +280,7 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
   assert.ok(calls.includes('getPortalWebFormText:4000'));
 
   res.unregister();
-  assert.equal(unregistered.length, 18);
+  assert.equal(unregistered.length, 25);
 });
 
 test('registerWebMcpTools supports provideContext / clearContext fallback surface', () => {
@@ -214,7 +289,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
   let cleared = false;
 
   const defs = buildWebMcpToolDefinitions(api);
-  assert.equal(defs.length, 18);
+  assert.equal(defs.length, 25);
 
   const res = registerWebMcpTools(api, {
     modelContext: {
@@ -229,7 +304,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'provideContext');
-  assert.equal(providedCount, 18);
+  assert.equal(providedCount, 25);
   res.unregister();
   assert.equal(cleared, true);
 });

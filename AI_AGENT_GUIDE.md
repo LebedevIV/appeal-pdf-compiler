@@ -76,14 +76,14 @@ When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Ope
      - Tabbed Section 3 results: `results-tab-preview`, `results-tab-sha`, `results-tab-webform`.
      - Section tools: `section-mirrors-summary-bar`, visual redaction trigger (`Redact PII` / `Замазка ПДн`).
 3. **Tier 3 — Structured Tool Calling (`WebMCP` + `window.__APPEAL_COMPILER_API__`):**
-   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **16 structured tools** (`appeal_get_state`, `appeal_get_manifest`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_compile_pdf`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`). On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
+   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **25 structured tools** (`appeal_get_state`, `appeal_get_manifest`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_files`, `appeal_add_text_section`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_import_project_json`, `appeal_auto_assemble_dossier`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_export_redacted_source_pdf`, `appeal_compile_pdf`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`). On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
    - **Direct Page Bridge**: Agents with page-script execution can call `window.__APPEAL_COMPILER_API__` directly (see Section 3 below).
 
 ---
 
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
-Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.5.0"`, 37 methods).
+Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.6.0"`, 41 methods).
 
 ### Available Methods
 
@@ -111,7 +111,26 @@ api.setSettings({
   webDocProxyUrl: '',          // optional http://127.0.0.1:3000/api/fetch-web-doc or personal HTTPS worker
 });
 
-// 4. Build or modify package structure
+// 4. Build, inject chat files, merge composite sections, or auto-assemble a full dossier
+// 4a. Inject user-provided documents/photos directly from Browser AI chat (base64, data URL, or UTF-8 HTML/text)
+const uploaded = api.addFiles([
+  { fileName: 'Collective_Petition.html', textContent: '<h1>Collective Petition</h1><p>...</p>' },
+  { fileName: 'Photo_1.jpg', base64: 'data:image/jpeg;base64,...' },
+  { fileName: 'Photo_2.jpg', base64: 'data:image/jpeg;base64,...' },
+  { fileName: 'Signature_Sheets.png', base64: 'data:image/png;base64,...' },
+]);
+// Group separately uploaded photos into one composite appendix section & customize compression
+api.mergeSections(uploaded.createdSectionIds[1], [uploaded.createdSectionIds[2]]);
+api.updateSection(uploaded.createdSectionIds[1], { title: 'Appendix 1 — Photographic Evidence' });
+api.updateSource(uploaded.createdSectionIds[1], uploaded.items[1].sourceId, { rotation: 90 });
+// 1-call deterministic dossier organization + PII/compression optimization + Page-1 Header + Pre-Flight
+const assembled = api.autoAssembleDossier({
+  projectTitle: 'Collective Petition on Urban Safety',
+  preset: '1945', // '1945', '4850', 'ru_pos_5mb', '9700', 'eu_peti_5mb', 'us_regulations_10mb', ...
+});
+// -> { ok: true, readyToCompile: true, appliedChanges: [...], nextStepHint: 'Review and click "Compile PDF".' }
+
+// 4b. Or add vector text, web doc, and chapter divider sections directly
 const { sectionId: mainId } = api.addTextSection({
   title: 'Collective Petition',
   heading: 'PETITION TO THE PARLIAMENTARY COMMITTEE',
@@ -216,7 +235,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 > **Reference Standard — Clean Separation of Browser AI vs. Local `stdio` MCP:**
 > 1. **Not started on port `3000`:** Running `npm run dev` or `npm start` **never** starts MCP over HTTP/TCP. Exposing zero mutating localhost HTTP endpoints prevents any malicious browser tab from controlling local files via cross-site `localhost` CSRF.
 > 2. **Works completely independently:** Your desktop/IDE AI client launches `npm run mcp` as a child process over `stdin`/`stdout` (zero open network ports) — it works even when the web server on port `3000` is stopped.
-> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` (18 tools) + `window.__APPEAL_COMPILER_API__` v1.5.0**), requiring zero Node.js and zero server.
+> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it opens inside the user's browser and embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` (25 tools) + `window.__APPEAL_COMPILER_API__` v1.6.0**), so any built-in browser AI chat can autonomously assemble dossiers offline with zero Node.js and zero server.
 
 ### MCP Client Configuration Example
 
@@ -258,10 +277,11 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 
 ## 4.5. Portable Agent Skills (`.agents/skills/`, `agentskills.io` Standard)
 
-Following the single-agent + progressive-disclosure **Agent Skills** architecture (supported natively by Codex, Gemini CLI, Cursor, Windsurf, Copilot, OpenCode, and Claude Code), Appeal PDF Compiler ships **5 portable `SKILL.md` workflows** under `.agents/skills/` that orchestrate our `stdio` MCP tools and browser APIs without bloating the base prompt:
+Following the single-agent + progressive-disclosure **Agent Skills** architecture (supported natively by Codex, Gemini CLI, Cursor, Windsurf, Copilot, OpenCode, and Claude Code), Appeal PDF Compiler ships **6 portable `SKILL.md` workflows** under `.agents/skills/` that orchestrate our `stdio` MCP tools and browser APIs without bloating the base prompt:
 
 | Skill | Audience | Key Tools & Purpose |
 | :--- | :--- | :--- |
+| `.agents/skills/change-sync-autopilot/SKILL.md` | Coding agents & maintainers | Automated post-change synchronization autopilot (`npm run verify:sync -- --diff`, bilingual EN/RU Help & READMEs, Browser API/WebMCP/MCP connector parity, `npm run screenshots`, `npm run check`). |
 | `.agents/skills/appeal-dossier-assembly/SKILL.md` | Citizens & AI assistants | End-to-end dossier assembly under 2/5/10 MB caps (`inspect_project_folder` → `list_portal_presets` → `recommend_compression_strategy` → `build_project_json` → `inspect_pdf_file`). |
 | `.agents/skills/rebuttal-second-wave/SKILL.md` | Citizens & AI assistants | Agency brush-off ("отписка") deconstruction into 4-column claim-vs-fact rows and closed `Q1–QN` questions (`generate_rebuttal_matrix_html`). |
 | `.agents/skills/privacy-public-release/SKILL.md` | Citizens & maintainers | FZ-152 / GDPR separation of Official vs. Public (No-PII) releases (`audit_project_privacy`, visual redaction, Release ZIP, `inspect_pdf_file`, sandbox folder audit). |

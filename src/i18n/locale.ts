@@ -5,6 +5,8 @@
 
 export type AppLocale = 'ru' | 'en';
 
+export const SUPPORTED_LOCALES: readonly AppLocale[] = ['en', 'ru'] as const;
+
 export const LOCALE_STORAGE_KEY = 'appeal_compiler_locale';
 
 export function normalizeLocale(raw: string | null | undefined): AppLocale | null {

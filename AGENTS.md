@@ -36,6 +36,15 @@ npm test
 # Verify MIT SPDX header & author attribution on every repository file
 npm run verify:headers
 
+# Verify full repo synchronization (AI connectors, EN/RU parity, screenshots, test registration, routers, sandbox hygiene)
+npm run verify:sync
+
+# Print change-impact action plan based on git diff + run sync audit
+npm run verify:sync -- --diff
+
+# Regenerate all multi-locale (EN/RU) Light & Dark 1440x900 README screenshots automatically
+npm run screenshots
+
 # Production build (outputs to dist/)
 npm run build
 
@@ -52,6 +61,7 @@ This repository follows the single-agent + progressive-disclosure **Agent Skills
 
 | Workflow / Trigger | Skill Path |
 | :--- | :--- |
+| **Mandatory post-change autopilot** (sync EN/RU Help & READMEs, AI connectors, multi-locale screenshots, tests, and `verify:sync` after ANY edit) | `.agents/skills/change-sync-autopilot/SKILL.md` |
 | Assemble a civic petition dossier under 2/5/10 MB caps, pick compression modes, build `appeal-project.json`, or verify SHA-256 | `.agents/skills/appeal-dossier-assembly/SKILL.md` |
 | Analyze an agency brush-off reply ("отписка") and build a Second-Wave A4 Landscape Rebuttal Matrix HTML | `.agents/skills/rebuttal-second-wave/SKILL.md` |
 | Audit & sanitize a project/PDF for Public (No-PII) release under FZ-152 / GDPR, apply visual redaction, or verify PDF metadata | `.agents/skills/privacy-public-release/SKILL.md` |
@@ -83,8 +93,10 @@ This repository follows the single-agent + progressive-disclosure **Agent Skills
 | `src/lib/sizeBudget.ts` | Pure per-section KB breakdown calculator & 1-click optimization hints (`enable_bw_1bit`, `enable_smart_images`). |
 | `src/lib/scanHeuristic.ts` | Pure pixel classifier detecting paper document scans and blue rubber stamps for 1-click 1-bit B&W recommendations. |
 | `src/lib/rebuttalTemplateBuilder.ts` | Pure A4 Landscape Second-Wave Anti-Brushoff Rebuttal Matrix HTML generator (`en`/`ru`). |
-| `src/lib/agentApi.ts` | Pure, DOM-free capability manifest, privacy-safe `#appeal-agent-live-state` builder, & state snapshot types for `window.__APPEAL_COMPILER_API__` (`v1.4.0`, 36 methods). |
-| `src/lib/webMcpBridge.ts` | Progressive **WebMCP** (`navigator.modelContext`) adapter registering 16 browser AI-agent tools on top of `window.__APPEAL_COMPILER_API__` (no-op when unsupported). |
+| `src/lib/dossierAutoAssembler.ts` | Pure, DOM-free AI file-upload decoder (`base64` / data URL / UTF-8 text) and deterministic 1-call dossier organizer (petition-first + appendix sorting, PII/1-bit B&W tagging, Smart Compress, Page-1 Dossier Header, Pre-Flight readiness check). |
+| `src/lib/agentApi.ts` | Pure, DOM-free capability manifest (with `recommendedWorkflows`), privacy-safe `#appeal-agent-live-state` builder, & state snapshot types for `window.__APPEAL_COMPILER_API__` (`v1.6.0`, 41 methods). |
+| `src/lib/webMcpBridge.ts` | Progressive **WebMCP** (`navigator.modelContext`) adapter registering 25 browser AI-agent tools (incl. `appeal_add_files`, `appeal_merge_sections`, `appeal_update_source`, `appeal_auto_assemble_dossier`) on top of `window.__APPEAL_COMPILER_API__` (no-op when unsupported). |
+| `src/lib/repoSyncAudit.ts` | Pure, DOM-free repository synchronization drift verifier & git change-impact classifier (`npm run verify:sync`). |
 | `src/lib/bw1BitEncoder.ts` | Pure 1-bit bi-level `/FlateDecode` image encoder with adaptive local thresholding tuned for blue stamps and wet-ink signatures. |
 | `src/lib/pdfSmartImageRecompress.ts` | Selective embedded-photo recompression inside vector PDFs (`smart_images`) preserving 100% of selectable text, tables, and links. |
 | `src/lib/pdfOutlines.ts` | ISO 32000 UTF-16BE multi-level PDF `/Outlines` bookmark tree builder, smart filename humanizer, and internal heading extractor. |
@@ -97,12 +109,13 @@ This repository follows the single-agent + progressive-disclosure **Agent Skills
 | `src/mcp/` | Zero-dependency `stdio`-only MCP server (`appealMcpServer.ts`) & JSON-RPC 2.0 handlers (`mcpHandlers.ts`) exposing 9 tools (incl. `generate_signature_sheets_html` with bulk paste, `format_portal_web_form_text`, and async `inspect_pdf_file`) and 3 resources without opening any network port. |
 | `src/server/standaloneHtmlBuilder.ts` | Single-file offline HTML exporter (`Appeal_Compiler_Local.html`, `codeSplitting: false`) embedding production JS/CSS, JSON-LD passport, DejaVu Sans TTF fonts, and `pdf.worker.min.mjs`. |
 | `server.ts` | Express server serving Vite dev/static assets, SSRF-hardened `/api/fetch-web-doc` proxy, and `/api/export-standalone-html`. Never add mutating HTTP control endpoints. |
-| `AI_AGENT_GUIDE.md` & `public/llms.txt` | Universal AI-assistant handbook (compression matrix, browser side-panel AI / WebMCP / `#appeal-agent-live-state`, `window.__APPEAL_COMPILER_API__` v1.4.0, local `stdio` MCP) and `llmstxt.org` discovery index. |
-| `.agents/skills/` | 5 portable `agentskills.io` workflows (`appeal-dossier-assembly`, `rebuttal-second-wave`, `privacy-public-release`, `signature-sheets-campaign`, `repo-release-workflow`) using progressive disclosure with `npm run mcp`. |
-| `docs/screenshots/` | Live `1440×900` README workspace screenshots (`workspace-en-light.png`, `workspace-en-dark.png`, `workspace-ru-light.png`, `workspace-ru-dark.png`). |
+| `AI_AGENT_GUIDE.md` & `public/llms.txt` | Universal AI-assistant handbook (compression matrix, browser side-panel AI / WebMCP 25 tools / `#appeal-agent-live-state`, `window.__APPEAL_COMPILER_API__` v1.6.0, autonomous dossier assembly, local `stdio` MCP) and `llmstxt.org` discovery index. |
+| `.agents/skills/` | 6 portable `agentskills.io` workflows (`change-sync-autopilot`, `appeal-dossier-assembly`, `rebuttal-second-wave`, `privacy-public-release`, `signature-sheets-campaign`, `repo-release-workflow`) using progressive disclosure with `npm run mcp`. |
+| `CLAUDE.md` & `.github/copilot-instructions.md` | Minimal cross-agent thin-shim pointers (`@AGENTS.md` / `AGENTS.md`) keeping `AGENTS.md` as the single source of truth with zero duplicated rules. |
+| `docs/screenshots/` | Live `1440×900` README workspace screenshots (`workspace-en-light.png`, `workspace-en-dark.png`, `workspace-ru-light.png`, `workspace-ru-dark.png`), regenerated via `npm run screenshots`. |
 | `methodology/` | Markdown methodology guides (`methodology/*.md` for Russian, `methodology/en/*.md` for English). |
 | `templates/` | Printable standalone A4 HTML templates (`templates/*.html` for Russian, `templates/en/*.html` for English). |
-| `scripts/verify-license-headers.ts` & `scripts/e2e-smoke.ts` | Automated SPDX MIT header & `SKILL.md` frontmatter verifier and HTTP/PWA/SSRF/Offline/Chromium E2E smoke script (`npm run test:e2e`). |
+| `scripts/` | `verify-license-headers.ts` (SPDX MIT + `SKILL.md` frontmatter), `verify-repo-sync.ts` (connector/i18n/screenshot/test drift audit), `generate-screenshots.ts` (multi-locale screenshot capture), and `e2e-smoke.ts` (HTTP/PWA/SSRF/Offline/Chromium E2E smoke). |
 
 ## Non-Negotiable Architectural Invariants
 
@@ -197,10 +210,10 @@ Whenever you modify a subsystem below, **every matching artifact in the right co
 ## Agent Pre-PR Checklist
 
 Before concluding any task or opening a pull request:
-- [ ] All applicable rows of the **Change-Impact Synchronization Matrix** above are satisfied (including regenerated `docs/screenshots/` for UI changes and **Human–Agent Feature Parity** per Invariant #9).
+- [ ] All applicable rows of the **Change-Impact Synchronization Matrix** above and `.agents/skills/change-sync-autopilot/SKILL.md` are satisfied (including `npm run screenshots` for UI changes and **Human–Agent Feature Parity** per Invariant #9).
 - [ ] All new/modified files include the `MIT` SPDX header with `Lebedev Igor Viktorovich + Gemini` (and valid YAML frontmatter for `.agents/skills/*/SKILL.md`).
 - [ ] Both `EN` and `RU` UI copy are updated and checked for visual overflow.
 - [ ] Unit tests cover new or modified pure logic and are registered in `package.json` → `scripts.test`.
 - [ ] Workspace audited for stray AI IDE / sandbox attachment folders (e.g., `public/assets/aistudio/`, `.aistudio/`, `.playwright-cli/`) — unreferenced attachments deleted and paths ignored in `.gitignore`.
-- [ ] `npm run check` (`lint` + `test` + `verify:headers` + `build`) passes with exit code `0`.
+- [ ] `npm run check` (`lint` + `test` + `verify:headers` + `verify:sync` + `build`) passes with exit code `0`.
 - [ ] `ARCHITECTURE.md` and `AGENTS.md` are updated if module boundaries, versions, or invariants changed.

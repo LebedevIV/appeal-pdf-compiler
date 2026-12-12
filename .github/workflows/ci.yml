@@ -39,6 +39,9 @@ jobs:
       - name: Verify MIT SPDX headers
         run: npm run verify:headers
 
+      - name: Verify repository sync (connectors, i18n, tests, screenshots)
+        run: npm run verify:sync
+
       - name: Production build
         run: npm run build
 

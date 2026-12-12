@@ -755,6 +755,66 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               )}
             </h2>
           </div>
+          {/* Highlighted Offline Local HTML + Browser AI Chat & 3 Autonomous Assembly Paths */}
+          <div
+            data-testid="help-offline-ai-callout"
+            className="mt-3 rounded-lg border border-sky-200 bg-sky-50/70 p-4 text-xs leading-relaxed text-slate-700"
+          >
+            <p className="font-semibold text-[#0f2942]">
+              {t(
+                'Важно: автономный файл Appeal_Compiler_Local.html тоже управляется ИИ-чатом вашего браузера',
+                'Key Tip: Standalone Offline Appeal_Compiler_Local.html Also Works with Your Browser AI Chat',
+              )}
+            </p>
+            <p className="mt-1.5 text-slate-700">
+              {t(
+                'Даже если вы скачали автономный однофайловый компилятор (Appeal_Compiler_Local.html) и открыли его двойным кликом без интернета, сервера и Node.js — он всё равно открывается в вашем браузере. Встроенный ИИ-чат или боковая панель ИИ браузера (Chrome Gemini, Edge Copilot, Comet, Dia и др.) автоматически читает паспорт и команды страницы (WebMCP, 25 инструментов / window.__APPEAL_COMPILER_API__ v1.6.0) и может управлять локальным компилятором прямо на вашем устройстве — документы никуда не отправляются.',
+                'Even when you save the standalone single-file compiler (Appeal_Compiler_Local.html) and double-click it locally with zero internet, server, or Node.js, it still runs inside your browser. Your browser’s built-in AI chat or side-panel assistant (Chrome Gemini, Edge Copilot, Comet, Dia, etc.) automatically reads the page’s capability manifest and commands (WebMCP, 25 tools / window.__APPEAL_COMPILER_API__ v1.6.0) and can control the local compiler directly on your machine — your documents never leave your device.',
+              )}
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+              <div className="rounded-md border border-slate-200/90 bg-white p-2.5">
+                <p className="font-semibold text-slate-900">
+                  {t('1. Файлы в окно Мастера', '1. Drop Files in Studio')}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-600">
+                  {t(
+                    'Перетащите все документы и фото в поле загрузки Мастера (в том числе в локальном HTML) и попросите ИИ-чат браузера собрать обращение — агент сгруппирует фото, выставит сжатие и ПДн, заполнит титульную рамку и проверит лимит (appeal_auto_assemble_dossier).',
+                    'Drop all documents and photos into the Studio dropzone (works in offline HTML too) and ask your browser AI chat to organize the appeal — the agent groups photos, tunes compression & PII flags, fills the Page-1 header, and runs Pre-Flight (appeal_auto_assemble_dossier).',
+                  )}
+                </p>
+              </div>
+              <div className="rounded-md border border-slate-200/90 bg-white p-2.5">
+                <p className="font-semibold text-slate-900">
+                  {t('2. Файлы прямо в ИИ-чат браузера', '2. Drop Files into Browser AI Chat')}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-600">
+                  {t(
+                    'Перетащите документы и снимки прямо в боковой ИИ-чат браузера при открытом Мастере и попросите создать досье — агент сам передаст файлы в Мастер (appeal_add_files), выстроит порядок разделов и подготовит проект к компиляции.',
+                    'Drag documents and photos straight into the browser AI chat alongside the open Studio and ask it to build the filing — the agent injects the files directly (appeal_add_files), structures sections, and readies the package for compilation.',
+                  )}
+                </p>
+              </div>
+              <div className="rounded-md border border-slate-200/90 bg-white p-2.5">
+                <p className="font-semibold text-slate-900">
+                  {t('3. Папка на диске через ИИ-агента', '3. Local Folder via Desktop/IDE Agent')}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-600">
+                  {t(
+                    'Укажите десктопному/IDE-агенту (Claude Desktop, Gemini CLI, Cursor, Codex) папку с материалами — через локальный stdio MCP (npm run mcp) агент сгенерирует appeal-project.json, а Мастер откроет всю структуру в 1 клик.',
+                    'Point a desktop/IDE agent (Claude Desktop, Gemini CLI, Cursor, Codex) at your case folder — via portless stdio MCP (npm run mcp) it generates appeal-project.json so the Studio loads the full structure in 1 click.',
+                  )}
+                </p>
+              </div>
+            </div>
+            <p className="mt-2.5 text-[11px] font-medium text-[#0f2942]">
+              {t(
+                'Результат во всех трёх сценариях: агент автоматически собирает и проверяет структуру обращения, а вам остаётся только финально проверить состав и нажать кнопку «Скомпилировать PDF».',
+                'Result across all 3 workflows: the agent automatically assembles and verifies the dossier structure, leaving only a quick final review and one click on "Compile PDF" for you.',
+              )}
+            </p>
+          </div>
+
           {isEn ? (
             <div className="mt-3 grid grid-cols-1 gap-3 text-xs leading-relaxed text-slate-600 md:grid-cols-2">
               <div className="space-y-2">
@@ -771,9 +831,12 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   accessible <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code> controls, progressive{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  18 tools), and <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.5.0</code>: compile, Dual Bundle, Multi-Volume,{' '}
-                  <code className="font-mono">setSourceOutlineTitle</code>,{' '}
+                  25 tools), and <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.6.0</code>: <code className="font-mono">addFiles</code>,{' '}
+                  <code className="font-mono">updateSource</code>,{' '}
+                  <code className="font-mono">mergeSections</code>,{' '}
+                  <code className="font-mono">autoAssembleDossier</code>, compile, Dual Bundle,
+                  Multi-Volume, <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
                   <code className="font-mono">exportRedactedSourcePdf</code>,{' '}
                   <code className="font-mono">fillSignatureSheet</code>,{' '}
@@ -811,7 +874,7 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   ports — works even with port <code className="font-mono">3000</code> stopped),
                   paired with <code className="font-mono">AI_AGENT_GUIDE.md</code>,{' '}
                   <code className="font-mono">/llms.txt</code>, <code className="font-mono">AGENTS.md</code>,
-                  and 5 portable <code className="font-mono">agentskills.io</code> workflows in{' '}
+                  and 6 portable <code className="font-mono">agentskills.io</code> workflows in{' '}
                   <code className="font-mono">.agents/skills/</code>.
                 </p>
                 <p>
@@ -839,8 +902,11 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code>, прогрессивный{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  18 инструментов) и <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.5.0</code>: компиляция, оба PDF, тома,{' '}
+                  25 инструментов) и <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.6.0</code>: <code className="font-mono">addFiles</code>,{' '}
+                  <code className="font-mono">updateSource</code>,{' '}
+                  <code className="font-mono">mergeSections</code>,{' '}
+                  <code className="font-mono">autoAssembleDossier</code>, компиляция, оба PDF, тома,{' '}
                   <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
                   <code className="font-mono">exportRedactedSourcePdf</code>,{' '}
@@ -879,7 +945,7 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   портов — работает даже при выключенном порте <code className="font-mono">3000</code>)
                   в связке с <code className="font-mono">AI_AGENT_GUIDE.md</code>,{' '}
                   <code className="font-mono">/llms.txt</code>, <code className="font-mono">AGENTS.md</code>{' '}
-                  и 5 переносимыми <code className="font-mono">agentskills.io</code>-скилами из{' '}
+                  и 6 переносимыми <code className="font-mono">agentskills.io</code>-скилами из{' '}
                   <code className="font-mono">.agents/skills/</code>.
                 </p>
                 <p>

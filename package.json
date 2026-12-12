@@ -1,6 +1,6 @@
 {
   "name": "appeal-pdf-compiler",
-  "version": "6.6.0",
+  "version": "6.7.0",
   "description": "Open-source bilingual (EN/RU) browser-local PDF compiler for civic petitions and official evidence packages under strict portal size limits.",
   "keywords": [
     "local-first",
@@ -43,10 +43,12 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node --test --import tsx src/i18n/locale.test.ts src/theme/theme.test.ts src/lib/agentApi.test.ts src/lib/bw1BitEncoder.test.ts src/lib/clipboardHtml.test.ts src/lib/compilerLogic.test.ts src/lib/historyStack.test.ts src/lib/htmlPdfLayout.test.ts src/lib/limitInput.test.ts src/lib/pdfBatchCopy.test.ts src/lib/pdfInspector.test.ts src/lib/pdfOutlines.test.ts src/lib/pdfRedaction.test.ts src/lib/pdfSmartImageRecompress.test.ts src/lib/pdfTemplateCodec.test.ts src/lib/pdfVolumeSplitter.test.ts src/lib/portalPresets.test.ts src/lib/portalWebForm.test.ts src/lib/preflightCheck.test.ts src/lib/pwaUtils.test.ts src/lib/rebuttalTemplateBuilder.test.ts src/lib/releaseZipBuilder.test.ts src/lib/scanHeuristic.test.ts src/lib/sectionFilter.test.ts src/lib/signatureSheetBuilder.test.ts src/lib/sizeBudget.test.ts src/lib/uiMode.test.ts src/lib/webDocUtils.test.ts src/lib/webMcpBridge.test.ts src/mcp/mcpHandlers.test.ts src/server/standaloneHtmlBuilder.test.ts",
+    "test": "node --test --import tsx src/i18n/locale.test.ts src/theme/theme.test.ts src/lib/agentApi.test.ts src/lib/bw1BitEncoder.test.ts src/lib/clipboardHtml.test.ts src/lib/compilerLogic.test.ts src/lib/dossierAutoAssembler.test.ts src/lib/historyStack.test.ts src/lib/htmlPdfLayout.test.ts src/lib/limitInput.test.ts src/lib/pdfBatchCopy.test.ts src/lib/pdfInspector.test.ts src/lib/pdfOutlines.test.ts src/lib/pdfRedaction.test.ts src/lib/pdfSmartImageRecompress.test.ts src/lib/pdfTemplateCodec.test.ts src/lib/pdfVolumeSplitter.test.ts src/lib/portalPresets.test.ts src/lib/portalWebForm.test.ts src/lib/preflightCheck.test.ts src/lib/pwaUtils.test.ts src/lib/rebuttalTemplateBuilder.test.ts src/lib/releaseZipBuilder.test.ts src/lib/repoSyncAudit.test.ts src/lib/scanHeuristic.test.ts src/lib/sectionFilter.test.ts src/lib/signatureSheetBuilder.test.ts src/lib/sizeBudget.test.ts src/lib/uiMode.test.ts src/lib/webDocUtils.test.ts src/lib/webMcpBridge.test.ts src/mcp/mcpHandlers.test.ts src/server/standaloneHtmlBuilder.test.ts",
     "test:e2e": "tsx scripts/e2e-smoke.ts",
+    "screenshots": "tsx scripts/generate-screenshots.ts",
     "verify:headers": "tsx scripts/verify-license-headers.ts",
-    "check": "npm run lint && npm test && npm run verify:headers && npm run build"
+    "verify:sync": "tsx scripts/verify-repo-sync.ts",
+    "check": "npm run lint && npm test && npm run verify:headers && npm run verify:sync && npm run build"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",

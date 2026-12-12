@@ -122,6 +122,10 @@ import {
   type AgentReleaseZipResult,
   type AppealCompilerAgentApi,
 } from './lib/agentApi';
+import {
+  buildAutoAssembledDossier,
+  decodeAgentFileUpload,
+} from './lib/dossierAutoAssembler';
 import { registerWebMcpTools } from './lib/webMcpBridge';
 import { TopNav, type AppView } from './components/TopNav';
 import { CompilerWorkspace } from './components/CompilerWorkspace';
@@ -3593,13 +3597,15 @@ export default function App() {
 
   // Expose local-first programmatic AI-Agent Bridge API on window.__APPEAL_COMPILER_API__
   // (works both on localhost and inside the standalone offline Appeal_Compiler_Local.html).
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const agentBridgeRef = useRef<AppealCompilerAgentApi | null>(null);
   agentBridgeRef.current = {
     version: AGENT_API_VERSION,
-    getManifest: () => buildAgentCapabilityManifest(locale),
+    getManifest: () => buildAgentCapabilityManifest(localeRef.current),
     getState: () =>
       buildAgentStateSnapshot({
-        locale,
+        locale: localeRef.current,
         uiMode,
         activeView,
         projectTitle,
@@ -3617,7 +3623,10 @@ export default function App() {
         redoDepth: historyRef.current.future.length,
       }),
     setLocale: (next) => {
-      if (next === 'en' || next === 'ru') setLocale(next);
+      if (next === 'en' || next === 'ru') {
+        localeRef.current = next;
+        setLocale(next);
+      }
     },
     setUiMode: (nextMode) => {
       handleChangeUiMode(nextMode);
@@ -3646,6 +3655,164 @@ export default function App() {
       if (!patch || typeof patch !== 'object') return;
       setSettings((prev) => ({ ...prev, ...patch }));
       markStaleIfCompiled();
+    },
+    addFiles: (files) => {
+      if (!Array.isArray(files) || files.length === 0) {
+        return {
+          ok: false,
+          addedCount: 0,
+          createdSectionIds: [],
+          affectedSectionIds: [],
+          items: [],
+          errors: ['No files provided.'],
+        };
+      }
+      recordHistory(
+        t(
+          `Добавление файлов через ИИ-агента (${files.length})`,
+          `Add files via AI agent (${files.length})`,
+        ),
+      );
+      let workingSections = sectionsRef.current.map((s) => ({
+        ...s,
+        sources: [...s.sources],
+      }));
+      const createdSectionIds: number[] = [];
+      const affectedSectionSet = new Set<number>();
+      const items: Array<{
+        fileName: string;
+        sectionId: number;
+        sourceId: number;
+        fileType: SourceItem['fileType'];
+        mode: SourceItem['mode'];
+        bwScan: boolean;
+        fileSizeKB: number;
+      }> = [];
+      const errors: string[] = [];
+
+      for (const rawInput of files) {
+        const decoded = decodeAgentFileUpload(rawInput);
+        if (!decoded.ok) {
+          errors.push(decoded.error);
+          continue;
+        }
+        const { fileName, mimeType, bytes } = decoded.file;
+        const fileObj = new File([bytes], fileName, { type: mimeType });
+        const fileType = detectFileType(fileName, mimeType);
+        const fileSizeKB = Math.max(1, Math.round(bytes.byteLength / 1024));
+        const isSig = isSignatureSheetName(fileName) || Boolean(rawInput.sectionTitle && isSignatureSheetName(rawInput.sectionTitle));
+        const defaultChoice = defaultModeForFile(fileType, fileName, bytes.byteLength);
+        const mode: ProcessingMode =
+          rawInput.mode ??
+          (fileType === 'pdf' && fileSizeKB >= 400 && !isSig ? 'smart_images' : defaultChoice.mode);
+        const bwScan =
+          typeof rawInput.bwScan === 'boolean'
+            ? rawInput.bwScan
+            : defaultChoice.bwScan || (isSig && (fileType === 'image' || fileType === 'pdf'));
+        const srcId = allocateSrcId();
+        const newSource: SourceItem = {
+          id: srcId,
+          kind: 'file',
+          file: fileObj,
+          fileHandle: null,
+          fileName,
+          ...(rawInput.outlineTitle && rawInput.outlineTitle.trim()
+            ? { outlineTitle: rawInput.outlineTitle.trim() }
+            : {}),
+          fileSizeKB,
+          fileType,
+          mode,
+          ...(rawInput.mode ? { modeUserModified: true } : {}),
+          bwScan,
+          ...(typeof rawInput.bwScan === 'boolean' ? { bwScanUserModified: true } : {}),
+          pageRange: '',
+          inlineHeading: '',
+          inlineText: '',
+          cache: createEmptyCache(),
+        };
+
+        const targetExistingIdx =
+          typeof rawInput.sectionId === 'number'
+            ? workingSections.findIndex(
+                (s) => s.id === rawInput.sectionId && !isChapterDivider(s),
+              )
+            : -1;
+
+        if (targetExistingIdx >= 0) {
+          const targetSec = workingSections[targetExistingIdx];
+          workingSections[targetExistingIdx] = {
+            ...targetSec,
+            ...(isSig ? { containsPii: true } : {}),
+            sources: [...targetSec.sources, newSource],
+          };
+          affectedSectionSet.add(targetSec.id);
+          items.push({
+            fileName,
+            sectionId: targetSec.id,
+            sourceId: srcId,
+            fileType,
+            mode,
+            bwScan,
+            fileSizeKB,
+          });
+        } else {
+          const secId = allocateSecId();
+          const derivedTitle =
+            (typeof rawInput.sectionTitle === 'string' && rawInput.sectionTitle.trim()) ||
+            fileName.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() ||
+            fileName;
+          const newSec: SectionItem = {
+            id: secId,
+            title: derivedTitle,
+            printTitleInBanner: false,
+            headerMode: 'top_banner',
+            ...(isSig ? { containsPii: true } : {}),
+            showCloudPanel: false,
+            cloudIntro: '',
+            cloudLinks: [],
+            lastSectionKB: null,
+            sources: [newSource],
+          };
+          workingSections = [...workingSections, newSec];
+          createdSectionIds.push(secId);
+          affectedSectionSet.add(secId);
+          items.push({
+            fileName,
+            sectionId: secId,
+            sourceId: srcId,
+            fileType,
+            mode,
+            bwScan,
+            fileSizeKB,
+          });
+        }
+      }
+
+      if (items.length > 0) {
+        sectionsRef.current = workingSections;
+        setSections(workingSections);
+        if (!isProjectTitleLocked) {
+          const autoTitle = deriveAutoProjectTitle(workingSections);
+          if (autoTitle) setProjectTitle(autoTitle);
+        }
+        markStaleIfCompiled();
+        setStatusTone('ok');
+        setStatusMessage(
+          t(
+            `ИИ-агент загрузил файлов: ${items.length}`,
+            `AI agent added ${items.length} file(s)`,
+          ),
+        );
+      }
+
+      return {
+        ok: items.length > 0 && errors.length === 0,
+        addedCount: items.length,
+        createdSectionIds,
+        affectedSectionIds: Array.from(affectedSectionSet),
+        items,
+        errors,
+      };
     },
     addTextSection: ({ title, heading, text, headerMode, bannerNote }) => {
       recordHistory(t(`Добавление раздела «${title || 'Текстовый раздел'}»`, `Add text section "${title || 'Text section'}"`));
@@ -3753,6 +3920,124 @@ export default function App() {
       if (!exists) return false;
       handleUpdateSection(sectionId, patch);
       return true;
+    },
+    updateSource: (sectionId, sourceId, patch) => {
+      const sec = sectionsRef.current.find((s) => s.id === sectionId);
+      if (!sec || !sec.sources.some((src) => src.id === sourceId)) return false;
+      handleUpdateSource(sectionId, sourceId, patch);
+      return true;
+    },
+    mergeSections: (targetSectionId, sourceSectionIds) => {
+      if (!Array.isArray(sourceSectionIds) || sourceSectionIds.length === 0) {
+        return {
+          ok: false,
+          targetSectionId: null,
+          mergedCount: 0,
+          sourceCount: 0,
+          error: 'Provide at least one sourceSectionId to merge.',
+        };
+      }
+      const uniqueSourceIds = Array.from(
+        new Set(sourceSectionIds.filter((id) => id !== targetSectionId)),
+      );
+      if (uniqueSourceIds.length === 0) {
+        return {
+          ok: false,
+          targetSectionId: null,
+          mergedCount: 0,
+          sourceCount: 0,
+          error: 'No distinct source sections to merge.',
+        };
+      }
+      let working = sectionsRef.current;
+      if (!working.some((s) => s.id === targetSectionId && !isChapterDivider(s))) {
+        return {
+          ok: false,
+          targetSectionId: null,
+          mergedCount: 0,
+          sourceCount: 0,
+          error: `Target section ${targetSectionId} not found or is a chapter divider.`,
+        };
+      }
+      let mergedCount = 0;
+      for (const srcSecId of uniqueSourceIds) {
+        const srcIdx = working.findIndex((s) => s.id === srcSecId);
+        const tgtIdx = working.findIndex((s) => s.id === targetSectionId);
+        if (srcIdx < 0 || tgtIdx < 0 || srcIdx === tgtIdx) continue;
+        const res = mergeSections(working, srcIdx, tgtIdx);
+        if (res.mergedTargetId !== null) {
+          working = res.next;
+          mergedCount += 1;
+        }
+      }
+      if (mergedCount === 0) {
+        return {
+          ok: false,
+          targetSectionId: null,
+          mergedCount: 0,
+          sourceCount: 0,
+          error: 'No eligible sections were merged.',
+        };
+      }
+      recordHistory(
+        t(
+          `Объединение разделов (${mergedCount + 1})`,
+          `Merge sections (${mergedCount + 1})`,
+        ),
+      );
+      sectionsRef.current = working;
+      setSections(working);
+      markStaleIfCompiled();
+      const targetAfter = working.find((s) => s.id === targetSectionId);
+      return {
+        ok: true,
+        targetSectionId,
+        mergedCount,
+        sourceCount: targetAfter ? targetAfter.sources.length : 0,
+      };
+    },
+    autoAssembleDossier: (options) => {
+      recordHistory(
+        t(
+          'Автосборка структуры обращения (ИИ-агент)',
+          'Auto-assemble appeal dossier (AI agent)',
+        ),
+      );
+      const activeLocale = localeRef.current;
+      const plan = buildAutoAssembledDossier({
+        sections: sectionsRef.current,
+        settings,
+        options,
+        locale: activeLocale,
+      });
+      sectionsRef.current = plan.sections;
+      setSections(plan.sections);
+      if (Object.keys(plan.settingsPatch).length > 0) {
+        setSettings((prev) => ({ ...prev, ...plan.settingsPatch }));
+      }
+      if (options?.projectTitle && options.projectTitle.trim()) {
+        setProjectTitle(options.projectTitle.trim());
+        setIsProjectTitleLocked(true);
+      } else if (!isProjectTitleLocked) {
+        const autoTitle = deriveAutoProjectTitle(plan.sections);
+        if (autoTitle) setProjectTitle(autoTitle);
+      }
+      markStaleIfCompiled();
+      setStatusTone(plan.readyToCompile ? 'ok' : 'warn');
+      setStatusMessage(plan.nextStepHint);
+      return {
+        ok: true,
+        sectionCount: plan.sections.length,
+        appliedChanges: plan.appliedChanges,
+        preflightStatus: plan.preflight.status,
+        blockerCount: plan.preflight.blockerCount,
+        warnCount: plan.preflight.warnCount,
+        privacyRisksCount: plan.privacyRisksCount,
+        piiSectionsCount: plan.piiSectionsCount,
+        missingFilesCount: plan.missingFilesCount,
+        readyToCompile: plan.readyToCompile,
+        nextStepHint: plan.nextStepHint,
+      };
     },
     setSectionExcluded: (sectionId, excluded) => {
       const exists = sectionsRef.current.some((s) => s.id === sectionId);
@@ -4219,10 +4504,16 @@ export default function App() {
       setView: (view) => agentBridgeRef.current!.setView(view),
       setProjectTitle: (title, lock) => agentBridgeRef.current!.setProjectTitle(title, lock),
       setSettings: (patch) => agentBridgeRef.current!.setSettings(patch),
+      addFiles: (files) => agentBridgeRef.current!.addFiles(files),
       addTextSection: (input) => agentBridgeRef.current!.addTextSection(input),
       addWebDocSection: (input) => agentBridgeRef.current!.addWebDocSection(input),
       addChapterDivider: (input) => agentBridgeRef.current!.addChapterDivider(input),
       updateSection: (id, patch) => agentBridgeRef.current!.updateSection(id, patch),
+      updateSource: (secId, srcId, patch) =>
+        agentBridgeRef.current!.updateSource(secId, srcId, patch),
+      mergeSections: (targetId, sourceIds) =>
+        agentBridgeRef.current!.mergeSections(targetId, sourceIds),
+      autoAssembleDossier: (opts) => agentBridgeRef.current!.autoAssembleDossier(opts),
       setSectionExcluded: (id, excl) => agentBridgeRef.current!.setSectionExcluded(id, excl),
       setSectionContainsPii: (id, pii) => agentBridgeRef.current!.setSectionContainsPii(id, pii),
       setSourceExcluded: (secId, srcId, excl) =>
