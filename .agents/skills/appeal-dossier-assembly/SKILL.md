@@ -27,7 +27,7 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
 | Mode | When to Use | Tools / Surface |
 | :--- | :--- | :--- |
 | **Folder + Declarative JSON** | User has a local case folder and runs CLI/IDE agent | Local `stdio` MCP (`npm run mcp`, 9 tools) |
-| **Live Browser Control** | Appeal PDF Compiler is open (online, PWA, or offline `Appeal_Compiler_Local.html`) | WebMCP (`navigator.modelContext`, 25 tools) or `window.__APPEAL_COMPILER_API__` v1.6.0 (`addFiles`, `mergeSections`, `updateSource`, `autoAssembleDossier`) |
+| **Live Browser Control** | Appeal PDF Compiler is open (online, PWA, or offline `Appeal_Compiler_Local.html`) | WebMCP (`navigator.modelContext`, 38 tools — 100% parity + `appeal_get_playbook`) or `window.__APPEAL_COMPILER_API__` v1.7.0 (`getPlaybook`, `addFiles`, `mergeSections`, `extractSource`, `updateSource`, `setSectionCloudLinks`, `autoAssembleDossier`, `compileSingleSection`) |
 | **Advisory (No Tools)** | User asks from a plain chat window | Read `#appeal-agent-live-state` / `AI_AGENT_GUIDE.md` and emit a ready-to-import `appeal-project.json` |
 
 ## Step-by-Step Procedure
@@ -59,6 +59,6 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
 
 ## References (Single Source of Truth)
 
-- `AI_AGENT_GUIDE.md` — Compression matrix, Browser Side-Panel AI 3-tier model, API v1.6.0, WebMCP (25 tools), and MCP reference.
+- `AI_AGENT_GUIDE.md` — Compression matrix, Browser Side-Panel AI 3-tier model, API v1.7.0 (45 methods), WebMCP (38 tools, 100% parity + embedded offline playbooks), and MCP reference.
 - `src/data/portalPresets.json` — International government portal upload & text-box limits.
 - `methodology/02-institutional-routing.md` & `methodology/en/02-institutional-routing.md` — Routing & portal limits.

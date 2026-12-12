@@ -75,6 +75,12 @@ export interface RepoSyncSnapshot {
   skillFolderNames: string[];
   /** Any stray files discovered under `public/assets/aistudio/`. */
   straySandboxFiles: string[];
+  /** Optional method names declared in `buildAgentCapabilityManifest().methods` for 100% WebMCP parity verification. */
+  agentApiMethodNames?: string[];
+  /** Optional raw source text of `src/lib/webMcpBridge.ts` to verify every Browser API method is wired to WebMCP. */
+  webMcpBridgeSource?: string;
+  /** Optional IDs of browser-embedded playbooks (`src/lib/agentPlaybooks.ts`) checked against `.agents/skills/`. */
+  embeddedPlaybookIds?: string[];
 }
 
 export interface RepoSyncIssue {
@@ -88,7 +94,9 @@ export interface RepoSyncIssue {
     | 'unregistered_test_file'
     | 'agent_router_missing_or_broken'
     | 'skill_not_routed'
-    | 'sandbox_stray_files';
+    | 'sandbox_stray_files'
+    | 'api_webmcp_parity_gap'
+    | 'embedded_playbook_drift';
   file: string;
   message: string;
 }
@@ -300,6 +308,42 @@ export function auditRepoSync(snapshot: RepoSyncSnapshot): RepoSyncAuditResult {
     });
   }
 
+  // 8. 100% Browser API <-> WebMCP parity guard (every declared API method must be wired in webMcpBridge.ts)
+  if (
+    Array.isArray(snapshot.agentApiMethodNames) &&
+    snapshot.agentApiMethodNames.length > 0 &&
+    typeof snapshot.webMcpBridgeSource === 'string'
+  ) {
+    for (const rawMethod of snapshot.agentApiMethodNames) {
+      const methodName = rawMethod.split('(')[0].trim();
+      if (!methodName) continue;
+      checkedCount += 1;
+      const callPattern = new RegExp(`\\bapi\\.${methodName}\\s*\\(`);
+      if (!callPattern.test(snapshot.webMcpBridgeSource)) {
+        issues.push({
+          code: 'api_webmcp_parity_gap',
+          file: 'src/lib/webMcpBridge.ts',
+          message: `Browser API method "${methodName}()" is not exposed via any WebMCP tool in src/lib/webMcpBridge.ts (Human-Agent Parity invariant).`,
+        });
+      }
+    }
+  }
+
+  // 9. Embedded browser playbooks <-> `.agents/skills/` parity guard
+  if (Array.isArray(snapshot.embeddedPlaybookIds) && snapshot.embeddedPlaybookIds.length > 0) {
+    const skillSet = new Set(snapshot.skillFolderNames);
+    for (const playbookId of snapshot.embeddedPlaybookIds) {
+      checkedCount += 1;
+      if (!skillSet.has(playbookId)) {
+        issues.push({
+          code: 'embedded_playbook_drift',
+          file: 'src/lib/agentPlaybooks.ts',
+          message: `Embedded browser playbook "${playbookId}" has no matching skill folder ".agents/skills/${playbookId}/SKILL.md".`,
+        });
+      }
+    }
+  }
+
   return {
     ok: issues.length === 0,
     issues,
@@ -360,6 +404,7 @@ export function buildChangeImpactPlan(rawChangedPaths: readonly string[]): Chang
     }
     if (
       file === 'src/lib/agentApi.ts' ||
+      file === 'src/lib/agentPlaybooks.ts' ||
       file === 'src/lib/webMcpBridge.ts' ||
       file.startsWith('src/mcp/') ||
       file === 'src/App.tsx' ||

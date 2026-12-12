@@ -75,23 +75,25 @@ When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Ope
      - Right compile dock & split-screen bar: `batch-export-toggle`, `quick-copy-sha-btn`, `mobile-bottom-compile-bar` (`< 1024px`).
      - Tabbed Section 3 results: `results-tab-preview`, `results-tab-sha`, `results-tab-webform`.
      - Section tools: `section-mirrors-summary-bar`, visual redaction trigger (`Redact PII` / `Замазка ПДн`).
-3. **Tier 3 — Structured Tool Calling (`WebMCP` + `window.__APPEAL_COMPILER_API__`):**
-   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **25 structured tools** (`appeal_get_state`, `appeal_get_manifest`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_files`, `appeal_add_text_section`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_import_project_json`, `appeal_auto_assemble_dossier`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_export_redacted_source_pdf`, `appeal_compile_pdf`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`). On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
+3. **Tier 3 — Structured Tool Calling (`WebMCP` + `window.__APPEAL_COMPILER_API__` — 100% UI Parity):**
+   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **38 structured tools** covering **100% (45/45)** of `window.__APPEAL_COMPILER_API__` methods (enforced automatically in CI via `npm run verify:sync`): `appeal_get_state`, `appeal_get_manifest`, `appeal_get_playbook`, `appeal_set_locale_and_view`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_add_web_doc_section`, `appeal_add_chapter_divider`, `appeal_add_files`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_extract_source`, `appeal_set_section_cloud_links`, `appeal_remove_section`, `appeal_sort_and_enable_sections`, `appeal_workspace_lifecycle`, `appeal_export_project_json`, `appeal_import_project_json`, `appeal_auto_assemble_dossier`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_export_redacted_source_pdf`, `appeal_compile_pdf`, `appeal_compile_single_section`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_download_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`, `appeal_undo_redo`. On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
+   - **Embedded Offline Playbooks (`appeal_get_playbook` / `api.getPlaybook()`)**: Mirrors all 4 civic workflows from `.agents/skills/` (`appeal-dossier-assembly`, `privacy-public-release`, `rebuttal-second-wave`, `signature-sheets-campaign`) directly inside the browser bundle and standalone offline `Appeal_Compiler_Local.html`.
    - **Direct Page Bridge**: Agents with page-script execution can call `window.__APPEAL_COMPILER_API__` directly (see Section 3 below).
 
 ---
 
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
-Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.6.0"`, 41 methods).
+Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.7.0"`, 45 methods).
 
 ### Available Methods
 
 ```ts
 const api = window.__APPEAL_COMPILER_API__;
 
-// 1. Discover capabilities, presets, and compression decision rules
+// 1. Discover capabilities, embedded offline playbooks, presets, and compression rules
 const manifest = api.getManifest();
+const playbook = api.getPlaybook('appeal-dossier-assembly'); // works offline inside Appeal_Compiler_Local.html!
 
 // 2. Inspect full live workspace state (sections, sources, excluded counts, privacy risks, compilation)
 const state = api.getState();
@@ -119,8 +121,13 @@ const uploaded = api.addFiles([
   { fileName: 'Photo_2.jpg', base64: 'data:image/jpeg;base64,...' },
   { fileName: 'Signature_Sheets.png', base64: 'data:image/png;base64,...' },
 ]);
-// Group separately uploaded photos into one composite appendix section & customize compression
+// Group separately uploaded photos into one composite appendix section, extract if needed, or configure cloud mirrors
 api.mergeSections(uploaded.createdSectionIds[1], [uploaded.createdSectionIds[2]]);
+api.extractSource(uploaded.createdSectionIds[1], uploaded.items[2].sourceId); // split back out when needed
+api.setSectionCloudLinks(uploaded.createdSectionIds[1], {
+  showCloudPanel: true,
+  cloudLinks: [{ label: 'Original High-Res Archive', url: 'https://example.org/originals' }],
+});
 api.updateSection(uploaded.createdSectionIds[1], { title: 'Appendix 1 — Photographic Evidence' });
 api.updateSource(uploaded.createdSectionIds[1], uploaded.items[1].sourceId, { rotation: 90 });
 // 1-call deterministic dossier organization + PII/compression optimization + Page-1 Header + Pre-Flight
@@ -181,6 +188,8 @@ api.importProjectJson(projectJson);
 const preflight = api.getState().preflight; // { status: 'ready'|'warn'|'blocker'|'empty', blockerCount, warnCount, issues }
 const result = await api.compile({ mode: 'compressed', autoFit: true });
 // -> { ok: true, totalKB: 412, totalPages: 18, vectorKB: 95, rasterKB: 317, sha256Hex: '...', summaryText: '...' }
+const singleSec = await api.compileSingleSection(mainId, { download: false });
+// -> { ok: true, sectionId, fileName, sizeKB, sha256Hex, downloaded: false }
 const dual = await api.compileDualBundle();
 // -> { ok: true, official: { fileName, totalKB, totalPages, sha256Hex }, publicNoPii: { fileName, totalKB, totalPages, sha256Hex, redactedPiiSectionsCount } }
 const volumes = await api.compileMultiVolume(1945);
@@ -235,7 +244,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 > **Reference Standard — Clean Separation of Browser AI vs. Local `stdio` MCP:**
 > 1. **Not started on port `3000`:** Running `npm run dev` or `npm start` **never** starts MCP over HTTP/TCP. Exposing zero mutating localhost HTTP endpoints prevents any malicious browser tab from controlling local files via cross-site `localhost` CSRF.
 > 2. **Works completely independently:** Your desktop/IDE AI client launches `npm run mcp` as a child process over `stdin`/`stdout` (zero open network ports) — it works even when the web server on port `3000` is stopped.
-> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it opens inside the user's browser and embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + progressive WebMCP `navigator.modelContext` (25 tools) + `window.__APPEAL_COMPILER_API__` v1.6.0**), so any built-in browser AI chat can autonomously assemble dossiers offline with zero Node.js and zero server.
+> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it opens inside the user's browser and embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + embedded offline civic playbooks (`appeal_get_playbook`) + progressive WebMCP `navigator.modelContext` (38 tools, 100% parity) + `window.__APPEAL_COMPILER_API__` v1.7.0**), so any built-in browser AI chat can autonomously assemble dossiers offline with zero Node.js and zero server.
 
 ### MCP Client Configuration Example
 

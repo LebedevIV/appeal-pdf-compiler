@@ -9,6 +9,21 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [6.8.0] - 2026-12-12
+
+### Added
+- **100% Human–Agent Feature Parity Across Browser API (`v1.7.0`, 45 methods) & WebMCP (38 tools)**:
+  - Upgraded **`window.__APPEAL_COMPILER_API__` to `v1.7.0` (45 methods)** by closing the last remaining UI ↔ Agent parity gaps:
+    - `getPlaybook(id?)` — read localized (`en`/`ru`) civic playbooks embedded inside the browser bundle.
+    - `extractSource(sectionId, sourceId)` — split a file out of a composite multi-file section into its own standalone section.
+    - `setSectionCloudLinks(sectionId, { showCloudPanel?, cloudIntro?, cloudLinks? })` — configure clickable Cloud Mirror links on any section banner.
+    - `compileSingleSection(sectionId, { download? })` — compile a single section into a standalone PDF locally and return `sizeKB` + `sha256Hex`.
+  - Expanded progressive **WebMCP (`navigator.modelContext`) from 25 to 38 structured tools**, achieving **45/45 (100%) coverage** of `AppealCompilerAgentApi` by adding `appeal_get_playbook`, `appeal_set_locale_and_view`, `appeal_add_web_doc_section`, `appeal_add_chapter_divider`, `appeal_extract_source`, `appeal_set_section_cloud_links`, `appeal_remove_section`, `appeal_sort_and_enable_sections`, `appeal_workspace_lifecycle`, `appeal_export_project_json`, `appeal_compile_single_section`, `appeal_download_pdf`, `appeal_undo_redo`, plus `projectTitle` support in `appeal_set_settings` and `sourceId` exclusion in `appeal_toggle_section`.
+- **Browser-Embedded Offline Civic Playbooks (`src/lib/agentPlaybooks.ts`)**:
+  - Mirrored all 4 civic `.agents/skills/` workflows (`appeal-dossier-assembly`, `privacy-public-release`, `rebuttal-second-wave`, `signature-sheets-campaign`) in bilingual `en`/`ru` directly inside the browser bundle and standalone offline `Appeal_Compiler_Local.html`, exposed via `getManifest().playbooks`, `api.getPlaybook(id?)`, and WebMCP `appeal_get_playbook` so browser AI chats have the exact same playbook guidance offline without disk access.
+- **Automated CI Parity & Playbook Drift Enforcement (`src/lib/repoSyncAudit.ts`, `scripts/verify-repo-sync.ts`)**:
+  - Extended `npm run verify:sync` with two deterministic static guards: `api_webmcp_parity_gap` (fails CI if any method in `buildAgentCapabilityManifest().methods` is not wired to a WebMCP tool in `src/lib/webMcpBridge.ts`) and `embedded_playbook_drift` (fails CI if any embedded browser playbook ID in `src/lib/agentPlaybooks.ts` lacks a matching `.agents/skills/<id>/SKILL.md` folder).
+
 ## [6.7.0] - 2026-12-12
 
 ### Added

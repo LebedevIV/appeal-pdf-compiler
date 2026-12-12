@@ -15,17 +15,30 @@ import {
 function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
   const calls: string[] = [];
   const api = {
-    version: '1.6.0',
+    version: '1.7.0',
     getManifest: () => {
       calls.push('getManifest');
-      return { apiVersion: '1.6.0' } as never;
+      return { apiVersion: '1.7.0' } as never;
+    },
+    getPlaybook: (id?: string) => {
+      calls.push(`getPlaybook:${id ?? 'all'}`);
+      return { id: id ?? 'appeal-dossier-assembly', steps: ['step1'] } as never;
     },
     getState: () => {
       calls.push('getState');
       return { uiMode: 'advanced' } as never;
     },
+    setLocale: (locale: string) => {
+      calls.push(`setLocale:${locale}`);
+    },
     setUiMode: (mode: string) => {
       calls.push(`setUiMode:${mode}`);
+    },
+    setView: (view: string) => {
+      calls.push(`setView:${view}`);
+    },
+    setProjectTitle: (title: string, lock?: boolean) => {
+      calls.push(`setProjectTitle:${title}:${lock ?? 'auto'}`);
     },
     setSettings: (patch: Record<string, unknown>) => {
       calls.push(`setSettings:${JSON.stringify(patch)}`);
@@ -45,6 +58,14 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
       calls.push(`addTextSection:${input.title}`);
       return { sectionId: 10, index: 0 };
     },
+    addWebDocSection: (input: { url: string; exportFormat?: string }) => {
+      calls.push(`addWebDocSection:${input.url}:${input.exportFormat ?? 'pdf'}`);
+      return { sectionId: 12, index: 1 };
+    },
+    addChapterDivider: (input: { title: string; includeToc?: boolean }) => {
+      calls.push(`addChapterDivider:${input.title}:${input.includeToc ?? true}`);
+      return { sectionId: 13, index: 2 };
+    },
     updateSection: (sectionId: number, patch: Record<string, unknown>) => {
       calls.push(`updateSection:${sectionId}:${JSON.stringify(patch)}`);
       return true;
@@ -57,9 +78,42 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
       calls.push(`reorderSection:${fromIndex}:${toIndex}`);
       return true;
     },
+    removeSection: (sectionId: number) => {
+      calls.push(`removeSection:${sectionId}`);
+      return true;
+    },
     mergeSections: (targetSectionId: number, sourceSectionIds: number[]) => {
       calls.push(`mergeSections:${targetSectionId}:${sourceSectionIds.join(',')}`);
       return { ok: true, targetSectionId, mergedCount: sourceSectionIds.length, sourceCount: 2 };
+    },
+    extractSource: (sectionId: number, sourceId: number) => {
+      calls.push(`extractSource:${sectionId}:${sourceId}`);
+      return { ok: true, createdSectionId: 22, sourceId };
+    },
+    setSectionCloudLinks: (
+      sectionId: number,
+      opts: { showCloudPanel?: boolean; cloudLinks?: Array<{ label: string; url: string }> },
+    ) => {
+      calls.push(
+        `setSectionCloudLinks:${sectionId}:${opts.showCloudPanel ?? 'keep'}:${opts.cloudLinks?.length ?? 0}`,
+      );
+      return true;
+    },
+    enableAll: () => {
+      calls.push('enableAll');
+    },
+    sortAppendices: () => {
+      calls.push('sortAppendices');
+    },
+    loadDemoPackage: () => {
+      calls.push('loadDemoPackage');
+    },
+    clearAll: () => {
+      calls.push('clearAll');
+    },
+    exportProjectJson: () => {
+      calls.push('exportProjectJson');
+      return { version: 6, sections: [] } as never;
     },
     importProjectJson: () => {
       calls.push('importProjectJson');
@@ -87,6 +141,10 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
     },
     setSectionContainsPii: (id: number, pii: boolean) => {
       calls.push(`setSectionContainsPii:${id}:${pii}`);
+      return true;
+    },
+    setSourceExcluded: (secId: number, srcId: number, excluded: boolean) => {
+      calls.push(`setSourceExcluded:${secId}:${srcId}:${excluded}`);
       return true;
     },
     setSourceOutlineTitle: (secId: number, srcId: number, title: string) => {
@@ -118,6 +176,10 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
       calls.push('compile');
       return { ok: true, totalKB: 42, totalPages: 2 };
     },
+    compileSingleSection: async (secId: number, opts?: { download?: boolean }) => {
+      calls.push(`compileSingleSection:${secId}:${opts?.download ?? true}`);
+      return { ok: true, sectionId: secId, sizeKB: 18, downloaded: opts?.download ?? true };
+    },
     compileDualBundle: async () => {
       calls.push('compileDualBundle');
       return { ok: true };
@@ -133,6 +195,10 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
     inspectCurrentPdf: async (expected?: string) => {
       calls.push(`inspectCurrentPdf:${expected ?? ''}`);
       return { ok: true };
+    },
+    downloadPdf: () => {
+      calls.push('downloadPdf');
+      return true;
     },
     fillSignatureSheet: (input?: { bulkText?: string; signingMonth?: string }) => {
       calls.push(`fillSignatureSheet:${input?.signingMonth ?? ''}:${input?.bulkText ?? ''}`);
@@ -171,6 +237,14 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
         fitsLimit: true,
       };
     },
+    undo: () => {
+      calls.push('undo');
+      return true;
+    },
+    redo: () => {
+      calls.push('redo');
+      return true;
+    },
   } as unknown as AppealCompilerAgentApi;
 
   return { api, calls };
@@ -185,7 +259,7 @@ test('registerWebMcpTools safely no-ops when navigator.modelContext is unavailab
   res.unregister();
 });
 
-test('registerWebMcpTools registers tools via registerTool, executes them, and cleans up', async () => {
+test('registerWebMcpTools registers all 38 tools via registerTool, executes them, and cleans up', async () => {
   const { api, calls } = createStubApi();
   const registered: WebMcpToolDefinition[] = [];
   const unregistered: string[] = [];
@@ -199,12 +273,24 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'registerTool');
-  assert.equal(res.registeredCount, 25);
-  assert.equal(registered.length, 25);
+  assert.equal(res.registeredCount, 38);
+  assert.equal(registered.length, 38);
 
   const byName = new Map(registered.map((t) => [t.name, t]));
+  await byName.get('appeal_get_playbook')!.execute({ id: 'privacy-public-release' });
+  await byName.get('appeal_set_locale_and_view')!.execute({ locale: 'ru', view: 'templates' });
   await byName.get('appeal_set_ui_mode')!.execute({ mode: 'simple' });
-  await byName.get('appeal_set_settings')!.execute({ targetLimitKB: 50, buildAudience: 'public_no_pii' });
+  await byName.get('appeal_set_settings')!.execute({
+    projectTitle: 'Civic Dossier',
+    lockProjectTitle: true,
+    targetLimitKB: 50,
+    buildAudience: 'public_no_pii',
+  });
+  await byName.get('appeal_add_web_doc_section')!.execute({
+    url: 'https://docs.google.com/document/d/abc/edit',
+    exportFormat: 'html',
+  });
+  await byName.get('appeal_add_chapter_divider')!.execute({ title: 'Part II', includeToc: true });
   await byName.get('appeal_add_files')!.execute({
     files: [{ fileName: 'petition.html', textContent: '<h1>Appeal</h1>' }],
   });
@@ -220,9 +306,24 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
     targetSectionId: 3,
     sourceSectionIds: [4, 5],
   });
+  await byName.get('appeal_extract_source')!.execute({ sectionId: 3, sourceId: 7 });
+  await byName.get('appeal_set_section_cloud_links')!.execute({
+    sectionId: 3,
+    showCloudPanel: true,
+    cloudLinks: [{ label: 'Mirror 1', url: 'https://example.org/evidence' }],
+  });
+  await byName.get('appeal_remove_section')!.execute({ sectionId: 9 });
+  await byName.get('appeal_sort_and_enable_sections')!.execute({
+    enableAll: true,
+    sortAppendices: true,
+  });
+  await byName.get('appeal_workspace_lifecycle')!.execute({ action: 'load_demo' });
+  await byName.get('appeal_workspace_lifecycle')!.execute({ action: 'clear_all' });
+  await byName.get('appeal_export_project_json')!.execute({});
   await byName.get('appeal_import_project_json')!.execute({ projectJson: { version: 6 } });
   await byName.get('appeal_auto_assemble_dossier')!.execute({ preset: '1945' });
   await byName.get('appeal_toggle_section')!.execute({ sectionId: 3, excluded: true, containsPii: true });
+  await byName.get('appeal_toggle_section')!.execute({ sectionId: 3, sourceId: 7, excluded: true });
   await byName.get('appeal_set_source_outline_title')!.execute({
     sectionId: 3,
     sourceId: 7,
@@ -241,8 +342,10 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
     sourceId: 7,
     download: false,
   });
+  await byName.get('appeal_compile_single_section')!.execute({ sectionId: 3, download: false });
   await byName.get('appeal_export_release_zip')!.execute({});
   await byName.get('appeal_inspect_current_pdf')!.execute({ expectedSha256: 'abc' });
+  await byName.get('appeal_download_pdf')!.execute({});
   await byName.get('appeal_fill_signature_sheet')!.execute({
     signingMonth: '12',
     bulkText: 'Ivanov I.I.; Moscow, test@example.ru',
@@ -252,10 +355,18 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
     oversightBody: 'Prosecutor Office',
   });
   await byName.get('appeal_get_portal_web_form_text')!.execute({ charLimit: 4000 });
+  await byName.get('appeal_undo_redo')!.execute({ action: 'undo' });
+  await byName.get('appeal_undo_redo')!.execute({ action: 'redo' });
 
+  assert.ok(calls.includes('getPlaybook:privacy-public-release'));
+  assert.ok(calls.includes('setLocale:ru'));
+  assert.ok(calls.includes('setView:templates'));
   assert.ok(calls.includes('setUiMode:simple'));
+  assert.ok(calls.includes('setProjectTitle:Civic Dossier:true'));
   // targetLimitKB clamped to 150 floor
   assert.ok(calls.includes('setSettings:{"targetLimitKB":150,"buildAudience":"public_no_pii"}'));
+  assert.ok(calls.includes('addWebDocSection:https://docs.google.com/document/d/abc/edit:html'));
+  assert.ok(calls.includes('addChapterDivider:Part II:true'));
   assert.ok(calls.includes('addFiles:petition.html'));
   assert.ok(calls.includes('updateSection:3:{"title":"Appendix 1"}'));
   assert.ok(
@@ -265,22 +376,35 @@ test('registerWebMcpTools registers tools via registerTool, executes them, and c
   );
   assert.ok(calls.includes('reorderSection:2:0'));
   assert.ok(calls.includes('mergeSections:3:4,5'));
+  assert.ok(calls.includes('extractSource:3:7'));
+  assert.ok(calls.includes('setSectionCloudLinks:3:true:1'));
+  assert.ok(calls.includes('removeSection:9'));
+  assert.ok(calls.includes('enableAll'));
+  assert.ok(calls.includes('sortAppendices'));
+  assert.ok(calls.includes('loadDemoPackage'));
+  assert.ok(calls.includes('clearAll'));
+  assert.ok(calls.includes('exportProjectJson'));
   assert.ok(calls.includes('importProjectJson'));
   assert.ok(calls.includes('autoAssembleDossier:1945'));
   assert.ok(calls.includes('setSectionExcluded:3:true'));
   assert.ok(calls.includes('setSectionContainsPii:3:true'));
+  assert.ok(calls.includes('setSourceExcluded:3:7:true'));
   assert.ok(calls.includes('setSourceOutlineTitle:3:7:Ответ мэрии 18.11.2026'));
   assert.ok(calls.includes('setSourceRedactions:3:7:2:all_builds,public_only'));
   assert.ok(calls.includes('exportRedactedSourcePdf:3:7:false'));
+  assert.ok(calls.includes('compileSingleSection:3:false'));
   assert.ok(calls.includes('exportReleaseZip'));
   assert.ok(calls.includes('inspectCurrentPdf:abc'));
+  assert.ok(calls.includes('downloadPdf'));
   assert.ok(calls.includes('fillSignatureSheet:12:Ivanov I.I.; Moscow, test@example.ru'));
   assert.ok(calls.includes('clearSignatureSheetRows'));
   assert.ok(calls.includes('generateRebuttalMatrix:Prosecutor Office'));
   assert.ok(calls.includes('getPortalWebFormText:4000'));
+  assert.ok(calls.includes('undo'));
+  assert.ok(calls.includes('redo'));
 
   res.unregister();
-  assert.equal(unregistered.length, 25);
+  assert.equal(unregistered.length, 38);
 });
 
 test('registerWebMcpTools supports provideContext / clearContext fallback surface', () => {
@@ -289,7 +413,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
   let cleared = false;
 
   const defs = buildWebMcpToolDefinitions(api);
-  assert.equal(defs.length, 25);
+  assert.equal(defs.length, 38);
 
   const res = registerWebMcpTools(api, {
     modelContext: {
@@ -304,7 +428,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'provideContext');
-  assert.equal(providedCount, 25);
+  assert.equal(providedCount, 38);
   res.unregister();
   assert.equal(cleared, true);
 });

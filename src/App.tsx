@@ -123,6 +123,11 @@ import {
   type AppealCompilerAgentApi,
 } from './lib/agentApi';
 import {
+  getEmbeddedAgentPlaybook,
+  getEmbeddedAgentPlaybooks,
+} from './lib/agentPlaybooks';
+import { computeSha256Hex } from './lib/pdf/pdfFonts';
+import {
   buildAutoAssembledDossier,
   decodeAgentFileUpload,
 } from './lib/dossierAutoAssembler';
@@ -3603,6 +3608,13 @@ export default function App() {
   agentBridgeRef.current = {
     version: AGENT_API_VERSION,
     getManifest: () => buildAgentCapabilityManifest(localeRef.current),
+    getPlaybook: (id) => {
+      const activeLocale = localeRef.current;
+      if (!id || !String(id).trim()) {
+        return getEmbeddedAgentPlaybooks(activeLocale);
+      }
+      return getEmbeddedAgentPlaybook(String(id), activeLocale);
+    },
     getState: () =>
       buildAgentStateSnapshot({
         locale: localeRef.current,
@@ -3996,6 +4008,95 @@ export default function App() {
         sourceCount: targetAfter ? targetAfter.sources.length : 0,
       };
     },
+    extractSource: (sectionId, sourceId) => {
+      const secIndex = sectionsRef.current.findIndex((s) => s.id === sectionId);
+      if (secIndex < 0) {
+        return {
+          ok: false,
+          createdSectionId: null,
+          sourceId,
+          error: `Section ${sectionId} not found.`,
+        };
+      }
+      const srcIndex = sectionsRef.current[secIndex].sources.findIndex((s) => s.id === sourceId);
+      if (srcIndex < 0) {
+        return {
+          ok: false,
+          createdSectionId: null,
+          sourceId,
+          error: `Source ${sourceId} not found in section ${sectionId}.`,
+        };
+      }
+      if (sectionsRef.current[secIndex].sources.length <= 1) {
+        return {
+          ok: false,
+          createdSectionId: null,
+          sourceId,
+          error: 'Section must contain at least 2 sources before extracting one.',
+        };
+      }
+      const activeLocale = localeRef.current;
+      const res = extractSourceToSection(
+        sectionsRef.current,
+        secIndex,
+        srcIndex,
+        allocateSecId,
+        activeLocale,
+      );
+      if (res.createdSectionId === null) {
+        return {
+          ok: false,
+          createdSectionId: null,
+          sourceId,
+          error: 'Unable to extract source.',
+        };
+      }
+      recordHistory(
+        activeLocale === 'ru'
+          ? 'Вынос элемента в отдельный раздел (ИИ-агент)'
+          : 'Extract item to new section (AI agent)',
+      );
+      sectionsRef.current = res.next;
+      setSections(res.next);
+      markStaleIfCompiled();
+      return {
+        ok: true,
+        createdSectionId: res.createdSectionId,
+        sourceId,
+      };
+    },
+    setSectionCloudLinks: (sectionId, options) => {
+      const idx = sectionsRef.current.findIndex((s) => s.id === sectionId);
+      if (idx < 0) return false;
+      const activeLocale = localeRef.current;
+      recordHistory(
+        activeLocale === 'ru'
+          ? 'Обновление облачных зеркал раздела'
+          : 'Update section cloud mirrors',
+      );
+      const next = sectionsRef.current.map((s) => {
+        if (s.id !== sectionId) return s;
+        return {
+          ...s,
+          ...(typeof options.showCloudPanel === 'boolean'
+            ? { showCloudPanel: options.showCloudPanel }
+            : {}),
+          ...(typeof options.cloudIntro === 'string' ? { cloudIntro: options.cloudIntro } : {}),
+          ...(Array.isArray(options.cloudLinks)
+            ? {
+                cloudLinks: options.cloudLinks.map((link) => ({
+                  label: String(link.label ?? '').trim(),
+                  url: String(link.url ?? '').trim(),
+                })),
+              }
+            : {}),
+        };
+      });
+      sectionsRef.current = next;
+      setSections(next);
+      markStaleIfCompiled();
+      return true;
+    },
     autoAssembleDossier: (options) => {
       recordHistory(
         t(
@@ -4210,6 +4311,84 @@ export default function App() {
         summaryText: summary,
         sectionSizes: result.sectionSizes,
       };
+    },
+    compileSingleSection: async (sectionId, options) => {
+      if (isCompilingRef.current) {
+        return { ok: false, error: 'Compilation already in progress.' };
+      }
+      const secIndex = sectionsRef.current.findIndex((s) => s.id === sectionId);
+      const sec = secIndex >= 0 ? sectionsRef.current[secIndex] : undefined;
+      if (
+        !sec ||
+        (!isChapterDivider(sec) && !sec.sources.some((s) => isSourceCompilable(s)))
+      ) {
+        return {
+          ok: false,
+          sectionId,
+          error: 'Section not found or has no enabled sources.',
+        };
+      }
+      const activeLocale = localeRef.current;
+      const controller = new AbortController();
+      compileAbortControllerRef.current = controller;
+      setIsCompiling(true);
+      setStatusTone('neutral');
+      try {
+        const chapterChildTitles = isChapterDivider(sec)
+          ? getChapterChildTitles(sectionsRef.current, secIndex, activeLocale)
+          : [];
+        const { bytes, sizeKB } = await compileSingleSectionPdf({
+          section: sec,
+          targetWidth: settings.resPx,
+          jpegQuality: settings.jpegQual,
+          chapterChildTitles,
+          webDocProxyUrl: settings.webDocProxyUrl,
+          locale: activeLocale,
+          signal: controller.signal,
+          onStatus: (msg) => setStatusMessage(msg),
+        });
+        const pdfBytes = new Uint8Array(bytes);
+        const sha256Hex = await computeSha256Hex(pdfBytes);
+        const safeName = (sec.title || (activeLocale === 'ru' ? 'Razdel' : 'Section'))
+          .replace(/[^\wа-яА-ЯёЁ0-9_-]+/g, '_')
+          .slice(0, 60);
+        const fileName = `${safeName}_${sizeKB}KB.pdf`;
+        const shouldDownload = options?.download !== false;
+        if (shouldDownload) {
+          triggerBlobDownload(pdfBytes, fileName, 'application/pdf');
+        }
+        setSections((prev) =>
+          prev.map((s) => (s.id === sec.id ? { ...s, lastSectionKB: sizeKB } : s)),
+        );
+        setStatusTone('ok');
+        setStatusMessage(
+          activeLocale === 'ru'
+            ? `Раздел «${sec.title}» (${sizeKB} КБ) собран отдельным PDF.`
+            : `Section "${sec.title}" (${sizeKB} KB) compiled as a standalone PDF.`,
+        );
+        return {
+          ok: true,
+          sectionId: sec.id,
+          fileName,
+          sizeKB,
+          sha256Hex,
+          downloaded: shouldDownload,
+        };
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') {
+          return { ok: false, aborted: true, sectionId: sec.id };
+        }
+        return {
+          ok: false,
+          sectionId: sec.id,
+          error: (err as Error)?.message || String(err),
+        };
+      } finally {
+        if (compileAbortControllerRef.current === controller) {
+          compileAbortControllerRef.current = null;
+        }
+        setIsCompiling(false);
+      }
     },
     compileDualBundle: async () => handleCompileDualBundle(),
     compileMultiVolume: async (targetLimitKB) => handleCompileMultiVolume(targetLimitKB),
@@ -4498,6 +4677,7 @@ export default function App() {
     const proxy: AppealCompilerAgentApi = {
       version: AGENT_API_VERSION,
       getManifest: () => agentBridgeRef.current!.getManifest(),
+      getPlaybook: (id) => agentBridgeRef.current!.getPlaybook(id),
       getState: () => agentBridgeRef.current!.getState(),
       setLocale: (next) => agentBridgeRef.current!.setLocale(next),
       setUiMode: (nextMode) => agentBridgeRef.current!.setUiMode(nextMode),
@@ -4513,6 +4693,9 @@ export default function App() {
         agentBridgeRef.current!.updateSource(secId, srcId, patch),
       mergeSections: (targetId, sourceIds) =>
         agentBridgeRef.current!.mergeSections(targetId, sourceIds),
+      extractSource: (secId, srcId) => agentBridgeRef.current!.extractSource(secId, srcId),
+      setSectionCloudLinks: (secId, opts) =>
+        agentBridgeRef.current!.setSectionCloudLinks(secId, opts),
       autoAssembleDossier: (opts) => agentBridgeRef.current!.autoAssembleDossier(opts),
       setSectionExcluded: (id, excl) => agentBridgeRef.current!.setSectionExcluded(id, excl),
       setSectionContainsPii: (id, pii) => agentBridgeRef.current!.setSectionContainsPii(id, pii),
@@ -4535,6 +4718,8 @@ export default function App() {
       exportProjectJson: () => agentBridgeRef.current!.exportProjectJson(),
       importProjectJson: (payload) => agentBridgeRef.current!.importProjectJson(payload),
       compile: (opts) => agentBridgeRef.current!.compile(opts),
+      compileSingleSection: (secId, opts) =>
+        agentBridgeRef.current!.compileSingleSection(secId, opts),
       compileDualBundle: () => agentBridgeRef.current!.compileDualBundle(),
       compileMultiVolume: (limitKB) => agentBridgeRef.current!.compileMultiVolume(limitKB),
       exportReleaseZip: () => agentBridgeRef.current!.exportReleaseZip(),

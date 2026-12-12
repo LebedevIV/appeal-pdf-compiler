@@ -12,6 +12,7 @@ import {
   buildAgentCapabilityManifest,
   type AppealCompilerAgentApi,
 } from '../src/lib/agentApi';
+import { getEmbeddedAgentPlaybooks } from '../src/lib/agentPlaybooks';
 import { buildWebMcpToolDefinitions } from '../src/lib/webMcpBridge';
 import { MCP_SERVER_VERSION, MCP_TOOL_DEFINITIONS } from '../src/mcp/mcpHandlers';
 import {
@@ -148,6 +149,9 @@ async function main() {
     packageTestScript: pkg.scripts?.test ?? '',
     skillFolderNames: await listSubdirNames('.agents/skills'),
     straySandboxFiles: await collectFilesRecursive('public/assets/aistudio', () => true),
+    agentApiMethodNames: manifest.methods.map((sig) => sig.split('(')[0].trim()),
+    webMcpBridgeSource: (await readTextIfExists('src/lib/webMcpBridge.ts')) ?? '',
+    embeddedPlaybookIds: getEmbeddedAgentPlaybooks('en').map((p) => p.id),
   };
 
   if (showDiffPlan) {

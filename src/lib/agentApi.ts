@@ -5,6 +5,7 @@
 
 import type {
   BannerMode,
+  CloudLink,
   CompilationResult,
   CompileMode,
   CompilerSettings,
@@ -15,6 +16,11 @@ import type {
   SourceItem,
   WebExportFormat,
 } from '../types/compiler';
+import {
+  getEmbeddedAgentPlaybooks,
+  type AgentPlaybook,
+  type AgentPlaybookId,
+} from './agentPlaybooks';
 import type {
   AgentFileUploadInput,
   AutoAssembleDossierOptions,
@@ -237,6 +243,24 @@ export interface AgentMergeSectionsResult {
   error?: string;
 }
 
+export interface AgentExtractSourceResult {
+  ok: boolean;
+  createdSectionId: number | null;
+  sourceId: number;
+  error?: string;
+}
+
+export interface AgentCompileSingleSectionResult {
+  ok: boolean;
+  aborted?: boolean;
+  error?: string;
+  sectionId?: number;
+  fileName?: string;
+  sizeKB?: number;
+  sha256Hex?: string;
+  downloaded?: boolean;
+}
+
 export interface AgentAutoAssembleDossierResult {
   ok: boolean;
   sectionCount: number;
@@ -392,6 +416,14 @@ export interface AgentWorkflowGuideItem {
   steps: string[];
 }
 
+export interface AgentPlaybookManifestEntry {
+  id: AgentPlaybookId;
+  skillPath: string;
+  title: string;
+  summary: string;
+  keyTools: string[];
+}
+
 export interface AgentCapabilityManifest {
   name: string;
   apiVersion: string;
@@ -401,6 +433,7 @@ export interface AgentCapabilityManifest {
   globalApplicability: string;
   compressionGuide: AgentCompressionGuideItem[];
   recommendedWorkflows: AgentWorkflowGuideItem[];
+  playbooks: AgentPlaybookManifestEntry[];
   portalPresets: Array<{ id: string; limitKB: number; label: string }>;
   methods: string[];
 }
@@ -408,6 +441,7 @@ export interface AgentCapabilityManifest {
 export interface AppealCompilerAgentApi {
   readonly version: string;
   getManifest: () => AgentCapabilityManifest;
+  getPlaybook: (id?: AgentPlaybookId | string) => AgentPlaybook | AgentPlaybook[] | null;
   getState: () => AgentStateSnapshot;
   setLocale: (locale: AppLocale) => void;
   setUiMode: (mode: UiMode) => void;
@@ -435,6 +469,11 @@ export interface AppealCompilerAgentApi {
   updateSection: (sectionId: number, patch: Partial<SectionItem>) => boolean;
   updateSource: (sectionId: number, sourceId: number, patch: Partial<SourceItem>) => boolean;
   mergeSections: (targetSectionId: number, sourceSectionIds: number[]) => AgentMergeSectionsResult;
+  extractSource: (sectionId: number, sourceId: number) => AgentExtractSourceResult;
+  setSectionCloudLinks: (
+    sectionId: number,
+    options: { showCloudPanel?: boolean; cloudIntro?: string; cloudLinks?: CloudLink[] },
+  ) => boolean;
   autoAssembleDossier: (options?: AutoAssembleDossierOptions) => AgentAutoAssembleDossierResult;
   setSectionExcluded: (sectionId: number, excluded: boolean) => boolean;
   setSectionContainsPii: (sectionId: number, containsPii: boolean) => boolean;
@@ -461,6 +500,10 @@ export interface AppealCompilerAgentApi {
     error?: string;
   };
   compile: (options?: { mode?: CompileMode; autoFit?: boolean }) => Promise<AgentCompileResult>;
+  compileSingleSection: (
+    sectionId: number,
+    options?: { download?: boolean },
+  ) => Promise<AgentCompileSingleSectionResult>;
   compileDualBundle: () => Promise<AgentDualBundleCompileResult>;
   compileMultiVolume: (targetLimitKB?: number) => Promise<AgentMultiVolumeCompileResult>;
   exportReleaseZip: () => Promise<AgentReleaseZipResult>;
@@ -478,7 +521,7 @@ export interface AppealCompilerAgentApi {
   redo: () => boolean;
 }
 
-export const AGENT_API_VERSION = '1.6.0';
+export const AGENT_API_VERSION = '1.7.0';
 
 export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
   const presets = getPortalPresets(locale).map((p) => ({
@@ -567,9 +610,17 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
         ],
       },
     ],
+    playbooks: getEmbeddedAgentPlaybooks(locale).map((p) => ({
+      id: p.id,
+      skillPath: p.skillPath,
+      title: p.title,
+      summary: p.summary,
+      keyTools: p.keyTools,
+    })),
     portalPresets: presets,
     methods: [
       'getManifest()',
+      'getPlaybook(id?)',
       'getState()',
       'setLocale(locale)',
       'setUiMode(mode)',
@@ -583,6 +634,8 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'updateSection(sectionId, patch)',
       'updateSource(sectionId, sourceId, patch)',
       'mergeSections(targetSectionId, sourceSectionIds)',
+      'extractSource(sectionId, sourceId)',
+      'setSectionCloudLinks(sectionId, { showCloudPanel?, cloudIntro?, cloudLinks? })',
       'autoAssembleDossier(options?)',
       'setSectionExcluded(sectionId, excluded)',
       'setSectionContainsPii(sectionId, containsPii)',
@@ -599,6 +652,7 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'exportProjectJson()',
       'importProjectJson(jsonOrObject)',
       'compile({ mode?, autoFit? })',
+      'compileSingleSection(sectionId, { download? })',
       'compileDualBundle()',
       'compileMultiVolume(targetLimitKB?)',
       'exportReleaseZip()',

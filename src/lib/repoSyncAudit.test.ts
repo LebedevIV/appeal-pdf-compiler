@@ -131,3 +131,26 @@ test('buildChangeImpactPlan maps changed UI & connector files to screenshots, bi
   assert.ok(categories.has('pdf_engine'));
   assert.ok(categories.has('templates_methodology'));
 });
+
+test('auditRepoSync enforces 100% Browser API <-> WebMCP parity and embedded playbook sync', () => {
+  const healthy = createHealthySnapshot();
+  healthy.skillFolderNames.push('appeal-dossier-assembly');
+  healthy.docs.agentsMd += '\n.agents/skills/appeal-dossier-assembly/SKILL.md';
+  healthy.agentApiMethodNames = ['getState', 'compile'];
+  healthy.webMcpBridgeSource = 'execute: () => api.getState(); execute: () => api.compile({});';
+  healthy.embeddedPlaybookIds = ['appeal-dossier-assembly'];
+
+  const passRes = auditRepoSync(healthy);
+  assert.equal(passRes.ok, true);
+
+  const broken = createHealthySnapshot();
+  broken.agentApiMethodNames = ['getState', 'compileSingleSection'];
+  broken.webMcpBridgeSource = 'execute: () => api.getState();';
+  broken.embeddedPlaybookIds = ['non-existent-playbook'];
+
+  const failRes = auditRepoSync(broken);
+  assert.equal(failRes.ok, false);
+  const codes = new Set(failRes.issues.map((i) => i.code));
+  assert.ok(codes.has('api_webmcp_parity_gap'));
+  assert.ok(codes.has('embedded_playbook_drift'));
+});

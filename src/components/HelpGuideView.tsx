@@ -768,8 +768,8 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
             </p>
             <p className="mt-1.5 text-slate-700">
               {t(
-                'Даже если вы скачали автономный однофайловый компилятор (Appeal_Compiler_Local.html) и открыли его двойным кликом без интернета, сервера и Node.js — он всё равно открывается в вашем браузере. Встроенный ИИ-чат или боковая панель ИИ браузера (Chrome Gemini, Edge Copilot, Comet, Dia и др.) автоматически читает паспорт и команды страницы (WebMCP, 25 инструментов / window.__APPEAL_COMPILER_API__ v1.6.0) и может управлять локальным компилятором прямо на вашем устройстве — документы никуда не отправляются.',
-                'Even when you save the standalone single-file compiler (Appeal_Compiler_Local.html) and double-click it locally with zero internet, server, or Node.js, it still runs inside your browser. Your browser’s built-in AI chat or side-panel assistant (Chrome Gemini, Edge Copilot, Comet, Dia, etc.) automatically reads the page’s capability manifest and commands (WebMCP, 25 tools / window.__APPEAL_COMPILER_API__ v1.6.0) and can control the local compiler directly on your machine — your documents never leave your device.',
+                'Даже если вы скачали автономный однофайловый компилятор (Appeal_Compiler_Local.html) и открыли его двойным кликом без интернета, сервера и Node.js — он всё равно открывается в вашем браузере. Встроенный ИИ-чат или боковая панель ИИ браузера (Chrome Gemini, Edge Copilot, Comet, Dia и др.) автоматически читает паспорт, встроенные пошаговые плейбуки (appeal_get_playbook) и команды страницы со 100% паритетом интерфейса (WebMCP, 38 инструментов / window.__APPEAL_COMPILER_API__ v1.7.0, 45 методов) — документы никуда не отправляются.',
+                'Even when you save the standalone single-file compiler (Appeal_Compiler_Local.html) and double-click it locally with zero internet, server, or Node.js, it still runs inside your browser. Your browser’s built-in AI chat or side-panel assistant (Chrome Gemini, Edge Copilot, Comet, Dia, etc.) automatically reads the page’s capability manifest, embedded civic playbooks (appeal_get_playbook), and full-parity commands (WebMCP, 38 tools / window.__APPEAL_COMPILER_API__ v1.7.0, 45 methods) — your documents never leave your device.',
               )}
             </p>
             <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
@@ -831,11 +831,18 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   accessible <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code> controls, progressive{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  25 tools), and <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.6.0</code>: <code className="font-mono">addFiles</code>,{' '}
+                  38 tools covering 100% of studio actions + embedded offline playbooks via{' '}
+                  <code className="font-mono">appeal_get_playbook</code>), and{' '}
+                  <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.7.0</code>, 45 methods:{' '}
+                  <code className="font-mono">getPlaybook</code>,{' '}
+                  <code className="font-mono">addFiles</code>,{' '}
                   <code className="font-mono">updateSource</code>,{' '}
                   <code className="font-mono">mergeSections</code>,{' '}
-                  <code className="font-mono">autoAssembleDossier</code>, compile, Dual Bundle,
+                  <code className="font-mono">extractSource</code>,{' '}
+                  <code className="font-mono">setSectionCloudLinks</code>,{' '}
+                  <code className="font-mono">autoAssembleDossier</code>, compile,{' '}
+                  <code className="font-mono">compileSingleSection</code>, Dual Bundle,
                   Multi-Volume, <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
                   <code className="font-mono">exportRedactedSourcePdf</code>,{' '}
@@ -902,11 +909,18 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code>, прогрессивный{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  25 инструментов) и <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.6.0</code>: <code className="font-mono">addFiles</code>,{' '}
+                  38 инструментов — 100% паритет действий Мастера + встроенные офлайн-плейбуки{' '}
+                  <code className="font-mono">appeal_get_playbook</code>) и{' '}
+                  <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
+                  (<code className="font-mono">v1.7.0</code>, 45 методов:{' '}
+                  <code className="font-mono">getPlaybook</code>,{' '}
+                  <code className="font-mono">addFiles</code>,{' '}
                   <code className="font-mono">updateSource</code>,{' '}
                   <code className="font-mono">mergeSections</code>,{' '}
-                  <code className="font-mono">autoAssembleDossier</code>, компиляция, оба PDF, тома,{' '}
+                  <code className="font-mono">extractSource</code>,{' '}
+                  <code className="font-mono">setSectionCloudLinks</code>,{' '}
+                  <code className="font-mono">autoAssembleDossier</code>, компиляция,{' '}
+                  <code className="font-mono">compileSingleSection</code>, оба PDF, тома,{' '}
                   <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
                   <code className="font-mono">exportRedactedSourcePdf</code>,{' '}

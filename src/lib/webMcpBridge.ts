@@ -3,17 +3,20 @@
  * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
  */
 
-import type { AppealCompilerAgentApi } from './agentApi';
+import type { AppealCompilerAgentApi, StudioViewId } from './agentApi';
 import type { AgentFileUploadInput } from './dossierAutoAssembler';
+import type { AppLocale } from '../i18n/locale';
 import type {
   BannerMode,
   BuildAudience,
+  CloudLink,
   CompileMode,
   ProcessingMode,
   RedactionRect,
   RedactionScope,
   SectionItem,
   SourceItem,
+  WebExportFormat,
 } from '../types/compiler';
 import type { UiMode } from './uiMode';
 
@@ -65,10 +68,66 @@ export function buildWebMcpToolDefinitions(
     {
       name: 'appeal_get_manifest',
       description:
-        'Read the Appeal PDF Compiler capability manifest, compression decision matrix (vector, smart_images, 1-bit B&W Flate, hybrid), and international portal upload presets.',
+        'Read the Appeal PDF Compiler capability manifest, embedded offline civic playbooks, compression decision matrix (vector, smart_images, 1-bit B&W Flate, hybrid), and international portal upload presets.',
       inputSchema: { type: 'object', properties: {} },
       annotations: { readOnlyHint: true },
       execute: () => api.getManifest(),
+    },
+    {
+      name: 'appeal_get_playbook',
+      description:
+        'Read one or all embedded civic workflow playbooks mirrored from `.agents/skills/` (works even inside standalone offline `Appeal_Compiler_Local.html` with no disk access). Pass id: "appeal-dossier-assembly" | "privacy-public-release" | "rebuttal-second-wave" | "signature-sheets-campaign", or omit id to list all 4 playbooks.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: {
+            type: 'string',
+            enum: [
+              'appeal-dossier-assembly',
+              'privacy-public-release',
+              'rebuttal-second-wave',
+              'signature-sheets-campaign',
+            ],
+          },
+        },
+      },
+      annotations: { readOnlyHint: true },
+      execute: (args) =>
+        api.getPlaybook(typeof args.id === 'string' && args.id.trim() ? args.id.trim() : undefined),
+    },
+    {
+      name: 'appeal_set_locale_and_view',
+      description:
+        'Switch the studio UI language ("en" | "ru") and/or active workspace view ("compiler" | "templates" | "methodology" | "publish" | "help").',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          locale: { type: 'string', enum: ['en', 'ru'] },
+          view: {
+            type: 'string',
+            enum: ['compiler', 'templates', 'methodology', 'publish', 'help'],
+          },
+        },
+      },
+      execute: (args) => {
+        if (args.locale === 'en' || args.locale === 'ru') {
+          api.setLocale(args.locale as AppLocale);
+        }
+        if (
+          args.view === 'compiler' ||
+          args.view === 'templates' ||
+          args.view === 'methodology' ||
+          args.view === 'publish' ||
+          args.view === 'help'
+        ) {
+          api.setView(args.view as StudioViewId);
+        }
+        return {
+          ok: true,
+          ...(args.locale ? { locale: args.locale } : {}),
+          ...(args.view ? { view: args.view } : {}),
+        };
+      },
     },
     {
       name: 'appeal_set_ui_mode',
@@ -90,10 +149,12 @@ export function buildWebMcpToolDefinitions(
     {
       name: 'appeal_set_settings',
       description:
-        'Update compiler settings such as portal limit (targetLimitKB), compileMode ("compressed" | "uncompressed"), buildAudience ("official" | "public_no_pii"), or autoFit.',
+        'Update compiler settings and/or project title: projectTitle, lockProjectTitle, preset, targetLimitKB, compileMode ("compressed" | "uncompressed"), buildAudience ("official" | "public_no_pii"), autoFit, or insertPiiPlaceholders.',
       inputSchema: {
         type: 'object',
         properties: {
+          projectTitle: { type: 'string' },
+          lockProjectTitle: { type: 'boolean' },
           preset: { type: 'string' },
           targetLimitKB: { type: 'number', minimum: 150, maximum: 102400 },
           compileMode: { type: 'string', enum: ['compressed', 'uncompressed'] },
@@ -103,6 +164,12 @@ export function buildWebMcpToolDefinitions(
         },
       },
       execute: (args) => {
+        if (typeof args.projectTitle === 'string') {
+          api.setProjectTitle(
+            args.projectTitle,
+            typeof args.lockProjectTitle === 'boolean' ? args.lockProjectTitle : undefined,
+          );
+        }
         const patch: Record<string, unknown> = {};
         if (typeof args.preset === 'string') patch.preset = args.preset;
         if (typeof args.targetLimitKB === 'number' && Number.isFinite(args.targetLimitKB)) {
@@ -118,8 +185,14 @@ export function buildWebMcpToolDefinitions(
         if (typeof args.insertPiiPlaceholders === 'boolean') {
           patch.insertPiiPlaceholders = args.insertPiiPlaceholders;
         }
-        api.setSettings(patch);
-        return { ok: true, applied: patch };
+        if (Object.keys(patch).length > 0) {
+          api.setSettings(patch);
+        }
+        return {
+          ok: true,
+          ...(typeof args.projectTitle === 'string' ? { projectTitle: args.projectTitle } : {}),
+          applied: patch,
+        };
       },
     },
     {
@@ -140,6 +213,50 @@ export function buildWebMcpToolDefinitions(
           title: String(args.title || 'Text section'),
           heading: typeof args.heading === 'string' ? args.heading : undefined,
           text: String(args.text || ''),
+        }),
+    },
+    {
+      name: 'appeal_add_web_doc_section',
+      description:
+        'Add a public web document source (Google Docs, Google Sheets, Google Slides, Google Drive, GitHub raw, or public HTML/PDF URL) as a new section.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          url: { type: 'string' },
+          exportFormat: { type: 'string', enum: ['pdf', 'html', 'txt'] },
+        },
+        required: ['url'],
+      },
+      execute: (args) =>
+        api.addWebDocSection({
+          ...(typeof args.title === 'string' && args.title.trim() ? { title: args.title.trim() } : {}),
+          url: String(args.url || ''),
+          ...(args.exportFormat === 'pdf' ||
+          args.exportFormat === 'html' ||
+          args.exportFormat === 'txt'
+            ? { exportFormat: args.exportFormat as WebExportFormat }
+            : {}),
+        }),
+    },
+    {
+      name: 'appeal_add_chapter_divider',
+      description:
+        'Insert a crisp vector A4 Chapter Divider cover page (with optional auto-generated sub-table of contents) to group multi-appendix dossiers.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          subtitle: { type: 'string' },
+          includeToc: { type: 'boolean', default: true },
+        },
+        required: ['title'],
+      },
+      execute: (args) =>
+        api.addChapterDivider({
+          title: String(args.title || 'Chapter'),
+          ...(typeof args.subtitle === 'string' ? { subtitle: args.subtitle } : {}),
+          ...(typeof args.includeToc === 'boolean' ? { includeToc: args.includeToc } : {}),
         }),
     },
     {
@@ -345,6 +462,129 @@ export function buildWebMcpToolDefinitions(
       },
     },
     {
+      name: 'appeal_extract_source',
+      description:
+        'Extract a single source file out of a composite multi-file section into its own standalone section.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          sourceId: { type: 'number' },
+        },
+        required: ['sectionId', 'sourceId'],
+      },
+      execute: (args) => api.extractSource(Number(args.sectionId), Number(args.sourceId)),
+    },
+    {
+      name: 'appeal_set_section_cloud_links',
+      description:
+        'Configure the clickable Cloud Mirrors panel (Yandex Disk, Google Drive, Cloud Mail.ru, OSF, etc.) embedded on a section banner for full-resolution original exhibits.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          showCloudPanel: { type: 'boolean' },
+          cloudIntro: { type: 'string' },
+          cloudLinks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string' },
+                url: { type: 'string' },
+              },
+              required: ['label', 'url'],
+            },
+          },
+        },
+        required: ['sectionId'],
+      },
+      execute: (args) => {
+        const sectionId = Number(args.sectionId);
+        const cloudLinks: CloudLink[] | undefined = Array.isArray(args.cloudLinks)
+          ? args.cloudLinks
+              .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === 'object'))
+              .map((l) => ({
+                label: typeof l.label === 'string' ? l.label.trim() : '',
+                url: typeof l.url === 'string' ? l.url.trim() : '',
+              }))
+              .filter((l) => l.label.length > 0 || l.url.length > 0)
+          : undefined;
+        const ok = api.setSectionCloudLinks(sectionId, {
+          ...(typeof args.showCloudPanel === 'boolean' ? { showCloudPanel: args.showCloudPanel } : {}),
+          ...(typeof args.cloudIntro === 'string' ? { cloudIntro: args.cloudIntro } : {}),
+          ...(cloudLinks ? { cloudLinks } : {}),
+        });
+        return { ok, sectionId, cloudLinksCount: cloudLinks?.length };
+      },
+    },
+    {
+      name: 'appeal_remove_section',
+      description: 'Remove a section by sectionId from the current workspace (undoable via appeal_undo_redo).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+        },
+        required: ['sectionId'],
+      },
+      execute: (args) => {
+        const sectionId = Number(args.sectionId);
+        const ok = api.removeSection(sectionId);
+        return { ok, sectionId };
+      },
+    },
+    {
+      name: 'appeal_sort_and_enable_sections',
+      description:
+        'Sort appendices in canonical petition-first + ordinal order (Appendix 1..N, Signature Sheets) and/or re-enable all excluded sections and sources.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sortAppendices: { type: 'boolean', default: true },
+          enableAll: { type: 'boolean', default: false },
+        },
+      },
+      execute: (args) => {
+        const didEnable = Boolean(args.enableAll);
+        const didSort = args.sortAppendices !== false;
+        if (didEnable) api.enableAll();
+        if (didSort) api.sortAppendices();
+        return { ok: true, enabledAll: didEnable, sortedAppendices: didSort };
+      },
+    },
+    {
+      name: 'appeal_workspace_lifecycle',
+      description:
+        'Load the built-in bilingual Demo Package (for testing/demonstration) or clear all sections from the workspace (undoable).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['load_demo', 'clear_all'] },
+        },
+        required: ['action'],
+      },
+      execute: (args) => {
+        if (args.action === 'load_demo') {
+          api.loadDemoPackage();
+          return { ok: true, action: 'load_demo' };
+        }
+        if (args.action === 'clear_all') {
+          api.clearAll();
+          return { ok: true, action: 'clear_all' };
+        }
+        return { ok: false, error: 'Unsupported action. Use "load_demo" or "clear_all".' };
+      },
+    },
+    {
+      name: 'appeal_export_project_json',
+      description:
+        'Export the current project structure, section settings, cloud mirrors, and redaction metadata as a portable AppealProjectConfig JSON object.',
+      inputSchema: { type: 'object', properties: {} },
+      annotations: { readOnlyHint: true },
+      execute: () => api.exportProjectJson(),
+    },
+    {
       name: 'appeal_import_project_json',
       description:
         'Import an Appeal PDF Compiler project JSON schema (e.g., generated by stdio MCP plan_appeal_package) and automatically re-bind any already-loaded files.',
@@ -416,11 +656,15 @@ export function buildWebMcpToolDefinitions(
     {
       name: 'appeal_toggle_section',
       description:
-        'Toggle whether a section is excluded from compilation and/or marked as containing Personal Data (PII / FZ-152) for automatic redaction in Public builds.',
+        'Toggle whether a section (or a specific sourceId inside it) is excluded from compilation and/or marked as containing Personal Data (PII / FZ-152) for automatic redaction in Public builds.',
       inputSchema: {
         type: 'object',
         properties: {
           sectionId: { type: 'number' },
+          sourceId: {
+            type: 'number',
+            description: 'Optional sourceId inside sectionId to toggle exclusion on that specific file.',
+          },
           excluded: { type: 'boolean' },
           containsPii: { type: 'boolean' },
         },
@@ -428,14 +672,23 @@ export function buildWebMcpToolDefinitions(
       },
       execute: (args) => {
         const sectionId = Number(args.sectionId);
+        const hasSourceId = typeof args.sourceId === 'number' && Number.isFinite(args.sourceId);
         let ok = true;
         if (typeof args.excluded === 'boolean') {
-          ok = api.setSectionExcluded(sectionId, args.excluded) && ok;
+          if (hasSourceId) {
+            ok = api.setSourceExcluded(sectionId, Number(args.sourceId), args.excluded) && ok;
+          } else {
+            ok = api.setSectionExcluded(sectionId, args.excluded) && ok;
+          }
         }
         if (typeof args.containsPii === 'boolean') {
           ok = api.setSectionContainsPii(sectionId, args.containsPii) && ok;
         }
-        return { ok, sectionId };
+        return {
+          ok,
+          sectionId,
+          ...(hasSourceId ? { sourceId: Number(args.sourceId) } : {}),
+        };
       },
     },
     {
@@ -556,6 +809,23 @@ export function buildWebMcpToolDefinitions(
         }),
     },
     {
+      name: 'appeal_compile_single_section',
+      description:
+        'Compile a single section into a standalone PDF locally in the browser, optionally triggering download, and return its size (KB) and SHA-256 digest.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          download: { type: 'boolean', default: true },
+        },
+        required: ['sectionId'],
+      },
+      execute: (args) =>
+        api.compileSingleSection(Number(args.sectionId), {
+          ...(typeof args.download === 'boolean' ? { download: args.download } : {}),
+        }),
+    },
+    {
       name: 'appeal_compile_dual_bundle',
       description:
         'Compile both the full Official agency PDF and the sanitized Public (No PII) PDF in a single local pass.',
@@ -601,6 +871,13 @@ export function buildWebMcpToolDefinitions(
         api.inspectCurrentPdf(
           typeof args.expectedSha256 === 'string' ? args.expectedSha256 : undefined,
         ),
+    },
+    {
+      name: 'appeal_download_pdf',
+      description:
+        'Trigger a browser download of the most recently compiled PDF file.',
+      inputSchema: { type: 'object', properties: {} },
+      execute: () => ({ ok: api.downloadPdf() }),
     },
     {
       name: 'appeal_fill_signature_sheet',
@@ -777,6 +1054,27 @@ export function buildWebMcpToolDefinitions(
             ? { charLimit: args.charLimit }
             : {}),
         }),
+    },
+    {
+      name: 'appeal_undo_redo',
+      description:
+        'Undo or redo the latest structural change to sections (40-step zero-copy history stack preserving live files).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['undo', 'redo'] },
+        },
+        required: ['action'],
+      },
+      execute: (args) => {
+        if (args.action === 'undo') {
+          return { ok: api.undo(), action: 'undo' };
+        }
+        if (args.action === 'redo') {
+          return { ok: api.redo(), action: 'redo' };
+        }
+        return { ok: false, error: 'Unsupported action. Use "undo" or "redo".' };
+      },
     },
   ];
 }

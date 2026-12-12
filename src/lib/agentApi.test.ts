@@ -23,13 +23,24 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.compressionGuide.some((g) => g.mode.includes('smart_images')));
   assert.equal(manifestEn.recommendedWorkflows.length, 3);
   assert.ok(manifestEn.recommendedWorkflows.some((w) => w.id === 'chat_upload_to_studio_assembly'));
+  assert.equal(manifestEn.playbooks.length, 4);
+  assert.ok(manifestEn.playbooks.some((p) => p.id === 'appeal-dossier-assembly'));
+  assert.ok(manifestEn.playbooks.some((p) => p.id === 'privacy-public-release'));
   assert.ok(manifestEn.portalPresets.length >= 3);
-  assert.equal(manifestEn.methods.length, 41);
+  assert.equal(manifestEn.methods.length, 45);
+  assert.ok(manifestEn.methods.includes('getPlaybook(id?)'));
   assert.ok(manifestEn.methods.includes('addFiles(files)'));
   assert.ok(manifestEn.methods.includes('updateSource(sectionId, sourceId, patch)'));
   assert.ok(manifestEn.methods.includes('mergeSections(targetSectionId, sourceSectionIds)'));
+  assert.ok(manifestEn.methods.includes('extractSource(sectionId, sourceId)'));
+  assert.ok(
+    manifestEn.methods.includes(
+      'setSectionCloudLinks(sectionId, { showCloudPanel?, cloudIntro?, cloudLinks? })',
+    ),
+  );
   assert.ok(manifestEn.methods.includes('autoAssembleDossier(options?)'));
   assert.ok(manifestEn.methods.includes('compile({ mode?, autoFit? })'));
+  assert.ok(manifestEn.methods.includes('compileSingleSection(sectionId, { download? })'));
   assert.ok(manifestEn.methods.includes('compileDualBundle()'));
   assert.ok(manifestEn.methods.includes('compileMultiVolume(targetLimitKB?)'));
   assert.ok(manifestEn.methods.includes('exportReleaseZip()'));
@@ -50,6 +61,8 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
 
   const manifestRu = buildAgentCapabilityManifest('ru');
   assert.ok(manifestRu.portalPresets.some((p) => p.label.includes('Госдума')));
+  assert.equal(manifestRu.playbooks.length, 4);
+  assert.ok(manifestRu.playbooks[0].title.includes('Сборка'));
 });
 
 test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while stripping raw text and disk paths', () => {
