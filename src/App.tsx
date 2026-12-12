@@ -290,6 +290,10 @@ export default function App() {
   const stateRevisionRef = useRef(0);
   const isCompilingRef = useRef(isCompiling);
   isCompilingRef.current = isCompiling;
+  const setCompilingState = (next: boolean) => {
+    isCompilingRef.current = next;
+    setIsCompiling(next);
+  };
   const compileAbortControllerRef = useRef<AbortController | null>(null);
   const actionToastTimerRef = useRef<number | null>(null);
   const sectionsRef = useRef<SectionItem[]>(sections);
@@ -2504,7 +2508,7 @@ export default function App() {
     const startRev = stateRevisionRef.current;
     const controller = new AbortController();
     compileAbortControllerRef.current = controller;
-    setIsCompiling(true);
+    setCompilingState(true);
     setStatusTone('neutral');
     try {
       const templatePayload = activeSettings.embedTemplateInPdf
@@ -2618,7 +2622,7 @@ export default function App() {
       if (compileAbortControllerRef.current === controller) {
         compileAbortControllerRef.current = null;
       }
-      setIsCompiling(false);
+      setCompilingState(false);
     }
   };
 
@@ -2626,13 +2630,13 @@ export default function App() {
     skipInitialDiskRefresh: boolean,
     baseSettingsOverride?: CompilerSettings,
   ) => {
-    if (!hasActiveSources) return;
+    if (!sectionsRef.current.some((s) => isSectionCompilable(s))) return;
     const baseSettings = baseSettingsOverride || settings;
     const activeAudience = baseSettings.buildAudience ?? 'official';
     const activePlaceholders = baseSettings.insertPiiPlaceholders ?? true;
     const controller = new AbortController();
     compileAbortControllerRef.current = controller;
-    setIsCompiling(true);
+    setCompilingState(true);
     setStatusTone('neutral');
     const limitKB = baseSettings.targetLimitKB;
     const sectionsSnapshot = sectionsRef.current;
@@ -2741,12 +2745,12 @@ export default function App() {
       if (compileAbortControllerRef.current === controller) {
         compileAbortControllerRef.current = null;
       }
-      setIsCompiling(false);
+      setCompilingState(false);
     }
   };
 
   const handlePrimaryCompile = async () => {
-    if (!hasActiveSources || isCompiling) return;
+    if (!hasActiveSources || isCompilingRef.current) return;
     const mode = settings.compileMode ?? 'compressed';
     if (mode === 'uncompressed') {
       await runCompile(settings, false, true);
@@ -2774,7 +2778,7 @@ export default function App() {
   };
 
   const handleCompileDualBundle = async () => {
-    if (!hasActiveSources || isCompiling) {
+    if (!sectionsRef.current.some((s) => isSectionCompilable(s)) || isCompilingRef.current) {
       return {
         ok: false,
         error: t('Нет активных источников для сборки.', 'No active sources to compile.'),
@@ -2790,7 +2794,7 @@ export default function App() {
 
     const controller = new AbortController();
     compileAbortControllerRef.current = controller;
-    setIsCompiling(true);
+    setCompilingState(true);
     setDualBundle(null);
     setMultiVolume(null);
     setStatusTone('neutral');
@@ -3032,7 +3036,7 @@ export default function App() {
       if (compileAbortControllerRef.current === controller) {
         compileAbortControllerRef.current = null;
       }
-      setIsCompiling(false);
+      setCompilingState(false);
     }
   };
 
@@ -3227,7 +3231,7 @@ export default function App() {
 
     const controller = new AbortController();
     compileAbortControllerRef.current = controller;
-    setIsCompiling(true);
+    setCompilingState(true);
     setMultiVolume(null);
     setStatusTone('neutral');
 
@@ -3321,7 +3325,7 @@ export default function App() {
       if (compileAbortControllerRef.current === controller) {
         compileAbortControllerRef.current = null;
       }
-      setIsCompiling(false);
+      setCompilingState(false);
     }
   };
 
@@ -3423,7 +3427,7 @@ export default function App() {
     }
     const controller = new AbortController();
     compileAbortControllerRef.current = controller;
-    setIsCompiling(true);
+    setCompilingState(true);
     setStatusTone('neutral');
     try {
       const chapterChildTitles = isChapterDivider(sec)
@@ -3470,7 +3474,7 @@ export default function App() {
       if (compileAbortControllerRef.current === controller) {
         compileAbortControllerRef.current = null;
       }
-      setIsCompiling(false);
+      setCompilingState(false);
     }
   };
 
@@ -4331,7 +4335,7 @@ export default function App() {
       const activeLocale = localeRef.current;
       const controller = new AbortController();
       compileAbortControllerRef.current = controller;
-      setIsCompiling(true);
+      setCompilingState(true);
       setStatusTone('neutral');
       try {
         const chapterChildTitles = isChapterDivider(sec)
@@ -4387,7 +4391,7 @@ export default function App() {
         if (compileAbortControllerRef.current === controller) {
           compileAbortControllerRef.current = null;
         }
-        setIsCompiling(false);
+        setCompilingState(false);
       }
     },
     compileDualBundle: async () => handleCompileDualBundle(),
