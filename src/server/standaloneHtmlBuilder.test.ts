@@ -64,6 +64,10 @@ test('getStandaloneCompilerHtml produces a valid production-mode single-file HTM
   assert.ok(typeof assets.fontRegularBase64 === 'string' && assets.fontRegularBase64.length > 100_000);
   assert.ok(typeof assets.fontBoldBase64 === 'string' && assets.fontBoldBase64.length > 100_000);
   assert.ok(typeof assets.pdfWorkerBase64 === 'string' && assets.pdfWorkerBase64.length > 100_000);
+  const wasmMap = assets.pdfWasmBase64 as Record<string, unknown> | undefined;
+  assert.ok(wasmMap && typeof wasmMap === 'object', 'pdfWasmBase64 map must be embedded');
+  assert.ok(typeof wasmMap['jbig2.wasm'] === 'string' && wasmMap['jbig2.wasm'].length > 50_000);
+  assert.ok(typeof wasmMap['openjpeg.wasm'] === 'string' && wasmMap['openjpeg.wasm'].length > 100_000);
 
   // Verify the single-file offline studio bundles the interactive signature sheets & methodology
   assert.ok(

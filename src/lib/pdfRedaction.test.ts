@@ -6,18 +6,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyScopeToRedactionList,
+  clampRedactionZoom,
+  computeRedactionDisplayDimensions,
   computeRedactionsSignature,
   countRedactionsByScope,
   countTotalRedactions,
   formatRedactedStandaloneFileName,
   getRedactedPagesForAudience,
   getRedactionsForPage,
+  getUniformRedactionScope,
   isRedactionActiveForAudience,
   mapNormalizedRectToCanvasPixels,
   normalizeRedactionList,
   normalizeRedactionRect,
   normalizeRedactionScope,
   sanitizeRedactionsForPublicTemplate,
+  stepRedactionZoom,
 } from './pdfRedaction';
 
 test('normalizeRedactionRect normalizes reverse drag coordinates, scope, and rejects tiny clicks', () => {
@@ -226,3 +231,85 @@ test('formatRedactedStandaloneFileName produces clean portable PDF filenames', (
   );
   assert.equal(formatRedactedStandaloneFileName('', 'en'), 'document_REDACTED.pdf');
 });
+
+test('clampRedactionZoom and stepRedactionZoom clamp and step predictably across [0.5 .. 4.0]', () => {
+  assert.equal(clampRedactionZoom(Number.NaN), 1);
+  assert.equal(clampRedactionZoom(0), 1);
+  assert.equal(clampRedactionZoom(0.1), 0.5);
+  assert.equal(clampRedactionZoom(9.5), 4);
+  assert.equal(clampRedactionZoom(1.756), 1.76);
+
+  assert.equal(stepRedactionZoom(1, 'in'), 1.25);
+  assert.equal(stepRedactionZoom(1.25, 'in'), 1.5);
+  assert.equal(stepRedactionZoom(1.5, 'in'), 2);
+  assert.equal(stepRedactionZoom(4, 'in'), 4);
+
+  assert.equal(stepRedactionZoom(1, 'out'), 0.75);
+  assert.equal(stepRedactionZoom(0.75, 'out'), 0.5);
+  assert.equal(stepRedactionZoom(0.5, 'out'), 0.5);
+  // Stepping from an intermediate wheel zoom snaps cleanly to the next/prev preset
+  assert.equal(stepRedactionZoom(1.6, 'in'), 2);
+  assert.equal(stepRedactionZoom(1.6, 'out'), 1.5);
+});
+
+test('computeRedactionDisplayDimensions fits page cleanly and scales proportionally on zoom', () => {
+  const fit = computeRedactionDisplayDimensions({
+    naturalWidth: 1800,
+    naturalHeight: 2545,
+    viewportWidth: 900,
+    viewportHeight: 680,
+    zoomMode: 'fit',
+    zoomScale: 2.5, // ignored in fit mode
+  });
+  assert.equal(fit.percent, 100);
+  assert.equal(fit.displayWidth, fit.fitWidth);
+  assert.equal(fit.displayHeight, fit.fitHeight);
+  assert.ok(fit.displayHeight <= 680 - 32 + 1);
+  assert.ok(fit.displayWidth <= 900 - 32 + 1);
+
+  const zoomed = computeRedactionDisplayDimensions({
+    naturalWidth: 1800,
+    naturalHeight: 2545,
+    viewportWidth: 900,
+    viewportHeight: 680,
+    zoomMode: 'custom',
+    zoomScale: 2.5,
+  });
+  assert.equal(zoomed.percent, 250);
+  assert.equal(zoomed.displayWidth, Math.round(fit.fitWidth * 2.5));
+  assert.equal(zoomed.displayHeight, Math.round(fit.fitHeight * 2.5));
+
+  // Landscape scan fits by width cleanly
+  const landscapeFit = computeRedactionDisplayDimensions({
+    naturalWidth: 2400,
+    naturalHeight: 1600,
+    viewportWidth: 632,
+    viewportHeight: 700,
+    zoomMode: 'fit',
+    zoomScale: 1,
+  });
+  assert.equal(landscapeFit.displayWidth, 600);
+  assert.equal(landscapeFit.displayHeight, 400);
+});
+
+test('applyScopeToRedactionList and getUniformRedactionScope keep file-wide scope unified and detect mixed mode', () => {
+  const pub1 = normalizeRedactionRect({ id: 'a', page: 1, x1: 0.1, y1: 0.1, x2: 0.3, y2: 0.2 })!;
+  const pub2 = normalizeRedactionRect({ id: 'b', page: 2, x1: 0.2, y1: 0.2, x2: 0.4, y2: 0.3 })!;
+
+  assert.equal(getUniformRedactionScope([], 'public_only'), 'public_only');
+  assert.equal(getUniformRedactionScope([], 'all_builds'), 'all_builds');
+
+  assert.equal(getUniformRedactionScope([pub1, pub2], 'all_builds'), 'public_only');
+  const allBuilds = applyScopeToRedactionList([pub1, pub2], 'all_builds');
+  assert.equal(getUniformRedactionScope(allBuilds, 'public_only'), 'all_builds');
+  assert.equal(allBuilds.every((r) => isRedactionActiveForAudience(r, 'official')), true);
+
+  assert.equal(getUniformRedactionScope([pub1, allBuilds[1]], 'all_builds'), 'mixed');
+
+  const backToPub = applyScopeToRedactionList(allBuilds, 'public_only');
+  assert.equal(getUniformRedactionScope(backToPub, 'all_builds'), 'public_only');
+  assert.equal(backToPub.every((r) => r.scope === undefined), true);
+  assert.equal(backToPub.every((r) => !isRedactionActiveForAudience(r, 'official')), true);
+});
+
+

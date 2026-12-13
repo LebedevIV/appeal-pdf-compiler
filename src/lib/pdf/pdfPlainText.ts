@@ -3,17 +3,15 @@
  * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
  */
 
-import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
 import type { SectionItem } from '../../types/compiler';
 import { isChapterDivider } from '../compilerLogic';
 import { isHtmlFileName } from '../htmlPdfLayout';
 import { htmlToPortalPlainText, normalizePortalPlainText } from '../portalWebForm';
-import { initPdfJsWorker } from './pdfFonts';
+import { openPdfJsDocument } from './pdfFonts';
 
 export async function extractPdfBytesPlainText(bytes: Uint8Array): Promise<string> {
-  initPdfJsWorker();
-  const loadingTask = pdfjsLib.getDocument({ data: bytes.slice(0) });
+  const loadingTask = openPdfJsDocument(bytes);
   const pdf = await loadingTask.promise;
   try {
     const pages: string[] = [];

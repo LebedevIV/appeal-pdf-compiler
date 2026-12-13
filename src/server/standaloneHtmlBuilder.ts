@@ -22,7 +22,7 @@ interface CachedBundle {
 let cachedBundle: CachedBundle | null = null;
 let inFlightBuild: Promise<string> | null = null;
 
-const BUILDER_VERSION = 'v3-prod-jsx';
+const BUILDER_VERSION = 'v4-prod-jsx-wasm';
 
 async function computeSourceSignature(dirs: string[]): Promise<string> {
   let latestMtime = 0;
@@ -79,6 +79,14 @@ async function generateStandaloneHtmlInternal(): Promise<string> {
     PROJECT_ROOT,
     'node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
   );
+  const jbig2WasmPath = path.resolve(
+    PROJECT_ROOT,
+    'node_modules/pdfjs-dist/wasm/jbig2.wasm',
+  );
+  const openjpegWasmPath = path.resolve(
+    PROJECT_ROOT,
+    'node_modules/pdfjs-dist/wasm/openjpeg.wasm',
+  );
 
   // Force production NODE_ENV while Vite + @vitejs/plugin-react transform JSX so
   // react/jsx-runtime (jsx/jsxs) is emitted instead of dev-only jsxDEV.
@@ -88,42 +96,47 @@ async function generateStandaloneHtmlInternal(): Promise<string> {
   let fontRegBuf: Buffer;
   let fontBoldBuf: Buffer;
   let pdfWorkerBuf: Buffer;
+  let jbig2WasmBuf: Buffer;
+  let openjpegWasmBuf: Buffer;
   try {
-    [buildResult, fontRegBuf, fontBoldBuf, pdfWorkerBuf] = await Promise.all([
-      viteBuild({
-        configFile: false,
-        mode: 'production',
-        root: PROJECT_ROOT,
-        logLevel: 'silent',
-        define: {
-          'process.env.NODE_ENV': JSON.stringify('production'),
-        },
-        plugins: [react({ jsxRuntime: 'automatic' }), tailwindcss()],
-        resolve: {
-          alias: {
-            '@': PROJECT_ROOT,
+    [buildResult, fontRegBuf, fontBoldBuf, pdfWorkerBuf, jbig2WasmBuf, openjpegWasmBuf] =
+      await Promise.all([
+        viteBuild({
+          configFile: false,
+          mode: 'production',
+          root: PROJECT_ROOT,
+          logLevel: 'silent',
+          define: {
+            'process.env.NODE_ENV': JSON.stringify('production'),
           },
-        },
-        build: {
-          write: false,
-          cssCodeSplit: false,
-          sourcemap: false,
-          minify: true,
-          assetsInlineLimit: 0,
-          rolldownOptions: {
-            input: entryFile,
-            output: {
-              format: 'iife',
-              name: 'AppealPdfCompilerApp',
-              codeSplitting: false,
+          plugins: [react({ jsxRuntime: 'automatic' }), tailwindcss()],
+          resolve: {
+            alias: {
+              '@': PROJECT_ROOT,
             },
           },
-        },
-      }),
-      fs.readFile(fontRegPath),
-      fs.readFile(fontBoldPath),
-      fs.readFile(pdfWorkerPath),
-    ]);
+          build: {
+            write: false,
+            cssCodeSplit: false,
+            sourcemap: false,
+            minify: true,
+            assetsInlineLimit: 0,
+            rolldownOptions: {
+              input: entryFile,
+              output: {
+                format: 'iife',
+                name: 'AppealPdfCompilerApp',
+                codeSplitting: false,
+              },
+            },
+          },
+        }),
+        fs.readFile(fontRegPath),
+        fs.readFile(fontBoldPath),
+        fs.readFile(pdfWorkerPath),
+        fs.readFile(jbig2WasmPath),
+        fs.readFile(openjpegWasmPath),
+      ]);
   } finally {
     if (prevNodeEnv === undefined) {
       delete process.env.NODE_ENV;
@@ -166,6 +179,10 @@ async function generateStandaloneHtmlInternal(): Promise<string> {
     fontRegularBase64: fontRegBuf.toString('base64'),
     fontBoldBase64: fontBoldBuf.toString('base64'),
     pdfWorkerBase64: pdfWorkerBuf.toString('base64'),
+    pdfWasmBase64: {
+      'jbig2.wasm': jbig2WasmBuf.toString('base64'),
+      'openjpeg.wasm': openjpegWasmBuf.toString('base64'),
+    },
   });
 
   const combinedCss = escapeInlineStyle(cssParts.join('\n'));

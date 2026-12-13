@@ -458,6 +458,13 @@ async function createApp() {
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
+    const pdfjsRoot = path.resolve(__dirname, 'node_modules/pdfjs-dist');
+    for (const subDir of ['wasm', 'standard_fonts', 'cmaps', 'iccs'] as const) {
+      app.use(
+        `/pdfjs/${subDir}`,
+        express.static(path.join(pdfjsRoot, subDir), { maxAge: '1d' }),
+      );
+    }
     const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {

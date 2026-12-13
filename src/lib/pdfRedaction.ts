@@ -227,6 +227,39 @@ export function countRedactionsByScope(redactions: RedactionRect[] | undefined):
   };
 }
 
+/**
+ * Returns a new list with every redaction box updated to `scope`.
+ * Keeps `public_only` compact by omitting the optional `scope` field.
+ */
+export function applyScopeToRedactionList(
+  redactions: RedactionRect[],
+  scope: RedactionScope,
+): RedactionRect[] {
+  return redactions.map((r) => {
+    if (scope === 'all_builds') {
+      return { ...r, scope: 'all_builds' };
+    }
+    const copy = { ...r };
+    delete copy.scope;
+    return copy;
+  });
+}
+
+/**
+ * Summarizes whether all boxes on a source share a single scope (`public_only` or `all_builds`),
+ * are mixed (`mixed`), or fall back to `fallbackScope` when no boxes exist yet.
+ */
+export function getUniformRedactionScope(
+  redactions: RedactionRect[] | undefined,
+  fallbackScope: RedactionScope,
+): RedactionScope | 'mixed' {
+  const counts = countRedactionsByScope(redactions);
+  if (counts.total === 0) return fallbackScope;
+  if (counts.allBuilds === counts.total) return 'all_builds';
+  if (counts.publicOnly === counts.total) return 'public_only';
+  return 'mixed';
+}
+
 export function countSourceRedactions(source: Pick<SourceItem, 'redactions'>): number {
   return Array.isArray(source.redactions) ? source.redactions.length : 0;
 }
@@ -310,3 +343,83 @@ export function formatRedactedStandaloneFileName(
   }
   return `${stem}${suffix}.pdf`;
 }
+
+export const REDACTION_ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4] as const;
+export const MIN_REDACTION_ZOOM = 0.5;
+export const MAX_REDACTION_ZOOM = 4.0;
+
+export type RedactionZoomMode = 'fit' | 'custom';
+
+/**
+ * Clamps a redaction preview zoom multiplier safely to [0.5 .. 4.0],
+ * rounded to 2 decimal places.
+ */
+export function clampRedactionZoom(zoom: number): number {
+  if (!Number.isFinite(zoom) || zoom <= 0) return 1;
+  const clamped = Math.max(MIN_REDACTION_ZOOM, Math.min(MAX_REDACTION_ZOOM, zoom));
+  return Math.round(clamped * 100) / 100;
+}
+
+/**
+ * Steps the current zoom level up or down along the discrete REDACTION_ZOOM_STEPS ladder.
+ */
+export function stepRedactionZoom(currentZoom: number, direction: 'in' | 'out'): number {
+  const safe = clampRedactionZoom(currentZoom);
+  const eps = 0.015;
+  if (direction === 'in') {
+    for (const step of REDACTION_ZOOM_STEPS) {
+      if (step > safe + eps) return step;
+    }
+    return MAX_REDACTION_ZOOM;
+  }
+  for (let i = REDACTION_ZOOM_STEPS.length - 1; i >= 0; i--) {
+    const step = REDACTION_ZOOM_STEPS[i];
+    if (step < safe - eps) return step;
+  }
+  return MIN_REDACTION_ZOOM;
+}
+
+export interface RedactionDisplayDimensions {
+  fitWidth: number;
+  fitHeight: number;
+  displayWidth: number;
+  displayHeight: number;
+  /** Effective display zoom relative to Fit (100 = fits viewport cleanly). */
+  percent: number;
+}
+
+/**
+ * Computes deterministic CSS display width & height for the redaction canvas
+ * given its backing pixel size, available viewport box, and zoom state.
+ * `zoomScale = 1` corresponds cleanly to fitting the full page inside the viewport,
+ * so zooming to 150% / 200% / 300% / 400% always magnifies predictably from Fit.
+ */
+export function computeRedactionDisplayDimensions(input: {
+  naturalWidth: number;
+  naturalHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  zoomMode: RedactionZoomMode;
+  zoomScale: number;
+  paddingPx?: number;
+}): RedactionDisplayDimensions {
+  const natW = Math.max(1, Math.round(input.naturalWidth || 1));
+  const natH = Math.max(1, Math.round(input.naturalHeight || 1));
+  const pad = Math.max(0, Math.round(input.paddingPx ?? 32));
+  const availW = Math.max(180, Math.round((input.viewportWidth || 720) - pad));
+  const availH = Math.max(220, Math.round((input.viewportHeight || 560) - pad));
+
+  const fitScale = Math.min(availW / natW, availH / natH);
+  const fitWidth = Math.max(1, Math.round(natW * fitScale));
+  const fitHeight = Math.max(1, Math.round(natH * fitScale));
+
+  const effectiveZoom = input.zoomMode === 'fit' ? 1 : clampRedactionZoom(input.zoomScale);
+  return {
+    fitWidth,
+    fitHeight,
+    displayWidth: Math.max(1, Math.round(fitWidth * effectiveZoom)),
+    displayHeight: Math.max(1, Math.round(fitHeight * effectiveZoom)),
+    percent: Math.round(effectiveZoom * 100),
+  };
+}
+

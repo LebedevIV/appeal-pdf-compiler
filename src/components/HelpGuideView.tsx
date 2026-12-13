@@ -502,7 +502,11 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 </strong>{' '}
                 — in <em>Pro</em> mode, click <strong>Redact PII</strong> on any image or PDF page
                 to draw permanent black redaction boxes over phone numbers, home addresses, or
-                signatures. Choose per-box scope: <em>Public only</em> (amber — burned only in{' '}
+                signatures. Use <strong>Zoom</strong> (<code className="font-mono">+/-</code>,{' '}
+                <code className="font-mono">200%</code>/<code className="font-mono">300%</code>, or{' '}
+                <code className="font-mono">Ctrl+Wheel</code>) and the <strong>Pan</strong> tool (or
+                hold <code className="font-mono">Space+drag</code>) to aim accurately at fine print.
+                Choose per-box scope: <em>Public only</em> (amber — burned only in{' '}
                 <em>Public (No PII)</em> builds) or <em>All builds incl. Official</em> (red — burned
                 into both Official and Public PDFs). Use{' '}
                 <strong>Download Redacted PDF of this file</strong> to export a standalone clean
@@ -583,8 +587,12 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   Визуальная замазка (публичная или все сборки + отдельный PDF)
                 </strong>{' '}
                 — в <em>Профессиональном</em> режиме нажмите <strong>«Замазка ПДн»</strong> на любом
-                скане или PDF-странице, чтобы обвести домашний адрес, телефон или подпись. Выберите
-                область действия блока: <em>Только публичная</em> (янтарная рамка) или{' '}
+                скане или PDF-странице, чтобы обвести домашний адрес, телефон или подпись. Приближайте
+                мелкий текст кнопками масштаба (<code className="font-mono">+/-</code>,{' '}
+                <code className="font-mono">200%</code>/<code className="font-mono">300%</code> или{' '}
+                <code className="font-mono">Ctrl+колесо</code>) и перемещайте лист инструментом{' '}
+                <strong>«Рука»</strong> (или <code className="font-mono">Пробел+перетаскивание</code>).
+                Выберите область действия блока: <em>Только публичная</em> (янтарная рамка) или{' '}
                 <em>Все сборки, включая ведомство</em> (красная рамка — адрес скроется везде).
                 Кнопка <strong>«Скачать замазанный PDF этого файла»</strong> локально создаст чистый
                 отдельный файл для безопасной загрузки в облачное зеркало без изменения оригинала на

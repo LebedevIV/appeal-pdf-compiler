@@ -23,6 +23,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Mirrored all 4 civic `.agents/skills/` workflows (`appeal-dossier-assembly`, `privacy-public-release`, `rebuttal-second-wave`, `signature-sheets-campaign`) in bilingual `en`/`ru` directly inside the browser bundle and standalone offline `Appeal_Compiler_Local.html`, exposed via `getManifest().playbooks`, `api.getPlaybook(id?)`, and WebMCP `appeal_get_playbook` so browser AI chats have the exact same playbook guidance offline without disk access.
 - **Automated CI Parity & Playbook Drift Enforcement (`src/lib/repoSyncAudit.ts`, `scripts/verify-repo-sync.ts`)**:
   - Extended `npm run verify:sync` with two deterministic static guards: `api_webmcp_parity_gap` (fails CI if any method in `buildAgentCapabilityManifest().methods` is not wired to a WebMCP tool in `src/lib/webMcpBridge.ts`) and `embedded_playbook_drift` (fails CI if any embedded browser playbook ID in `src/lib/agentPlaybooks.ts` lacks a matching `.agents/skills/<id>/SKILL.md` folder).
+- **Precision Zoom & Pan in Visual Redaction Studio (`src/components/RedactionModal.tsx`, `src/lib/pdfRedaction.ts`)**:
+  - Added full zoom (`Fit`, `200%`, `300%`, `− / +` steps from `50%` to `400%`, cursor-anchored `Ctrl+Wheel`, keyboard `+`/`-`/`0`) and pan (`Hand` tool, `Space+drag`, middle-mouse drag) with automatic high-DPI backing re-render (`2400px` at `>= 200%`) so users can aim accurately at small addresses, signatures, and phone numbers.
+
+### Fixed
+- **Blank White Pages & Close Crash in Visual Redaction Modal (`src/lib/pdf/pdfFonts.ts`, `src/components/RedactionModal.tsx`, `server.ts`, `vite.config.ts`, `src/server/standaloneHtmlBuilder.ts`)**:
+  - Fixed two root causes of blank white pages when redacting PDFs: (1) served PDF.js v6 WASM/font/CMap assets (`/pdfjs/*`, including `jbig2.wasm` and `openjpeg.wasm` for scanned government/MFC PDFs) in dev, production, PWA cache, and embedded inside the 100%-offline `Appeal_Compiler_Local.html` via a custom `BinaryDataFactory`; (2) decoupled overlay redraws from PDF page rendering and properly cancelled superseded render tasks so switching scope or dragging boxes never cancels page rasterization.
+  - Fixed a PDF.js v6 cleanup crash on modal close (`loadingTask.destroy()` instead of the removed `PDFDocumentProxy.destroy()`).
 
 ## [6.7.0] - 2026-12-12
 

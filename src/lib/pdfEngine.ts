@@ -113,6 +113,7 @@ import {
   getEmbeddedCyrillicFonts,
   initPdfJsWorker,
   measureFontWidth,
+  openPdfJsDocument,
   safeDrawText,
   sanitizeForPdfFont,
   throwIfAborted,
@@ -435,7 +436,7 @@ async function probePdfBufferMetadata(buffer: ArrayBuffer): Promise<{
   let scanSuggestion: SourceItem['scanSuggestion'];
 
   try {
-    const doc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+    const doc = await openPdfJsDocument(buffer).promise;
     pageCount = Math.max(1, doc.numPages);
     const inspectCount = Math.min(doc.numPages, 5);
     const seen = new Set<'portrait' | 'landscape'>();
@@ -1619,7 +1620,7 @@ async function ensureSourcePrepared(
 
   if (src.kind === 'file') {
     if (!src.file) return;
-    if (!src.cache.rawBuffer) {
+    if (!src.cache.rawBuffer || src.cache.rawBuffer.byteLength === 0) {
       src.cache.rawBuffer = await src.file.arrayBuffer();
     }
   } else if (src.kind === 'web_doc') {
@@ -1730,9 +1731,7 @@ async function ensureSourcePrepared(
 
   if (src.fileType === 'pdf' && src.cache.rawBuffer) {
     if (!src.cache.pdfJsDoc) {
-      src.cache.pdfJsDoc = await pdfjsLib.getDocument({
-        data: src.cache.rawBuffer.slice(0),
-      }).promise;
+      src.cache.pdfJsDoc = await openPdfJsDocument(src.cache.rawBuffer).promise;
     }
     const pdfDocProxy = src.cache.pdfJsDoc as pdfjsLib.PDFDocumentProxy;
     const maxP = pdfDocProxy.numPages;
@@ -3266,11 +3265,14 @@ export async function compileStandaloneRedactedSourcePdf(params: {
   let redactedPagesCount = 0;
 
   if (source.fileType === 'pdf') {
-    let rawBuf = source.cache.rawBuffer;
+    let rawBuf =
+      source.cache.rawBuffer && source.cache.rawBuffer.byteLength > 0
+        ? source.cache.rawBuffer
+        : null;
     if (!rawBuf && source.file) {
       rawBuf = await source.file.arrayBuffer();
     }
-    if (!rawBuf) {
+    if (!rawBuf || rawBuf.byteLength === 0) {
       throw new Error(
         isEn
           ? 'PDF bytes are unavailable — attach the original file from disk first.'
@@ -3279,7 +3281,7 @@ export async function compileStandaloneRedactedSourcePdf(params: {
     }
 
     const srcPdf = await PDFDocument.load(rawBuf, { ignoreEncryption: true });
-    const pdfDocProxy = await pdfjsLib.getDocument({ data: rawBuf.slice(0) }).promise;
+    const pdfDocProxy = await openPdfJsDocument(rawBuf).promise;
     const totalSrcPages = pdfDocProxy.numPages;
 
     type StandaloneStep =

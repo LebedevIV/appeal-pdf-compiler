@@ -1,6 +1,6 @@
 ---
 name: repo-release-workflow
-description: Execute the engineering verification, bilingual RU/EN i18n parity check, standalone offline HTML validation, sandbox attachment audit, and version release workflow for contributors and coding agents working on the Appeal PDF Compiler repository. Use when preparing a pull request, adding new modules or portal presets, bumping package.json / CHANGELOG.md, or verifying a release before commit. Triggers - "release workflow", "prepare release", "pre-PR check", "bump version", "выпуск релиза", "проверка перед PR", "подготовить релиз".
+description: Execute the engineering verification, bilingual RU/EN i18n parity check, standalone offline HTML validation, sandbox attachment audit, version release workflow, and GitHub/GitVerse Release Notes formatting for contributors and coding agents working on the Appeal PDF Compiler repository. Use when preparing a pull request, adding new modules or portal presets, bumping package.json / CHANGELOG.md, drafting release title/notes, or verifying a release before commit. Triggers - "release workflow", "prepare release", "release notes", "pre-PR check", "bump version", "выпуск релиза", "релиз-ноты", "проверка перед PR", "подготовить релиз".
 license: MIT
 metadata:
   author: Lebedev Igor Viktorovich + Gemini
@@ -58,11 +58,44 @@ Before finalizing any PR or release, match what changed and update **every** lin
 5. **Audit AI IDE / Sandbox Service Folders (Zero PII Leaks)**
    - Inspect and remove stray unreferenced files in `public/assets/aistudio/`, `.aistudio/`, and `.playwright-cli/` before running the final build so user attachments never leak into `dist/` or Git history (`npm run verify:sync` enforces this automatically).
 
-6. **Bump Version & Run Full Verification Gate**
+6. **Bump Version, Draft Release Notes & Run Full Verification Gate**
    - For user-facing releases, bump `"version"` in `package.json` (via targeted edit) and add a `## [x.y.z] - YYYY-MM-DD` entry to `CHANGELOG.md`.
-   - For GitHub/GitVerse release descriptions, lead with **English** and place the **Russian** translation in a collapsible `<details><summary>` block at the top (avoid `#`-anchor links inside GitHub Release bodies).
+   - Draft the GitHub / GitVerse Release Tag, Title, and Release Notes strictly following the **GitHub & GitVerse Release Notes Standard** below.
    - Run `npm run check` (`lint` + `test` + `verify:headers` + `verify:sync` + `build`) and confirm exit code `0`.
    - Optionally run `npm run test:e2e` for live HTTP, PWA manifest, SSRF, and offline HTML smoke coverage.
+
+## GitHub & GitVerse Release Notes Standard
+
+Whenever drafting or updating Release Notes for a new version tag (`vX.Y.Z`):
+
+1. **Tag & Title**:
+   - Tag must match `package.json` `"version"` prefixed with `v` (e.g., `v6.8.0`).
+   - Title format: `vX.Y.Z — Concise English Feature Summary` (optionally provide a Russian title variant for GitVerse).
+2. **Bilingual Structure (SEO + UX Best Practice)**:
+   - Place the **Russian** translation **first, at the very top** inside a collapsed `<details>` block, followed immediately by the **expanded English** release notes below it.
+   - **Keyword-rich `<summary>`**: Never use a bare `"Click to expand"` label — put the key Russian release highlights right inside `<summary><strong>🇷🇺 Описание релиза на русском — … (нажмите, чтобы развернуть)</strong></summary>` so search snippets, RSS/Atom feeds, and social previews remain informative while Google/Yandex still fully index all DOM text inside `<details>`.
+   - **Strict Markdown spacing**: Always leave a **blank line** immediately after `</summary>` and before `</details>` so GitHub and GitVerse Markdown parsers render inner headings, lists, and inline code reliably. Never place Markdown `#` headings inside `<summary>`.
+   - **No `#`-anchor links**: Never use in-page `#section` anchor links inside GitHub/GitVerse Release bodies (they break on release list pages); link to repository files like ``[`CHANGELOG.md`](./CHANGELOG.md)`` instead.
+3. **Standalone Offline HTML Asset Reminder**:
+   - Remind the maintainer to attach a freshly exported **`Appeal_Compiler_Local.html`** (via the header **Local HTML** / **Локальный HTML** button) to the release assets so users can run the new version immediately offline without cloning the repo.
+
+### Reference Skeleton
+
+```markdown
+<details>
+<summary><strong>🇷🇺 Описание релиза на русском — &lt;ключевые фичи релиза&gt; (нажмите, чтобы развернуть)</strong></summary>
+
+### Главное в релизе `vX.Y.Z`
+- **...**: ...
+
+</details>
+
+### Highlights
+- **...**: ...
+
+### Full Changelog
+See [`CHANGELOG.md`](./CHANGELOG.md) for the complete version history.
+```
 
 ## References
 

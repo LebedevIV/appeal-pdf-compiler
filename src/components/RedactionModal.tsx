@@ -3,33 +3,48 @@
  * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type * as pdfjsLib from 'pdfjs-dist';
 import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   Download,
   Eraser,
   Eye,
   EyeOff,
+  Hand,
+  HelpCircle,
   Loader2,
   Lock,
+  Maximize2,
   RotateCcw,
   ShieldAlert,
   Trash2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { RedactionRect, RedactionScope, SourceItem } from '../types/compiler';
 import { useLocale } from '../i18n/LocaleContext';
 import {
+  MAX_REDACTION_ZOOM,
+  MIN_REDACTION_ZOOM,
+  type RedactionZoomMode,
+  applyScopeToRedactionList,
+  clampRedactionZoom,
+  computeRedactionDisplayDimensions,
   countRedactionsByScope,
   getRedactionsForPage,
+  getUniformRedactionScope,
   mapNormalizedRectToCanvasPixels,
   normalizeRedactionRect,
   normalizeRedactionScope,
+  stepRedactionZoom,
 } from '../lib/pdfRedaction';
 import { loadImageFromFile, rotateCanvasClockwise } from '../lib/pdf/pdfRasterUtils';
+import { openPdfJsDocument } from '../lib/pdf/pdfFonts';
 import { normalizePageRotation } from '../lib/compilerLogic';
 import {
   compileStandaloneRedactedSourcePdf,
@@ -45,6 +60,35 @@ interface RedactionModalProps {
   onSave: (redactions: RedactionRect[]) => void;
 }
 
+type EditorToolMode = 'draw' | 'pan';
+
+/**
+ * Safely releases PDF.js v6 worker resources without throwing across minor/major API changes.
+ * In pdfjs-dist v6, `PDFDocumentProxy` exposes cleanup via `doc.loadingTask.destroy()`.
+ */
+function disposePdfJsDoc(doc: pdfjsLib.PDFDocumentProxy | null): void {
+  if (!doc) return;
+  try {
+    const withTask = doc as unknown as {
+      loadingTask?: { destroy?: () => Promise<void> };
+      destroy?: () => Promise<void>;
+    };
+    if (withTask.loadingTask && typeof withTask.loadingTask.destroy === 'function') {
+      void withTask.loadingTask.destroy().catch(() => {});
+      return;
+    }
+    if (typeof withTask.destroy === 'function') {
+      void withTask.destroy().catch(() => {});
+      return;
+    }
+    if (typeof doc.cleanup === 'function') {
+      void doc.cleanup().catch(() => {});
+    }
+  } catch {
+    // Ignore cleanup errors during modal close/unmount
+  }
+}
+
 export const RedactionModal: React.FC<RedactionModalProps> = ({
   isOpen,
   sectionTitle,
@@ -56,6 +100,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
   const { locale, t } = useLocale();
   const [draftRects, setDraftRects] = useState<RedactionRect[]>([]);
   const [activeScope, setActiveScope] = useState<RedactionScope>('public_only');
+  const [showScopeHelp, setShowScopeHelp] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [isLoadingPage, setIsLoadingPage] = useState(false);
@@ -73,11 +118,39 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     y2: number;
   } | null>(null);
 
+  // Zoom & Pan state
+  const [zoomMode, setZoomMode] = useState<RedactionZoomMode>('fit');
+  const [zoomScale, setZoomScale] = useState(1);
+  const [toolMode, setToolMode] = useState<EditorToolMode>('draw');
+  const [spacePressed, setSpacePressed] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
+    width: 820,
+    height: 600,
+  });
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const baseImageCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
+  const pdfDocSourceIdRef = useRef<number | null>(null);
+  const activeRenderTaskRef = useRef<pdfjsLib.RenderTask | null>(null);
+  const renderedTargetWidthRef = useRef<number>(0);
+  const panOriginRef = useRef<{
+    clientX: number;
+    clientY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
+  const pendingScrollAnchorRef = useRef<{
+    normX: number;
+    normY: number;
+    clientOffsetX: number;
+    clientOffsetY: number;
+  } | null>(null);
 
-  // Sync draft redactions when modal opens for a source
+  // Sync draft redactions & reset zoom when modal opens for a source
   useEffect(() => {
     if (!isOpen || !source) return;
     const initial = (source.redactions || []).map((r) => ({ ...r }));
@@ -86,29 +159,216 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     setActiveScope(
       counts.total > 0 && counts.allBuilds === counts.total ? 'all_builds' : 'public_only',
     );
+    setShowScopeHelp(false);
     setCurrentPage(1);
     setTotalPages(1);
     setLoadError('');
     setExportFeedback(null);
     setIsExportingPdf(false);
     setDragState(null);
-    pdfDocRef.current = null;
+    setZoomMode('fit');
+    setZoomScale(1);
+    setToolMode('draw');
+    setSpacePressed(false);
+    setIsPanning(false);
+    setNaturalSize(null);
+    baseImageCanvasRef.current = null;
+    renderedTargetWidthRef.current = 0;
+
+    if (pdfDocSourceIdRef.current !== source.id) {
+      const prevDoc = pdfDocRef.current;
+      pdfDocRef.current = null;
+      pdfDocSourceIdRef.current = source.id;
+      disposePdfJsDoc(prevDoc);
+    }
   }, [isOpen, source]);
 
-  // Close on Escape
+  // Clean up PDF.js document proxy when modal closes or unmounts
+  useEffect(() => {
+    if (isOpen) return;
+    if (activeRenderTaskRef.current) {
+      try {
+        activeRenderTaskRef.current.cancel();
+      } catch {
+        // Ignore cancellation error
+      }
+      activeRenderTaskRef.current = null;
+    }
+    const prevDoc = pdfDocRef.current;
+    pdfDocRef.current = null;
+    pdfDocSourceIdRef.current = null;
+    baseImageCanvasRef.current = null;
+    disposePdfJsDoc(prevDoc);
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (activeRenderTaskRef.current) {
+        try {
+          activeRenderTaskRef.current.cancel();
+        } catch {
+          // Ignore cancellation error
+        }
+        activeRenderTaskRef.current = null;
+      }
+      disposePdfJsDoc(pdfDocRef.current);
+      pdfDocRef.current = null;
+    };
+  }, []);
+
+  // Measure the scrollable canvas viewport for responsive Fit-to-View & zoom calculations
   useEffect(() => {
     if (!isOpen) return;
+    const el = viewportRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setViewportSize({
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(measure);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [isOpen]);
+
+  const applyZoom = useCallback(
+    (
+      nextMode: RedactionZoomMode,
+      nextScale: number,
+      anchor?: { clientX: number; clientY: number },
+    ) => {
+      const clamped = nextMode === 'fit' ? 1 : clampRedactionZoom(nextScale);
+      const viewportEl = viewportRef.current;
+      const canvasEl = canvasRef.current;
+      if (anchor && viewportEl && canvasEl) {
+        const cRect = canvasEl.getBoundingClientRect();
+        const vRect = viewportEl.getBoundingClientRect();
+        if (cRect.width > 1 && cRect.height > 1) {
+          pendingScrollAnchorRef.current = {
+            normX: Math.max(0, Math.min(1, (anchor.clientX - cRect.left) / cRect.width)),
+            normY: Math.max(0, Math.min(1, (anchor.clientY - cRect.top) / cRect.height)),
+            clientOffsetX: anchor.clientX - vRect.left,
+            clientOffsetY: anchor.clientY - vRect.top,
+          };
+        }
+      } else if (nextMode === 'fit' && viewportEl) {
+        pendingScrollAnchorRef.current = null;
+        viewportEl.scrollTo({ left: 0, top: 0 });
+      }
+      setZoomMode(nextMode);
+      setZoomScale(clamped);
+    },
+    [],
+  );
+
+  const handleZoomIn = useCallback(() => {
+    const next = stepRedactionZoom(zoomMode === 'fit' ? 1 : zoomScale, 'in');
+    applyZoom('custom', next);
+  }, [applyZoom, zoomMode, zoomScale]);
+
+  const handleZoomOut = useCallback(() => {
+    const next = stepRedactionZoom(zoomMode === 'fit' ? 1 : zoomScale, 'out');
+    applyZoom(Math.abs(next - 1) < 0.01 ? 'fit' : 'custom', next);
+  }, [applyZoom, zoomMode, zoomScale]);
+
+  const handleZoomReset = useCallback(() => {
+    applyZoom('fit', 1);
+  }, [applyZoom]);
+
+  const handleUndoPage = useCallback(() => {
+    setDraftRects((prev) => {
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].page === currentPage) {
+          return prev.filter((_, idx) => idx !== i);
+        }
+      }
+      return prev;
+    });
+    setExportFeedback(null);
+  }, [currentPage]);
+
+  // Keyboard shortcuts: Escape close, +/- zoom, 0 fit, Space hold to pan, Ctrl+Z undo
+  useEffect(() => {
+    if (!isOpen) return;
+    const isEditableTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (isEditableTarget(e.target)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setSpacePressed(true);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndoPage();
+        return;
+      }
+      if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        handleZoomIn();
+      } else if (e.key === '-' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        handleZoomOut();
+      } else if (e.key === '0' || e.code === 'Numpad0') {
+        e.preventDefault();
+        handleZoomReset();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setSpacePressed(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [isOpen, onClose, handleZoomIn, handleZoomOut, handleZoomReset, handleUndoPage]);
+
+  // Ctrl/Cmd + Wheel zoom (anchored to cursor position inside the scrollable viewport)
+  useEffect(() => {
+    if (!isOpen) return;
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const baseZoom = zoomMode === 'fit' ? 1 : zoomScale;
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      const next = clampRedactionZoom(baseZoom * factor);
+      applyZoom('custom', next, { clientX: e.clientX, clientY: e.clientY });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [isOpen, zoomMode, zoomScale, applyZoom]);
+
+  const effectiveDisplayScale = zoomMode === 'fit' ? 1 : zoomScale;
 
   const redrawOverlay = useCallback(() => {
     const target = canvasRef.current;
     const base = baseImageCanvasRef.current;
-    if (!target || !base) return;
+    if (!target || !base || base.width <= 0 || base.height <= 0) return;
     if (target.width !== base.width || target.height !== base.height) {
       target.width = base.width;
       target.height = base.height;
@@ -117,6 +377,11 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     if (!ctx) return;
     ctx.clearRect(0, 0, target.width, target.height);
     ctx.drawImage(base, 0, 0);
+
+    // Keep borders & badges crisp and non-obstructive even at 300%-400% zoom
+    const invZoom = 1 / Math.max(1, effectiveDisplayScale);
+    const strokePx = Math.max(1.25, Math.round((target.width / 520) * invZoom * 10) / 10);
+    const badgeSize = Math.max(12, Math.round((target.width / 58) * Math.max(0.45, invZoom)));
 
     const pageRects = getRedactionsForPage(draftRects, currentPage);
     for (let idx = 0; idx < pageRects.length; idx++) {
@@ -130,11 +395,10 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
           : 'rgba(15, 23, 42, 0.55)';
       ctx.fillRect(px.x, px.y, px.w, px.h);
       ctx.strokeStyle = isAllBuilds ? '#dc2626' : previewOpaque ? '#f59e0b' : '#ef4444';
-      ctx.lineWidth = Math.max(1.5, Math.round(target.width / 450));
+      ctx.lineWidth = strokePx;
       ctx.strokeRect(px.x + 0.5, px.y + 0.5, Math.max(1, px.w - 1), Math.max(1, px.h - 1));
 
       // Draw tiny box index badge (red for all_builds, amber for public_only)
-      const badgeSize = Math.max(14, Math.round(target.width / 52));
       const badgeText = isAllBuilds ? `${idx + 1}!` : String(idx + 1);
       const badgeW = badgeSize * (isAllBuilds ? 1.75 : 1.4);
       ctx.fillStyle = isAllBuilds ? '#dc2626' : '#f59e0b';
@@ -156,99 +420,170 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       if (preview) {
         const px = mapNormalizedRectToCanvasPixels(preview, target.width, target.height, 0);
         ctx.fillStyle =
-          activeScope === 'all_builds' ? 'rgba(220, 38, 38, 0.35)' : 'rgba(245, 158, 11, 0.35)';
+          activeScope === 'all_builds' ? 'rgba(220, 38, 38, 0.32)' : 'rgba(245, 158, 11, 0.32)';
         ctx.fillRect(px.x, px.y, px.w, px.h);
-        ctx.setLineDash([6, 4]);
+        ctx.setLineDash([Math.max(4, Math.round(6 * invZoom)), Math.max(3, Math.round(4 * invZoom))]);
         ctx.strokeStyle = activeScope === 'all_builds' ? '#dc2626' : '#d97706';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = Math.max(1.5, strokePx * 1.15);
         ctx.strokeRect(px.x, px.y, px.w, px.h);
         ctx.setLineDash([]);
       }
     }
-  }, [activeScope, currentPage, draftRects, dragState, previewOpaque]);
+  }, [activeScope, currentPage, draftRects, dragState, effectiveDisplayScale, previewOpaque]);
 
-  // Render image or PDF page onto offscreen base canvas
+  // Keep latest redrawOverlay & locale in refs so the expensive PDF/image page-rendering
+  // effect NEVER re-runs when dragging boxes, toggling scope, or toggling preview opacity!
+  const redrawOverlayRef = useRef(redrawOverlay);
+  redrawOverlayRef.current = redrawOverlay;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+
+  // Higher backing resolution when zoomed >= 200% so small address lines stay razor-sharp
+  const desiredPdfRenderWidth = effectiveDisplayScale >= 2 ? 2400 : 1650;
+
+  // Render image or PDF page onto offscreen base canvas ONLY when source, page, or quality tier changes
   useEffect(() => {
     if (!isOpen || !source) return;
     let cancelled = false;
+    const isUpgradeOnly =
+      baseImageCanvasRef.current !== null &&
+      renderedTargetWidthRef.current > 0 &&
+      renderedTargetWidthRef.current < desiredPdfRenderWidth;
 
     const renderPage = async () => {
-      setIsLoadingPage(true);
+      if (!isUpgradeOnly) {
+        setIsLoadingPage(true);
+      }
       setLoadError('');
+      const isEn = localeRef.current === 'en';
+
       try {
+        // Cancel any previously running PDF.js page render before starting a new one
+        if (activeRenderTaskRef.current) {
+          try {
+            activeRenderTaskRef.current.cancel();
+          } catch {
+            // Ignore cancel error
+          }
+          activeRenderTaskRef.current = null;
+        }
+
         const rot = normalizePageRotation(source.rotation);
         if (source.fileType === 'image') {
+          if (isUpgradeOnly && baseImageCanvasRef.current) {
+            return;
+          }
           if (!source.file) {
             throw new Error(
-              t(
-                'Файл изображения не подключён — сначала выберите файл с диска.',
-                'Image file is not loaded — attach the file from disk first.',
-              ),
+              isEn
+                ? 'Image file is not loaded — attach the file from disk first.'
+                : 'Файл изображения не подключён — сначала выберите файл с диска.',
             );
           }
           const img = await loadImageFromFile(source.file);
           if (cancelled) return;
-          const maxW = 1100;
-          const scale = img.width > maxW ? maxW / img.width : 1;
+          const natW = img.naturalWidth || img.width;
+          const natH = img.naturalHeight || img.height;
+          const maxSide = 2400;
+          const scale = Math.max(natW, natH) > maxSide ? maxSide / Math.max(natW, natH) : 1;
           const raw = document.createElement('canvas');
-          raw.width = Math.max(1, Math.round(img.width * scale));
-          raw.height = Math.max(1, Math.round(img.height * scale));
-          const ctx = raw.getContext('2d')!;
+          raw.width = Math.max(1, Math.round(natW * scale));
+          raw.height = Math.max(1, Math.round(natH * scale));
+          const ctx = raw.getContext('2d');
+          if (!ctx) {
+            throw new Error(isEn ? 'Canvas 2D context is unavailable.' : 'Контекст Canvas 2D недоступен.');
+          }
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, raw.width, raw.height);
           ctx.drawImage(img, 0, 0, raw.width, raw.height);
-          baseImageCanvasRef.current = rotateCanvasClockwise(raw, rot);
+          const rotated = rotateCanvasClockwise(raw, rot);
+          baseImageCanvasRef.current = rotated;
+          renderedTargetWidthRef.current = Math.max(rotated.width, rotated.height);
+          setNaturalSize({ width: rotated.width, height: rotated.height });
           setTotalPages(1);
         } else if (source.fileType === 'pdf') {
           let docProxy = pdfDocRef.current;
-          if (!docProxy) {
-            let rawBuf = source.cache.rawBuffer;
+          if (!docProxy || pdfDocSourceIdRef.current !== source.id) {
+            let rawBuf =
+              source.cache.rawBuffer && source.cache.rawBuffer.byteLength > 0
+                ? source.cache.rawBuffer
+                : null;
             if (!rawBuf && source.file) {
               rawBuf = await source.file.arrayBuffer();
             }
-            if (!rawBuf) {
+            if (!rawBuf || rawBuf.byteLength === 0) {
               throw new Error(
-                t(
-                  'PDF-файл не подключён — выберите оригинал с диска или обновите веб-документ.',
-                  'PDF file bytes are unavailable — attach the file or refresh the web document first.',
-                ),
+                isEn
+                  ? 'PDF file bytes are unavailable — attach the file or refresh the web document first.'
+                  : 'PDF-файл не подключён — выберите оригинал с диска или обновите веб-документ.',
               );
             }
-            docProxy = await pdfjsLib.getDocument({ data: rawBuf.slice(0) }).promise;
-            if (cancelled) return;
+            const loadingTask = openPdfJsDocument(rawBuf);
+            docProxy = await loadingTask.promise;
+            if (cancelled) {
+              disposePdfJsDoc(docProxy);
+              return;
+            }
             pdfDocRef.current = docProxy;
+            pdfDocSourceIdRef.current = source.id;
           }
+
           const numPages = docProxy.numPages;
           setTotalPages(numPages);
           const safePage = Math.max(1, Math.min(numPages, currentPage));
           const page = await docProxy.getPage(safePage);
+          if (cancelled) return;
           const vp1 = page.getViewport({ scale: 1.0 });
-          const scale = Math.min(2.0, 1100 / Math.max(1, vp1.width));
+          const scale = Math.min(3.5, Math.max(1.25, desiredPdfRenderWidth / Math.max(1, vp1.width)));
           const vp = page.getViewport({ scale });
           const raw = document.createElement('canvas');
           raw.width = Math.max(1, Math.floor(vp.width));
           raw.height = Math.max(1, Math.floor(vp.height));
-          const ctx = raw.getContext('2d')!;
+          const ctx = raw.getContext('2d');
+          if (!ctx) {
+            throw new Error(isEn ? 'Canvas 2D context is unavailable.' : 'Контекст Canvas 2D недоступен.');
+          }
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, raw.width, raw.height);
-          await page.render({ canvasContext: ctx, viewport: vp, canvas: raw }).promise;
+          const renderTask = page.render({ canvasContext: ctx, viewport: vp, canvas: raw });
+          activeRenderTaskRef.current = renderTask;
+          try {
+            await renderTask.promise;
+          } catch (renderErr) {
+            if (
+              cancelled ||
+              (renderErr instanceof Error && renderErr.name === 'RenderingCancelledException')
+            ) {
+              return;
+            }
+            throw renderErr;
+          } finally {
+            if (activeRenderTaskRef.current === renderTask) {
+              activeRenderTaskRef.current = null;
+            }
+          }
           if (cancelled) return;
-          baseImageCanvasRef.current = rotateCanvasClockwise(raw, rot);
+          const rotated = rotateCanvasClockwise(raw, rot);
+          baseImageCanvasRef.current = rotated;
+          renderedTargetWidthRef.current = desiredPdfRenderWidth;
+          setNaturalSize({ width: rotated.width, height: rotated.height });
         } else {
           throw new Error(
-            t(
-              'Визуальная замазка поддерживается для изображений и PDF-страниц.',
-              'Visual redaction is supported for images and PDF pages.',
-            ),
+            isEn
+              ? 'Visual redaction is supported for images and PDF pages.'
+              : 'Визуальная замазка поддерживается для изображений и PDF-страниц.',
           );
         }
-        redrawOverlay();
+
+        redrawOverlayRef.current();
       } catch (err) {
         if (!cancelled) {
           setLoadError(
             err instanceof Error
               ? err.message
-              : t('Не удалось отобразить страницу для замазки.', 'Failed to render page preview.'),
+              : isEn
+                ? 'Failed to render page preview.'
+                : 'Не удалось отобразить страницу для замазки.',
           );
         }
       } finally {
@@ -259,14 +594,63 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     void renderPage();
     return () => {
       cancelled = true;
+      if (activeRenderTaskRef.current) {
+        try {
+          activeRenderTaskRef.current.cancel();
+        } catch {
+          // Ignore cancel error
+        }
+        activeRenderTaskRef.current = null;
+      }
     };
-  }, [isOpen, source, currentPage, t, redrawOverlay]);
+  }, [isOpen, source, currentPage, desiredPdfRenderWidth]);
 
+  // Reset renderedTargetWidth when switching page so page switches always show loader & re-render
+  useEffect(() => {
+    renderedTargetWidthRef.current = 0;
+  }, [source, currentPage]);
+
+  // Fast 60fps overlay redraw whenever boxes, drag preview, opacity, or zoom changes
   useEffect(() => {
     redrawOverlay();
-  }, [redrawOverlay]);
+  }, [redrawOverlay, naturalSize]);
+
+  // Compute responsive CSS dimensions for the canvas at current zoom level
+  const displayDims = naturalSize
+    ? computeRedactionDisplayDimensions({
+        naturalWidth: naturalSize.width,
+        naturalHeight: naturalSize.height,
+        viewportWidth: viewportSize.width,
+        viewportHeight: viewportSize.height,
+        zoomMode,
+        zoomScale,
+        paddingPx: 32,
+      })
+    : null;
+
+  // Keep cursor-anchored scroll position stable after wheel zoom resizes the canvas
+  useLayoutEffect(() => {
+    const anchor = pendingScrollAnchorRef.current;
+    const viewportEl = viewportRef.current;
+    const canvasEl = canvasRef.current;
+    if (!anchor || !viewportEl || !canvasEl || !displayDims) return;
+    pendingScrollAnchorRef.current = null;
+
+    const canvasOffsetLeft = canvasEl.offsetLeft;
+    const canvasOffsetTop = canvasEl.offsetTop;
+    const targetScrollLeft =
+      canvasOffsetLeft + anchor.normX * displayDims.displayWidth - anchor.clientOffsetX;
+    const targetScrollTop =
+      canvasOffsetTop + anchor.normY * displayDims.displayHeight - anchor.clientOffsetY;
+    viewportEl.scrollTo({
+      left: Math.max(0, targetScrollLeft),
+      top: Math.max(0, targetScrollTop),
+    });
+  }, [displayDims]);
 
   if (!isOpen || !source) return null;
+
+  const isPanActive = toolMode === 'pan' || spacePressed;
 
   const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -282,18 +666,52 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (isLoadingPage || loadError) return;
+    // Middle-mouse button OR Hand tool OR Space-held -> pan the zoomed viewport
+    if (e.button === 1 || (e.button === 0 && isPanActive)) {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      panOriginRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        scrollLeft: vp.scrollLeft,
+        scrollTop: vp.scrollTop,
+      };
+      setIsPanning(true);
+      return;
+    }
+    if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = getNormalizedPoint(e);
     setDragState({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (panOriginRef.current) {
+      const vp = viewportRef.current;
+      if (vp) {
+        const dx = e.clientX - panOriginRef.current.clientX;
+        const dy = e.clientY - panOriginRef.current.clientY;
+        vp.scrollLeft = panOriginRef.current.scrollLeft - dx;
+        vp.scrollTop = panOriginRef.current.scrollTop - dy;
+      }
+      return;
+    }
     if (!dragState) return;
     const pt = getNormalizedPoint(e);
     setDragState((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
   };
 
   const finishDrag = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    if (panOriginRef.current) {
+      if (e && e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      panOriginRef.current = null;
+      setIsPanning(false);
+      return;
+    }
     if (!dragState) return;
     if (e && e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -315,20 +733,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
 
   const pageRects = getRedactionsForPage(draftRects, currentPage);
   const scopeCounts = countRedactionsByScope(draftRects);
-  const hasDifferentScopedBoxes =
-    draftRects.length > 0 &&
-    ((activeScope === 'all_builds' && scopeCounts.publicOnly > 0) ||
-      (activeScope === 'public_only' && scopeCounts.allBuilds > 0));
-
-  const handleUndoPage = () => {
-    for (let i = draftRects.length - 1; i >= 0; i--) {
-      if (draftRects[i].page === currentPage) {
-        setDraftRects((prev) => prev.filter((_, idx) => idx !== i));
-        setExportFeedback(null);
-        return;
-      }
-    }
-  };
+  const uniformScope = getUniformRedactionScope(draftRects, activeScope);
 
   const handleClearPage = () => {
     setDraftRects((prev) => prev.filter((r) => r.page !== currentPage));
@@ -362,16 +767,10 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     setExportFeedback(null);
   };
 
-  const handleApplyActiveScopeToAll = () => {
+  const handleSelectFileScope = (nextScope: RedactionScope) => {
+    setActiveScope(nextScope);
     setDraftRects((prev) =>
-      prev.map((r) => {
-        if (activeScope === 'all_builds') {
-          return { ...r, scope: 'all_builds' };
-        }
-        const copy = { ...r };
-        delete copy.scope;
-        return copy;
-      }),
+      prev.length > 0 ? applyScopeToRedactionList(prev, nextScope) : prev,
     );
     setExportFeedback(null);
   };
@@ -410,21 +809,28 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     }
   };
 
+  const zoomPercent = displayDims?.percent ?? Math.round(effectiveDisplayScale * 100);
+  const canvasCursorClass = isPanning
+    ? 'cursor-grabbing'
+    : isPanActive
+      ? 'cursor-grab'
+      : 'cursor-crosshair';
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={t('Редактор визуальной замазки областей', 'Visual Redaction Editor')}
       data-testid="redaction-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+        className="flex h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-sm font-bold text-[#0f2942]">
               <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
@@ -446,13 +852,13 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         </div>
 
         {/* Legal & safety explanation bar */}
-        <div className="border-b border-amber-200 bg-amber-50/90 px-4 py-2 text-[11px] text-amber-950">
+        <div className="shrink-0 border-b border-amber-200 bg-amber-50/90 px-4 py-1.5 text-[11px] text-amber-950">
           {t(
-            'Оригинал на диске не изменяется. Замазка необратимо впекается в пиксели (текст под чёрным блоком физически уничтожается). Выберите область действия: «Только публичная» (янтарная рамка) или «Все сборки, включая ведомство» (красная рамка — например, чтобы скрыть домашний адрес везде). Для облачного зеркала нажмите «Скачать замазанный PDF» ниже.',
-            'Your original disk file is never modified. Boxes are permanently burned into raster pixels (underlying text is irreversibly destroyed). Choose scope: "Public only" (amber border) or "All builds incl. Official" (red border — e.g. to hide a home address everywhere). For safe cloud mirrors, use "Download Redacted PDF" below.',
+            'Оригинал на диске не изменяется. Замазка необратимо впекается в пиксели (текст под чёрным блоком физически уничтожается). Выберите область действия: «Только публичная» (янтарная рамка) или «Все сборки, включая ведомство» (красная рамка — например, чтобы скрыть домашний адрес везде). Масштаб: кнопки +/-, 200%/300% или Ctrl+колесо; перемещение: инструмент «Рука» или Пробел+перетаскивание.',
+            'Your original disk file is never modified. Boxes are permanently burned into raster pixels (underlying text is irreversibly destroyed). Choose scope: "Public only" (amber border) or "All builds incl. Official" (red border — e.g. to hide a home address everywhere). Zoom: +/-, 200%/300% or Ctrl+wheel; pan: Hand tool or hold Space+drag.',
           )}
           {isSectionPii && (
-            <div className="mt-1 font-medium text-amber-900">
+            <div className="mt-0.5 font-medium text-amber-900">
               {t(
                 'Раздел с меткой ПДн: как только хотя бы 1 блок замазки нанесён на каждый активный файл этого раздела, в публичном PDF вместо листа-заглушки ФЗ-152 автоматически выведутся реальные страницы с вжжёнными чёрными блоками.',
                 'PII-marked section: once every active file in this section has at least 1 redaction box, Public builds will automatically render these burned-in redacted pages instead of the 1-page legal placeholder.',
@@ -462,82 +868,160 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         </div>
 
         {/* Scope selector bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold text-slate-700">
-              {t('Область действия новых блоков:', 'Scope for new boxes:')}
-            </span>
-            <div
-              role="group"
-              aria-label={t('Область действия замазки', 'Redaction build scope')}
-              className="inline-flex rounded-md border border-slate-300 bg-white p-0.5"
-            >
-              <button
-                type="button"
-                data-testid="redaction-scope-public-btn"
-                aria-pressed={activeScope === 'public_only'}
-                onClick={() => setActiveScope('public_only')}
-                className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  activeScope === 'public_only'
-                    ? 'bg-amber-500 text-slate-950 shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
+        <div className="shrink-0 border-b border-slate-200 bg-slate-50/80 px-4 py-1.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-700">
+                {t('Где выжечь замазку:', 'Burn redactions into:')}
+              </span>
+              <div
+                role="group"
+                aria-label={t('Область действия замазки', 'Redaction build scope')}
+                className="inline-flex rounded-md border border-slate-300 bg-white p-0.5"
               >
-                {t('Только публичная (без ПДн)', 'Public only (No PII)')}
-              </button>
-              <button
-                type="button"
-                data-testid="redaction-scope-all-btn"
-                aria-pressed={activeScope === 'all_builds'}
-                onClick={() => setActiveScope('all_builds')}
-                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  activeScope === 'all_builds'
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span>{t('Все сборки (включая ведомство)', 'All builds (incl. Official)')}</span>
-              </button>
-            </div>
-            {hasDifferentScopedBoxes && (
-              <button
-                type="button"
-                data-testid="redaction-apply-scope-all-btn"
-                onClick={handleApplyActiveScopeToAll}
-                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-              >
-                {activeScope === 'all_builds'
-                  ? t(
-                      `Сделать все (${draftRects.length}) для всех сборок`,
-                      `Apply "All builds" to all (${draftRects.length})`,
-                    )
-                  : t(
-                      `Сделать все (${draftRects.length}) только публичными`,
-                      `Apply "Public only" to all (${draftRects.length})`,
-                    )}
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2 text-[11px] text-slate-600">
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2.5 w-2.5 rounded-xs bg-amber-500" aria-hidden="true" />
-              {t(`Публичн.: ${scopeCounts.publicOnly}`, `Public: ${scopeCounts.publicOnly}`)}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2.5 w-2.5 rounded-xs bg-rose-600" aria-hidden="true" />
-              {t(`Все сборки: ${scopeCounts.allBuilds}`, `All builds: ${scopeCounts.allBuilds}`)}
-            </span>
-          </div>
-        </div>
-
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            {totalPages > 1 && (
-              <div className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 p-0.5">
                 <button
                   type="button"
+                  data-testid="redaction-scope-public-btn"
+                  aria-pressed={uniformScope === 'public_only'}
+                  onClick={() => handleSelectFileScope('public_only')}
+                  title={t(
+                    'Замазка выжигается только в сборке «Публичная (без ПДн)». В официальном PDF «Для ведомства» документ останется без чёрных блоков. При нажатии применяется ко всем блокам этого файла.',
+                    'Burns black boxes into Public (No PII) builds only — Official PDFs keep the unredacted original. Clicking applies this mode to all boxes on this file.',
+                  )}
+                  className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    uniformScope === 'public_only'
+                      ? 'bg-amber-500 text-slate-950 shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {t('Только в публичном PDF', 'Public PDF only')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="redaction-scope-all-btn"
+                  aria-pressed={uniformScope === 'all_builds'}
+                  onClick={() => handleSelectFileScope('all_builds')}
+                  title={t(
+                    'Замазка необратимо выжигается ВО ВСЕХ сборках — и в официальной «Для ведомства», и в «Публичной» (например, чтобы скрыть личный адрес везде). При нажатии применяется ко всем блокам этого файла.',
+                    'Permanently burns black boxes into ALL builds — both Official and Public (e.g., to hide a home address everywhere). Clicking applies this mode to all boxes on this file.',
+                  )}
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    uniformScope === 'all_builds'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>{t('Во всех PDF (и ведомство)', 'All PDFs (incl. Official)')}</span>
+                </button>
+              </div>
+              {uniformScope === 'mixed' && (
+                <span
+                  data-testid="redaction-scope-mixed-badge"
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                  title={t(
+                    'У разных блоков заданы разные режимы. Нажмите кнопку слева, чтобы выровнять все блоки, или меняйте по одному в списке справа.',
+                    'Boxes currently use mixed scopes. Click either mode button to unify all boxes, or toggle individual boxes in the right sidebar.',
+                  )}
+                >
+                  {t('Смешанный режим', 'Mixed per-box')}
+                </span>
+              )}
+              <button
+                type="button"
+                data-testid="redaction-scope-help-btn"
+                aria-expanded={showScopeHelp}
+                aria-controls="redaction-scope-help-panel"
+                aria-label={t(
+                  'Пояснение: чем отличаются режимы замазки',
+                  'Help: how redaction scopes work',
+                )}
+                title={t(
+                  'Нажмите, чтобы открыть пояснение по режимам замазки',
+                  'Click to view explanation of redaction scopes',
+                )}
+                onClick={() => setShowScopeHelp((v) => !v)}
+                className={`inline-flex h-6 w-6 items-center justify-center rounded-full border transition-colors ${
+                  showScopeHelp
+                    ? 'border-[#0f2942] bg-[#0f2942] text-white'
+                    : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-slate-600">
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block h-2.5 w-2.5 rounded-xs bg-amber-500" aria-hidden="true" />
+                {t(`Публичн.: ${scopeCounts.publicOnly}`, `Public: ${scopeCounts.publicOnly}`)}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block h-2.5 w-2.5 rounded-xs bg-rose-600" aria-hidden="true" />
+                {t(`Все сборки: ${scopeCounts.allBuilds}`, `All builds: ${scopeCounts.allBuilds}`)}
+              </span>
+            </div>
+          </div>
+
+          {showScopeHelp && (
+            <div
+              id="redaction-scope-help-panel"
+              data-testid="redaction-scope-help-panel"
+              className="mt-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[11px] leading-relaxed text-slate-700 shadow-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1.5">
+                  <div className="flex items-start gap-2">
+                    <span className="mt-1 inline-block h-2.5 w-2.5 shrink-0 rounded-xs bg-amber-500" aria-hidden="true" />
+                    <p>
+                      <strong className="text-slate-900">
+                        {t('«Только в публичном PDF»:', '"Public PDF only":')}
+                      </strong>{' '}
+                      {t(
+                        'чёрные блоки выжигаются только при сборке «Публичная (без ПДн)» (для GitHub, сайта, сторонников). В официальном PDF «Для ведомства» страница остаётся без замазки — чтобы орган видел полные реквизиты.',
+                        'black boxes are burned ONLY into Public (No PII) builds (for GitHub, websites, or supporters). Official PDFs keep the unredacted page so the authority sees full details.',
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <span className="mt-1 inline-block h-2.5 w-2.5 shrink-0 rounded-xs bg-rose-600" aria-hidden="true" />
+                    <p>
+                      <strong className="text-slate-900">
+                        {t('«Во всех PDF (и ведомство)»:', '"All PDFs (incl. Official)":')}
+                      </strong>{' '}
+                      {t(
+                        'чёрные блоки необратимо выжигаются в пиксели в обеих сборках — и в официальной «Для ведомства», и в «Публичной» (например, чтобы скрыть личный домашний адрес, телефон или чужие данные везде).',
+                        'black boxes are permanently burned into pixels in BOTH Official and Public builds (for example, to hide a home address, phone number, or third-party data everywhere).',
+                      )}
+                    </p>
+                  </div>
+                  <p className="border-t border-slate-100 pt-1.5 text-slate-600">
+                    {t(
+                      'Переключатель выше сразу применяется ко всем блокам этого файла (и к уже нарисованным, и к новым). Если нужно скрыть один блок везде, а другой — только в публичном PDF, нажмите на цветной бейдж нужного блока в списке справа. Кнопка «Скачать замазанный PDF этого файла» внизу всегда выжигает все нарисованные блоки.',
+                      'The switch above updates all boxes on this file immediately (both existing and newly drawn). To give a single box a different scope, click its colored badge in the right sidebar. The "Download standalone redacted PDF" button at the bottom always burns all drawn boxes.',
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowScopeHelp(false)}
+                  aria-label={t('Скрыть пояснение', 'Hide explanation')}
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Toolbar: pages, zoom/pan, preview opacity, undo/clear */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {totalPages > 1 && (
+              <div className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 p-0.5">
+                <button
+                  type="button"
+                  data-testid="redaction-prev-page-btn"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   aria-label={t('Предыдущая страница', 'Previous page')}
@@ -550,6 +1034,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
                 </span>
                 <button
                   type="button"
+                  data-testid="redaction-next-page-btn"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                   aria-label={t('Следующая страница', 'Next page')}
@@ -560,10 +1045,130 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               </div>
             )}
 
+            {/* Zoom controls */}
+            <div
+              role="group"
+              aria-label={t('Масштаб страницы', 'Page zoom controls')}
+              className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 p-0.5"
+            >
+              <button
+                type="button"
+                data-testid="redaction-zoom-out-btn"
+                disabled={effectiveDisplayScale <= MIN_REDACTION_ZOOM}
+                onClick={handleZoomOut}
+                title={t('Уменьшить масштаб (-)', 'Zoom out (-)')}
+                aria-label={t('Уменьшить масштаб', 'Zoom out')}
+                className="rounded p-1 text-slate-700 hover:bg-white disabled:opacity-40"
+              >
+                <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                data-testid="redaction-zoom-reset-btn"
+                onClick={handleZoomReset}
+                title={t('Вместить страницу по экрану (0)', 'Fit page to view (0)')}
+                aria-label={t(`Масштаб ${zoomPercent}%, сбросить по экрану`, `Zoom ${zoomPercent}%, reset to fit`)}
+                className="min-w-[50px] rounded px-1.5 py-0.5 text-center font-mono text-[11px] font-semibold text-slate-800 hover:bg-white"
+              >
+                {zoomPercent}%
+              </button>
+              <button
+                type="button"
+                data-testid="redaction-zoom-in-btn"
+                disabled={effectiveDisplayScale >= MAX_REDACTION_ZOOM}
+                onClick={handleZoomIn}
+                title={t('Увеличить масштаб (+)', 'Zoom in (+)')}
+                aria-label={t('Увеличить масштаб', 'Zoom in')}
+                className="rounded p-1 text-slate-700 hover:bg-white disabled:opacity-40"
+              >
+                <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <div className="mx-0.5 h-3.5 w-px bg-slate-300" aria-hidden="true" />
+              <button
+                type="button"
+                data-testid="redaction-zoom-fit-btn"
+                aria-pressed={zoomMode === 'fit'}
+                onClick={handleZoomReset}
+                title={t('Вместить всю страницу целиком (0)', 'Fit full page (0)')}
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  zoomMode === 'fit'
+                    ? 'bg-[#0f2942] text-white'
+                    : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                <span>{t('Вместить', 'Fit')}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="redaction-zoom-200-btn"
+                aria-pressed={zoomMode === 'custom' && Math.abs(zoomScale - 2) < 0.05}
+                onClick={() => applyZoom('custom', 2)}
+                className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                  zoomMode === 'custom' && Math.abs(zoomScale - 2) < 0.05
+                    ? 'bg-[#0f2942] text-white'
+                    : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                200%
+              </button>
+              <button
+                type="button"
+                data-testid="redaction-zoom-300-btn"
+                aria-pressed={zoomMode === 'custom' && Math.abs(zoomScale - 3) < 0.05}
+                onClick={() => applyZoom('custom', 3)}
+                className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                  zoomMode === 'custom' && Math.abs(zoomScale - 3) < 0.05
+                    ? 'bg-[#0f2942] text-white'
+                    : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                300%
+              </button>
+            </div>
+
+            {/* Draw vs Pan tool switch */}
+            <div
+              role="group"
+              aria-label={t('Инструмент редактора', 'Editor pointer tool')}
+              className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 p-0.5"
+            >
+              <button
+                type="button"
+                data-testid="redaction-tool-draw-btn"
+                aria-pressed={toolMode === 'draw'}
+                onClick={() => setToolMode('draw')}
+                title={t('Режим выделения области замазки', 'Draw redaction box tool')}
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                  toolMode === 'draw'
+                    ? 'bg-[#0f2942] text-white'
+                    : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                <Crosshair className="h-3 w-3" aria-hidden="true" />
+                <span>{t('Замазка', 'Draw')}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="redaction-tool-pan-btn"
+                aria-pressed={toolMode === 'pan'}
+                onClick={() => setToolMode('pan')}
+                title={t('Перемещать увеличенную страницу (или удерживайте Пробел)', 'Pan zoomed page (or hold Space)')}
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                  toolMode === 'pan'
+                    ? 'bg-[#0f2942] text-white'
+                    : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                <Hand className="h-3 w-3" aria-hidden="true" />
+                <span>{t('Рука', 'Pan')}</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setPreviewOpaque((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
             >
               {previewOpaque ? (
                 <EyeOff className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
@@ -572,8 +1177,8 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               )}
               <span>
                 {previewOpaque
-                  ? t('Чёрная заливка (как в PDF)', 'Solid black (PDF preview)')
-                  : t('Полупрозрачный контур', 'Translucent overlay')}
+                  ? t('Чёрная заливка', 'Solid black')
+                  : t('Полупрозрачно', 'Translucent')}
               </span>
             </button>
 
@@ -581,17 +1186,17 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               type="button"
               disabled={pageRects.length === 0}
               onClick={handleUndoPage}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Отменить блок', 'Undo box')}</span>
+              <span>{t('Отменить', 'Undo')}</span>
             </button>
 
             <button
               type="button"
               disabled={pageRects.length === 0}
               onClick={handleClearPage}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             >
               <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t('Очистить стр.', 'Clear page')}</span>
@@ -601,7 +1206,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               <button
                 type="button"
                 onClick={handleClearAll}
-                className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100"
+                className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t('Снять все', 'Clear all')}</span>
@@ -620,34 +1225,49 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
           </span>
         </div>
 
-        {/* Workspace body: canvas + list of boxes on current page */}
+        {/* Workspace body: scrollable zoomable canvas + list of boxes on current page */}
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[1fr_260px]">
-          <div className="flex items-start justify-center overflow-auto bg-slate-100 p-4">
+          <div
+            ref={viewportRef}
+            data-testid="redaction-viewport"
+            className="relative min-h-0 overflow-auto bg-slate-200/75 p-4"
+          >
             {loadError ? (
-              <div className="max-w-md rounded-lg border border-red-200 bg-red-50 p-4 text-xs text-red-800">
+              <div className="mx-auto max-w-md rounded-lg border border-red-200 bg-red-50 p-4 text-xs text-red-800">
                 {loadError}
               </div>
             ) : (
-              <div className="relative inline-block shadow-md">
-                {isLoadingPage && (
-                  <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-xs font-medium text-slate-700">
-                    {t('Отрисовка страницы...', 'Rendering page...')}
-                  </div>
-                )}
-                <canvas
-                  ref={canvasRef}
-                  data-testid="redaction-canvas"
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={finishDrag}
-                  onPointerCancel={finishDrag}
-                  className="block max-h-[56vh] max-w-full cursor-crosshair touch-none border border-slate-300 bg-white"
-                />
+              <div className="flex min-h-full min-w-full items-start justify-center">
+                <div className="relative inline-block shrink-0 shadow-lg">
+                  {isLoadingPage && (
+                    <div className="absolute inset-0 z-10 flex min-h-[240px] min-w-[200px] items-center justify-center bg-white/85 text-xs font-medium text-slate-700">
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#0f2942]" aria-hidden="true" />
+                      {t('Отрисовка страницы...', 'Rendering page...')}
+                    </div>
+                  )}
+                  <canvas
+                    ref={canvasRef}
+                    data-testid="redaction-canvas"
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={finishDrag}
+                    onPointerCancel={finishDrag}
+                    style={
+                      displayDims
+                        ? {
+                            width: `${displayDims.displayWidth}px`,
+                            height: `${displayDims.displayHeight}px`,
+                          }
+                        : undefined
+                    }
+                    className={`block touch-none border border-slate-300 bg-white ${canvasCursorClass}`}
+                  />
+                </div>
               </div>
             )}
           </div>
 
-          <aside className="flex flex-col border-t border-slate-200 bg-slate-50/70 p-3 md:border-t-0 md:border-l">
+          <aside className="flex min-h-0 flex-col border-t border-slate-200 bg-slate-50/70 p-3 md:border-t-0 md:border-l">
             <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               {t(`Замазки на стр. ${currentPage}`, `Redactions on pg. ${currentPage}`)}
             </h3>
@@ -655,8 +1275,8 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               {pageRects.length === 0 ? (
                 <p className="text-[11px] leading-relaxed text-slate-500">
                   {t(
-                    'Выделите прямоугольник мышью прямо на документе слева.',
-                    'Click and drag on the document preview on the left to add a black redaction box.',
+                    'Приблизьте нужный участок (кнопки 200% / 300% или Ctrl+колесо), затем выделите прямоугольник мышью прямо на документе слева.',
+                    'Zoom into the target area (200% / 300% or Ctrl+wheel), then click and drag on the document preview on the left to add a black redaction box.',
                   )}
                 </p>
               ) : (
@@ -724,7 +1344,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         {exportFeedback && (
           <div
             data-testid="redaction-export-feedback"
-            className={`flex items-center gap-2 border-t px-4 py-2 text-[11px] font-medium ${
+            className={`flex shrink-0 items-center gap-2 border-t px-4 py-2 text-[11px] font-medium ${
               exportFeedback.kind === 'ok'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                 : 'border-red-200 bg-red-50 text-red-800'
@@ -738,7 +1358,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         )}
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5">
           <button
             type="button"
             data-testid="redaction-export-pdf-btn"

@@ -333,6 +333,7 @@ export interface EmbeddedOfflineAssets {
   fontRegularBase64?: string;
   fontBoldBase64?: string;
   pdfWorkerBase64?: string;
+  pdfWasmBase64?: Record<string, string>;
   isStandaloneHtml?: boolean;
 }
 

@@ -62,7 +62,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,ttf,woff,woff2}'],
+          globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,ttf,woff,woff2,wasm}'],
           globIgnores: ['**/aistudio/**'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: '/index.html',
@@ -118,6 +118,21 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          // Copy PDF.js v6 WASM (JBIG2/JPEG2000/QCMS), standard fonts, CMaps, and ICC assets
+          // so scanned & non-embedded-font PDFs never render as blank white pages in prod/PWA.
+          const pdfjsNodeDir = path.resolve(rootDir, 'node_modules/pdfjs-dist');
+          const distPdfjsDir = path.resolve(distDir, 'pdfjs');
+          if (fs.existsSync(distDir) && fs.existsSync(pdfjsNodeDir)) {
+            for (const subDir of ['wasm', 'standard_fonts', 'cmaps', 'iccs']) {
+              const srcSub = path.join(pdfjsNodeDir, subDir);
+              if (fs.existsSync(srcSub)) {
+                fs.cpSync(srcSub, path.join(distPdfjsDir, subDir), {
+                  recursive: true,
+                  force: true,
+                });
+              }
+            }
           }
         },
       },

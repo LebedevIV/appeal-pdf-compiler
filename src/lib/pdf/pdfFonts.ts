@@ -47,6 +47,91 @@ export function initPdfJsWorker(): void {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 }
 
+class EmbeddedPdfBinaryDataFactory {
+  cMapUrl: string | null;
+  standardFontDataUrl: string | null;
+  wasmUrl: string | null;
+
+  constructor(params: {
+    cMapUrl?: string | null;
+    standardFontDataUrl?: string | null;
+    wasmUrl?: string | null;
+  }) {
+    this.cMapUrl = params?.cMapUrl ?? null;
+    this.standardFontDataUrl = params?.standardFontDataUrl ?? null;
+    this.wasmUrl = params?.wasmUrl ?? null;
+  }
+
+  async fetch(req: {
+    kind: 'cMapUrl' | 'standardFontDataUrl' | 'wasmUrl';
+    filename: string;
+  }): Promise<Uint8Array> {
+    if (req.kind === 'wasmUrl' && typeof window !== 'undefined') {
+      const embeddedWasm = window.__APPEAL_EMBEDDED_ASSETS__?.pdfWasmBase64?.[req.filename];
+      if (embeddedWasm) {
+        return decodeBase64ToUint8Array(embeddedWasm);
+      }
+    }
+    const baseUrl = this[req.kind];
+    if (!baseUrl || baseUrl.startsWith('embedded://')) {
+      throw new Error(`Embedded asset "${req.filename}" (${req.kind}) is unavailable offline.`);
+    }
+    const resp = await fetch(`${baseUrl}${req.filename}`);
+    if (!resp.ok) {
+      throw new Error(`Failed to fetch PDF.js asset ${baseUrl}${req.filename} (${resp.status})`);
+    }
+    return new Uint8Array(await resp.arrayBuffer());
+  }
+}
+
+function getPdfJsOriginBaseUrl(): string {
+  const rawBase = import.meta.env.BASE_URL || '/';
+  const normBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+    return `${window.location.origin}${normBase}`;
+  }
+  return normBase;
+}
+
+/**
+ * Opens a PDF byte buffer with PDF.js using an isolated copy of the bytes (preventing
+ * detached ArrayBuffer mutations) and full v6 decoder support (JBIG2, JPEG2000/JPX,
+ * ICC color profiles, standard fonts, and packed CMaps) in both online/PWA and
+ * 100%-offline standalone HTML modes.
+ */
+export function openPdfJsDocument(
+  data: ArrayBuffer | Uint8Array,
+): ReturnType<typeof pdfjsLib.getDocument> {
+  initPdfJsWorker();
+  const safeCopy =
+    data instanceof Uint8Array
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
+      : new Uint8Array(data).slice();
+
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    Boolean(window.__APPEAL_EMBEDDED_ASSETS__?.isStandaloneHtml);
+
+  if (isStandalone) {
+    return pdfjsLib.getDocument({
+      data: safeCopy,
+      wasmUrl: 'embedded://wasm/',
+      useWorkerFetch: false,
+      BinaryDataFactory: EmbeddedPdfBinaryDataFactory as never,
+    } as Parameters<typeof pdfjsLib.getDocument>[0]);
+  }
+
+  const base = getPdfJsOriginBaseUrl();
+  return pdfjsLib.getDocument({
+    data: safeCopy,
+    wasmUrl: `${base}pdfjs/wasm/`,
+    standardFontDataUrl: `${base}pdfjs/standard_fonts/`,
+    cMapUrl: `${base}pdfjs/cmaps/`,
+    cMapPacked: true,
+    iccUrl: `${base}pdfjs/iccs/`,
+  } as Parameters<typeof pdfjsLib.getDocument>[0]);
+}
+
 let cachedFontRegularBytes: ArrayBuffer | null = null;
 let cachedFontBoldBytes: ArrayBuffer | null = null;
 
