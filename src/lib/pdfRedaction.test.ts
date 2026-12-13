@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import {
   applyScopeToRedactionList,
   clampRedactionZoom,
+  computeRedactedPageQualityFloor,
+  computeRedactedPagesSignature,
   computeRedactionDisplayDimensions,
   computeRedactionVisualSpec,
   computeRedactionsSignature,
@@ -409,6 +411,68 @@ test('normalizeRedactionStyle and computeRedactionVisualSpec adapt colors, label
   assert.equal(solidBlack.fillColor, '#000000');
   assert.equal(solidBlack.stampText, null);
 });
+
+test('computeRedactedPageQualityFloor protects crisp text legibility across document PDFs, 1-bit B&W, and Auto-Fit', () => {
+  // Vector/document PDF forced to raster by visual redaction under 2 MB portal settings (1200px, q=0.45)
+  const docNormal = computeRedactedPageQualityFloor({
+    targetWidth: 1200,
+    jpegQuality: 0.45,
+    bw1BitMode: false,
+    uncompressedMode: false,
+    isDocumentPdf: true,
+  });
+  assert.equal(docNormal.renderWidth, 1850);
+  assert.equal(docNormal.jpegQuality, 0.74);
+
+  // Under extreme Auto-Fit (< 1000 px), still stays legible (1350..1800 px, q>=0.62)
+  const docAutoFit = computeRedactedPageQualityFloor({
+    targetWidth: 740,
+    jpegQuality: 0.35,
+    bw1BitMode: false,
+    uncompressedMode: false,
+    isDocumentPdf: true,
+  });
+  assert.ok(docAutoFit.renderWidth >= 1500 && docAutoFit.renderWidth <= 1650);
+  assert.equal(docAutoFit.jpegQuality, 0.62);
+
+  // 1-bit B&W Flate gets ~2100 px (~255 DPI) for razor-sharp serif rendering
+  const bwNormal = computeRedactedPageQualityFloor({
+    targetWidth: 1200,
+    jpegQuality: 0.45,
+    bw1BitMode: true,
+    uncompressedMode: false,
+    isDocumentPdf: true,
+  });
+  assert.equal(bwNormal.renderWidth, 2100);
+
+  // Color/grayscale scan or photo gets >= 1550 px and >= 0.64 normally
+  const scanNormal = computeRedactedPageQualityFloor({
+    targetWidth: 1100,
+    jpegQuality: 0.42,
+    bw1BitMode: false,
+    uncompressedMode: false,
+    isDocumentPdf: false,
+  });
+  assert.equal(scanNormal.renderWidth, 1550);
+  assert.equal(scanNormal.jpegQuality, 0.64);
+
+  // Uncompressed archive mode enforces >= 2100 px & >= 0.92
+  const archive = computeRedactedPageQualityFloor({
+    targetWidth: 1600,
+    jpegQuality: 0.5,
+    bw1BitMode: false,
+    uncompressedMode: true,
+    isDocumentPdf: true,
+  });
+  assert.equal(archive.renderWidth, 2100);
+  assert.equal(archive.jpegQuality, 0.92);
+});
+
+test('computeRedactedPagesSignature produces deterministic sorted cache keys', () => {
+  assert.equal(computeRedactedPagesSignature(new Set()), '');
+  assert.equal(computeRedactedPagesSignature(new Set([5, 1, 3])), '1,3,5');
+});
+
 
 
 

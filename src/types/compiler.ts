@@ -4,6 +4,7 @@
  */
 
 import type { AppLocale } from '../i18n/locale';
+import type { NormalizedPdfTextItem } from '../lib/pdfRedactionTextLayer';
 
 export type FileKind = 'pdf' | 'image' | 'docx' | 'text' | 'inline_text';
 
@@ -86,9 +87,11 @@ export interface SourceCache {
   renderedBw: boolean | null;
   renderedOrientation?: 'portrait' | 'landscape' | null;
   renderedRotation?: PageRotationDegrees;
+  renderedRedactionsSig?: string;
   selectedPages?: number[];
   canvases: Record<number, HTMLCanvasElement>;
   viewports: Record<number, { width: number; height: number }>;
+  pageTextItems?: Record<number, NormalizedPdfTextItem[]>;
   smartImageCache?: Record<string, SmartImageCacheEntry>;
 }
 

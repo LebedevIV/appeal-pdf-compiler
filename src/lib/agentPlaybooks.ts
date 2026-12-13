@@ -99,19 +99,20 @@ export function getEmbeddedAgentPlaybooks(locale: AppLocale = 'en'): AgentPlaybo
         ? [
             'Check privacyRisks and sections via appeal_get_state.',
             'Mark sensitive sections (e.g. signature sheets) with containsPii: true via appeal_toggle_section.',
-            'For partial PII on a specific page (e.g. home address), apply normalized [0..1] redaction boxes via appeal_set_source_redactions using scope: "public_only" (public build only) or "all_builds" (burned into BOTH Official and Public PDFs).',
+            'For partial PII on a specific page (e.g. home address), optionally set burn-in style via appeal_set_settings({ redactionStyle: "graphite_pii" | "light_framed_pii" | "solid_black" }) and apply normalized [0..1] redaction boxes via appeal_set_source_redactions using scope: "public_only" (public build only) or "all_builds" (burned into BOTH Official and Public PDFs). Redacted PDF pages automatically keep high-DPI clarity and a leak-proof searchable/copyable text layer for surrounding text.',
             'If a clean redacted single file is needed for cloud mirrors, call appeal_export_redacted_source_pdf.',
             'Build both Official and Public PDFs via appeal_compile_dual_bundle or package the full verifiable archive via appeal_export_release_zip, then verify metadata & SHA-256 via appeal_inspect_current_pdf.',
           ]
         : [
             'Проверьте риски privacyRisks и состав разделов через appeal_get_state.',
             'Пометьте разделы с ПДн (например, подписные листы) флагом containsPii: true через appeal_toggle_section.',
-            'Для точечного скрытия (например, домашнего адреса) задайте области замазки [0..1] через appeal_set_source_redactions со scope: "public_only" (только в публичном PDF) или "all_builds" (выжечь и в ведомственном, и в публичном PDF).',
+            'Для точечного скрытия (например, домашнего адреса) при необходимости выберите стиль выжигания через appeal_set_settings({ redactionStyle: "graphite_pii" | "light_framed_pii" | "solid_black" }) и задайте области замазки [0..1] через appeal_set_source_redactions со scope: "public_only" (только в публичном PDF) или "all_builds" (выжечь и в ведомственном, и в публичном PDF). Замазанные страницы PDF автоматически сохраняют повышенную чёткость и защищённый от утечек копируемый текстовый слой вокруг областей.',
             'Если нужен очищенный отдельный файл для облачных зеркал, вызовите appeal_export_redacted_source_pdf.',
             'Соберите оба PDF через appeal_compile_dual_bundle или полный архив через appeal_export_release_zip и проверьте метаданные + SHA-256 через appeal_inspect_current_pdf.',
           ],
       keyTools: [
         'appeal_get_state',
+        'appeal_set_settings',
         'appeal_toggle_section',
         'appeal_set_source_redactions',
         'appeal_export_redacted_source_pdf',

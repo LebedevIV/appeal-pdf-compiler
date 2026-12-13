@@ -77,7 +77,8 @@ This repository follows the single-agent + progressive-disclosure **Agent Skills
 | `src/hooks/` | Browser lifecycle & workspace hooks (`usePWAInstall.ts`, `useOnlineStatus.ts`, `useUiMode.ts`, `useProjectHistory.ts`). |
 | `src/i18n/` | Locale detection (`?lang=en\|ru` → `localStorage` → `navigator.languages` → `'en'`), `LocaleProvider`, `useLocale()`. |
 | `src/lib/compilerLogic.ts` | Pure, DOM-free domain logic: appendix ordinal sorting (RU/EN), folder auto-grouping, signature sheet detection, JSON project serialization & backwards-compatible legacy migration (v1–v6), privacy scanner, auto-tune math, SHA-256 inventory builder. |
-| `src/lib/pdfRedaction.ts` | Pure normalized `[0..1]` visual PII redaction rectangle utilities, canvas pixel mapping with safety bleed, and public-template label sanitization. |
+| `src/lib/pdfRedaction.ts` | Pure normalized `[0..1]` visual PII redaction rectangle utilities, burn-in visual specs, protected redacted-page quality floors, canvas pixel mapping with safety bleed, and public-template label sanitization. |
+| `src/lib/pdfRedactionTextLayer.ts` | Pure leak-proof invisible (`3 Tr`) searchable/copyable Unicode text layer builder for redacted PDF pages (drops every text item touching any redaction box + safety bleed; zero PII leakage). |
 | `src/lib/releaseZipBuilder.ts` | Pure offline `JSZip` release packager & `MANIFEST.json` builder combining Official/Public PDFs, SHA-256 inventory, web-form text, and sanitized project template. |
 | `src/lib/pdfInspector.ts` | Pure browser/Node PDF `SHA-256` verifier, `/Outlines` & `APC1:` template inspector, and FЗ-152 metadata leak auditor. |
 | `src/lib/clipboardHtml.ts` | Pure HTML clipboard sanitizer and Google Docs / Word wrapper normalizer producing vector-ready `.html` documents. |

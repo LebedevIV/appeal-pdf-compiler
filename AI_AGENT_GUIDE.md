@@ -34,7 +34,7 @@ When advising a citizen or configuring sections programmatically, match each sou
 | :--- | :--- | :--- | :--- |
 | **Main petition, legal brief, DOCX, HTML tables, TXT/MD, pure-text PDFs** | `vector` / `vector_text` | Native vector typography (`DejaVu Sans`), vector HTML `<table>` grids with repeating headers, preserved bold/colors/clickable links. | ~15–60 KB per multi-page document (zero blur) |
 | **Evidence PDFs / Google Docs mixing selectable text & tables with heavy photos** | `smart_images` *(Smart Compress)* | Inspects PDF streams in-place, downscales and recompresses **only** embedded photographs to JPEG while keeping 100% of text, tables, fonts, and links untouched vector. | **3×–10× smaller** while keeping every word searchable & sharp |
-| **Scanned signature sheets, stamped official letters, contracts, paper forms** | `bwScan: true` *(1-bit B&W Flate)* | Encodes scans as crisp 1-bit bilevel Flate streams with adaptive local thresholding — **no JPEG halos**, while intentionally preserving **blue rubber stamps and wet-ink signatures**. | **2×–5× smaller than JPEG** with razor-sharp handwriting |
+| **Scanned signature sheets, stamped official letters, contracts, paper forms** | `bwScan: true` *(1-bit B&W Flate)* | Encodes scans at high-DPI (~2100 px / ~255 DPI) as crisp 1-bit bilevel Flate streams with adaptive local thresholding, clean-paper serif preservation, and 1 px dust despeckling — **no JPEG halos**, while intentionally preserving **blue rubber stamps and wet-ink signatures**. | **2×–5× smaller than JPEG** with razor-sharp handwriting & printed serifs |
 | **PDFs with a crisp summary table on Page 1 + scanned attachments on Pages 2..N** | `hybrid_p1_vector` *(Hybrid)* | Preserves Page 1 as lossless vector and compresses Pages 2..N under the byte budget. | High clarity on executive summary + compact exhibits |
 | **Pure raster photo sets / heavy color scans needing exact cap compliance** | `compress_all` + `autoFit: true` | Adaptive iterative search progressively tunes scan pixel width (down to `600 px`) and JPEG quality (down to `0.15`) to land strictly below 2 MB / 5 MB / 10 MB. | Automatically maximizes resolution right under the portal cap |
 
@@ -101,13 +101,14 @@ const state = api.getState();
 // 3. Configure language, UI mode, portal budget, title, and mode
 api.setLocale('en'); // or 'ru'
 api.setUiMode('simple'); // or 'advanced' (persisted in localStorage)
-api.setProjectTitle('Collective Petition on Urban Safety', true);
+api.setProjectTitle('Collective Petition on Urban Safety', true); // WebMCP appeal_set_settings accepts projectTitle & lockProjectTitle
 api.setSettings({
   preset: '1945',              // '1945' (2 MB), '4850' (5 MB), '9800' (10 MB), or custom
   targetLimitKB: 1945,
   compileMode: 'compressed',   // or 'uncompressed' for Master PDF
   buildAudience: 'official',   // or 'public_no_pii' for supporters / public open-source review
   insertPiiPlaceholders: true, // insert 1-page GDPR/FZ-152 notice for redacted PII sections
+  redactionStyle: 'graphite_pii', // 'graphite_pii' (calm slate + PII stamp, default), 'light_framed_pii', or 'solid_black'
   autoFit: true,
   pageNumberPos: 'bottom_right',
   webDocProxyUrl: '',          // optional http://127.0.0.1:3000/api/fetch-web-doc or personal HTTPS worker
@@ -165,9 +166,11 @@ api.setSourceOutlineTitle(sectionId, sourceId, 'Ответ мэрии от 18.11
 api.setSourceRedactions(sectionId, sourceId, [
   { id: 'r1', page: 1, x: 0.1, y: 0.8, w: 0.35, h: 0.08, scope: 'public_only', label: 'Phone number' },
   { id: 'r2', page: 1, x: 0.1, y: 0.22, w: 0.5, h: 0.06, scope: 'all_builds', label: 'Home address' },
-]); // 'public_only' burns only in Public builds; 'all_builds' burns irreversibly in BOTH Official & Public builds
+]); // 'public_only' burns only in Public builds; 'all_builds' burns irreversibly in BOTH Official & Public builds using settings.redactionStyle.
+// Redacted PDF pages automatically keep a protected high-DPI clarity floor (>= 1850 px / q >= 0.74, or ~2100 px for 1-bit B&W)
+// AND reconstruct a leak-proof invisible (3 Tr) searchable/copyable Unicode text layer for all surrounding non-redacted text (strictly dropping every word touching a redaction box + bleed).
 await api.exportRedactedSourcePdf(sectionId, sourceId, { download: true });
-// ^ exports a standalone clean redacted PDF of that single file (safe for cloud mirrors; zero banners/APC1 metadata)
+// ^ exports a standalone clean redacted PDF of that single file (safe for cloud mirrors; zero banners/APC1 metadata, preserves searchable surrounding text)
 api.setSectionExcluded(appendixId, true);
 api.setSectionExcluded(appendixId, false);
 api.setSourceExcluded(sectionId, sourceId, true);

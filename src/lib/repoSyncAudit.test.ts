@@ -154,3 +154,26 @@ test('auditRepoSync enforces 100% Browser API <-> WebMCP parity and embedded pla
   assert.ok(codes.has('api_webmcp_parity_gap'));
   assert.ok(codes.has('embedded_playbook_drift'));
 });
+
+test('auditRepoSync flags undocumented appeal_set_settings keys in AI_AGENT_GUIDE.md and classifies pdfRedactionTextLayer.ts as pdf_engine', () => {
+  const healthy = createHealthySnapshot();
+  healthy.docs.aiAgentGuideMd += '\napi.setSettings({ preset: "1945", redactionStyle: "graphite_pii" })';
+  healthy.webMcpSetSettingsKeys = ['preset', 'redactionStyle'];
+  assert.equal(auditRepoSync(healthy).ok, true);
+
+  const missing = createHealthySnapshot();
+  missing.docs.aiAgentGuideMd += '\napi.setSettings({ preset: "1945" })';
+  missing.webMcpSetSettingsKeys = ['preset', 'redactionStyle'];
+  const failRes = auditRepoSync(missing);
+  assert.equal(failRes.ok, false);
+  assert.ok(
+    failRes.issues.some(
+      (i) => i.code === 'undocumented_setting_key' && i.message.includes('redactionStyle'),
+    ),
+  );
+
+  const plan = buildChangeImpactPlan(['src/lib/pdfRedactionTextLayer.ts']);
+  assert.equal(plan.needsBilingualHelpSync, true);
+  assert.ok(plan.actions.some((a) => a.category === 'pdf_engine'));
+});
+

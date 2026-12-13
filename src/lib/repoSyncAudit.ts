@@ -81,6 +81,8 @@ export interface RepoSyncSnapshot {
   webMcpBridgeSource?: string;
   /** Optional IDs of browser-embedded playbooks (`src/lib/agentPlaybooks.ts`) checked against `.agents/skills/`. */
   embeddedPlaybookIds?: string[];
+  /** Optional schema property keys of WebMCP `appeal_set_settings` verified to be documented in `AI_AGENT_GUIDE.md`. */
+  webMcpSetSettingsKeys?: string[];
 }
 
 export interface RepoSyncIssue {
@@ -96,7 +98,8 @@ export interface RepoSyncIssue {
     | 'skill_not_routed'
     | 'sandbox_stray_files'
     | 'api_webmcp_parity_gap'
-    | 'embedded_playbook_drift';
+    | 'embedded_playbook_drift'
+    | 'undocumented_setting_key';
   file: string;
   message: string;
 }
@@ -344,6 +347,24 @@ export function auditRepoSync(snapshot: RepoSyncSnapshot): RepoSyncAuditResult {
     }
   }
 
+  // 10. Every WebMCP `appeal_set_settings` schema property key must be documented in AI_AGENT_GUIDE.md
+  if (Array.isArray(snapshot.webMcpSetSettingsKeys) && snapshot.webMcpSetSettingsKeys.length > 0) {
+    for (const key of snapshot.webMcpSetSettingsKeys) {
+      const trimmed = key.trim();
+      if (!trimmed) continue;
+      checkedCount += 1;
+      const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const keyPattern = new RegExp(`\\b${escaped}\\b`);
+      if (!keyPattern.test(docs.aiAgentGuideMd)) {
+        issues.push({
+          code: 'undocumented_setting_key',
+          file: 'AI_AGENT_GUIDE.md',
+          message: `WebMCP appeal_set_settings key "${trimmed}" is not documented in AI_AGENT_GUIDE.md.`,
+        });
+      }
+    }
+  }
+
   return {
     ok: issues.length === 0,
     issues,
@@ -423,6 +444,7 @@ export function buildChangeImpactPlan(rawChangedPaths: readonly string[]): Chang
       file === 'src/lib/pdfEngine.ts' ||
       file.startsWith('src/lib/pdf/') ||
       file === 'src/lib/pdfRedaction.ts' ||
+      file === 'src/lib/pdfRedactionTextLayer.ts' ||
       file === 'src/lib/pdfVolumeSplitter.ts' ||
       file === 'src/lib/pdfOutlines.ts' ||
       file === 'src/lib/bw1BitEncoder.ts' ||

@@ -103,6 +103,7 @@ import {
   type SourceOutlineSpan,
 } from './pdfOutlines';
 import {
+  computeEffective1BitWidth,
   drawImageXObjectOnPage,
   register1BitFlateImageXObject,
 } from './bw1BitEncoder';
@@ -141,11 +142,20 @@ import {
 } from './pdf/pdfRasterUtils';
 import {
   DEFAULT_REDACTION_STYLE,
+  computeRedactedPageQualityFloor,
+  computeRedactedPagesSignature,
   formatRedactedStandaloneFileName,
   getRedactedPagesForAudience,
   getRedactionsForPage,
   normalizeRedactionStyle,
 } from './pdfRedaction';
+import {
+  drawInvisibleTextLayerOnPage,
+  extractNormalizedPdfTextItems,
+  filterTextItemsOutsideRedactions,
+  type NormalizedPdfTextItem,
+  type RawPdfJsTextItemLike,
+} from './pdfRedactionTextLayer';
 import { extractSectionPlainText } from './pdf/pdfPlainText';
 
 export { ensureCyrillicFontsLoaded, triggerBlobDownload, extractSectionPlainText };
@@ -172,6 +182,28 @@ function detectClientDocKind(
   if (ct.includes('wordprocessingml') || /\.docx(\?|$)/i.test(url)) return 'docx';
   if (ct.includes('text/html') || /\.html?(\?|$)/i.test(url)) return 'html';
   return 'text';
+}
+
+async function extractPageTextItemsSafe(
+  page: pdfjsLib.PDFPageProxy,
+  origVp: pdfjsLib.PageViewport,
+  srcRot: PageRotationDegrees,
+): Promise<NormalizedPdfTextItem[]> {
+  try {
+    const content = await page.getTextContent();
+    if (!content || !Array.isArray(content.items) || content.items.length === 0) {
+      return [];
+    }
+    return extractNormalizedPdfTextItems({
+      items: content.items as RawPdfJsTextItemLike[],
+      viewportTransform: origVp.transform,
+      viewportWidth: origVp.width,
+      viewportHeight: origVp.height,
+      userRotationCw: srcRot,
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchWebDocSource(
@@ -1742,6 +1774,8 @@ async function ensureSourcePrepared(
     src.cache.selectedPages = selectedPages;
 
     const redactedPageNums = getRedactedPagesForAudience(src.redactions, buildAudience);
+    const redactedSig = computeRedactedPagesSignature(redactedPageNums);
+    const isBw1Bit = src.bwScan && !uncompressedMode;
 
     if (uncompressedMode || src.mode === 'vector' || src.mode === 'smart_images') {
       const seenOrients = new Set<'portrait' | 'landscape'>();
@@ -1753,29 +1787,55 @@ async function ensureSourcePrepared(
         seenOrients.add(vp.width > vp.height * 1.02 ? 'landscape' : 'portrait');
       }
       // Any PDF page carrying active visual redactions for this build audience MUST be rasterized
-      // so solid black pixel burn-in permanently destroys underlying text/images on that page.
+      // so irreversible pixel burn-in destroys underlying text/images on that page, while
+      // preserving a protected high-DPI floor and leak-proof invisible searchable text layer.
       if (redactedPageNums.size > 0) {
-        const renderWidth = uncompressedMode ? Math.max(targetWidth, 1800) : targetWidth;
-        for (const p of selectedPages) {
-          if (!redactedPageNums.has(p)) continue;
-          await yieldToMain(signal);
-          const page = await pdfDocProxy.getPage(p);
-          const origVp = page.getViewport({ scale: 1.0 });
-          const rotVpDims = applyRotationToDims(
-            { width: origVp.width, height: origVp.height },
-            srcRot,
+        const renderWidth = computeRedactedPageQualityFloor({
+          targetWidth,
+          jpegQuality: 0.48,
+          bw1BitMode: isBw1Bit,
+          uncompressedMode,
+          isDocumentPdf: true,
+        }).renderWidth;
+        const needsRedactedRender =
+          src.cache.renderedWidth !== renderWidth ||
+          src.cache.renderedBw !== isBw1Bit ||
+          (src.cache.renderedRotation ?? 0) !== srcRot ||
+          (src.cache.renderedRedactionsSig ?? '') !== redactedSig ||
+          selectedPages.some(
+            (p) =>
+              redactedPageNums.has(p) &&
+              (!src.cache.canvases[p] || !src.cache.pageTextItems?.[p]),
           );
-          src.cache.viewports[p] = rotVpDims;
-          const scale = renderWidth / Math.max(1, rotVpDims.width);
-          const vp = page.getViewport({ scale });
-          const rawCanvas = document.createElement('canvas');
-          rawCanvas.width = Math.max(1, Math.floor(vp.width));
-          rawCanvas.height = Math.max(1, Math.floor(vp.height));
-          const ctx = rawCanvas.getContext('2d')!;
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
-          await page.render({ canvasContext: ctx, viewport: vp, canvas: rawCanvas }).promise;
-          src.cache.canvases[p] = rotateCanvasClockwise(rawCanvas, srcRot);
+
+        if (needsRedactedRender) {
+          src.cache.pageTextItems = src.cache.pageTextItems || {};
+          for (const p of selectedPages) {
+            if (!redactedPageNums.has(p)) continue;
+            await yieldToMain(signal);
+            const page = await pdfDocProxy.getPage(p);
+            const origVp = page.getViewport({ scale: 1.0 });
+            const rotVpDims = applyRotationToDims(
+              { width: origVp.width, height: origVp.height },
+              srcRot,
+            );
+            src.cache.viewports[p] = rotVpDims;
+            const scale = renderWidth / Math.max(1, rotVpDims.width);
+            const vp = page.getViewport({ scale });
+            const rawCanvas = document.createElement('canvas');
+            rawCanvas.width = Math.max(1, Math.floor(vp.width));
+            rawCanvas.height = Math.max(1, Math.floor(vp.height));
+            const ctx = rawCanvas.getContext('2d')!;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
+            await page.render({ canvasContext: ctx, viewport: vp, canvas: rawCanvas }).promise;
+            src.cache.canvases[p] = rotateCanvasClockwise(rawCanvas, srcRot);
+            src.cache.pageTextItems[p] = await extractPageTextItemsSafe(page, origVp, srcRot);
+          }
+          src.cache.renderedWidth = renderWidth;
+          src.cache.renderedBw = isBw1Bit;
+          src.cache.renderedRotation = srcRot;
+          src.cache.renderedRedactionsSig = redactedSig;
         }
       }
       src.detectedOrientation =
@@ -1783,14 +1843,21 @@ async function ensureSourcePrepared(
       return;
     }
 
+    const baseRenderWidth = isBw1Bit
+      ? computeEffective1BitWidth(targetWidth, false)
+      : targetWidth;
+
     const needsMissingRedactedCanvas = Array.from(redactedPageNums).some(
-      (p) => selectedPages.includes(p) && !src.cache.canvases[p],
+      (p) =>
+        selectedPages.includes(p) &&
+        (!src.cache.canvases[p] || !src.cache.pageTextItems?.[p]),
     );
     if (
       !needsMissingRedactedCanvas &&
-      src.cache.renderedWidth === targetWidth &&
+      src.cache.renderedWidth === baseRenderWidth &&
       src.cache.renderedBw === src.bwScan &&
       (src.cache.renderedRotation ?? 0) === srcRot &&
+      (src.cache.renderedRedactionsSig ?? '') === redactedSig &&
       Object.keys(src.cache.canvases).length > 0
     ) {
       return;
@@ -1798,6 +1865,7 @@ async function ensureSourcePrepared(
 
     src.cache.canvases = {};
     src.cache.viewports = {};
+    src.cache.pageTextItems = {};
     const seenOrients = new Set<'portrait' | 'landscape'>();
     for (const p of selectedPages) {
       await yieldToMain(signal);
@@ -1807,9 +1875,20 @@ async function ensureSourcePrepared(
       src.cache.viewports[p] = rotVpDims;
       seenOrients.add(origVp.width > origVp.height * 1.02 ? 'landscape' : 'portrait');
 
-      if (p === 1 && src.mode === 'hybrid_p1_vector' && !redactedPageNums.has(p)) continue;
+      const isRedactedPage = redactedPageNums.has(p);
+      if (p === 1 && src.mode === 'hybrid_p1_vector' && !isRedactedPage) continue;
 
-      const scale = targetWidth / Math.max(1, rotVpDims.width);
+      const pageRenderWidth = isRedactedPage
+        ? computeRedactedPageQualityFloor({
+            targetWidth,
+            jpegQuality: 0.48,
+            bw1BitMode: isBw1Bit,
+            uncompressedMode,
+            isDocumentPdf: src.mode === 'hybrid_p1_vector',
+          }).renderWidth
+        : baseRenderWidth;
+
+      const scale = pageRenderWidth / Math.max(1, rotVpDims.width);
       const vp = page.getViewport({ scale });
       const rawCanvas = document.createElement('canvas');
       rawCanvas.width = Math.max(1, Math.floor(vp.width));
@@ -1819,12 +1898,16 @@ async function ensureSourcePrepared(
       ctx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
       await page.render({ canvasContext: ctx, viewport: vp, canvas: rawCanvas }).promise;
       src.cache.canvases[p] = rotateCanvasClockwise(rawCanvas, srcRot);
+      if (isRedactedPage) {
+        src.cache.pageTextItems[p] = await extractPageTextItemsSafe(page, origVp, srcRot);
+      }
     }
     src.detectedOrientation =
       seenOrients.size > 1 ? 'mixed' : seenOrients.has('landscape') ? 'landscape' : 'portrait';
-    src.cache.renderedWidth = targetWidth;
+    src.cache.renderedWidth = baseRenderWidth;
     src.cache.renderedBw = src.bwScan;
     src.cache.renderedRotation = srcRot;
+    src.cache.renderedRedactionsSig = redactedSig;
   } else if (src.fileType === 'image' && src.file) {
     const hasActiveImgRedactions = getRedactionsForPage(src.redactions, 1, buildAudience).length > 0;
     if (uncompressedMode && !hasActiveImgRedactions) {
@@ -1835,7 +1918,20 @@ async function ensureSourcePrepared(
       src.cache.viewports[1] = isLand ? { ...A4_LANDSCAPE } : { ...A4_PORTRAIT };
       return;
     }
-    const effectiveImgWidth = uncompressedMode ? 4096 : targetWidth;
+    const isBw1Bit = src.bwScan && !uncompressedMode;
+    const effectiveImgWidth = uncompressedMode
+      ? 4096
+      : hasActiveImgRedactions
+        ? computeRedactedPageQualityFloor({
+            targetWidth,
+            jpegQuality: 0.48,
+            bw1BitMode: isBw1Bit,
+            uncompressedMode: false,
+            isDocumentPdf: false,
+          }).renderWidth
+        : isBw1Bit
+          ? computeEffective1BitWidth(targetWidth, false)
+          : targetWidth;
     if (
       src.cache.renderedWidth === effectiveImgWidth &&
       src.cache.renderedBw === src.bwScan &&
@@ -2259,7 +2355,21 @@ async function appendSectionToPdfDoc(
               : rawCanvas;
           if (pageRedactions.length > 0) redactedPagesCount += 1;
           const targetVp = resolvePageDimensions(effectiveOrientSetting, nativeVp);
-          const encoded = await encodeCanvasForPdf(c, jpegQuality, isBw1Bit);
+          const isDocumentPdf =
+            src.mode === 'vector' ||
+            src.mode === 'smart_images' ||
+            src.mode === 'hybrid_p1_vector';
+          const effectiveJpegQ =
+            pageRedactions.length > 0
+              ? computeRedactedPageQualityFloor({
+                  targetWidth,
+                  jpegQuality,
+                  bw1BitMode: isBw1Bit,
+                  uncompressedMode,
+                  isDocumentPdf,
+                }).jpegQuality
+              : jpegQuality;
+          const encoded = await encodeCanvasForPdf(c, effectiveJpegQ, isBw1Bit);
           if (!encoded) continue;
           rasterBytes += encoded.bytes.byteLength + 512;
           previewsOut.push({
@@ -2302,6 +2412,27 @@ async function appendSectionToPdfDoc(
             const jpg = await targetDoc.embedJpg(encoded.bytes);
             newPage.drawImage(jpg, drawRect);
           }
+
+          // Re-inject strictly non-overlapping original text as an invisible (3 Tr) Unicode layer
+          // so surrounding document text remains searchable & copyable while redacted PII is 100% absent.
+          if (pageRedactions.length > 0) {
+            const extractedItems = src.cache.pageTextItems?.[p];
+            if (extractedItems && extractedItems.length > 0) {
+              const safeItems = filterTextItemsOutsideRedactions(extractedItems, pageRedactions);
+              if (safeItems.length > 0) {
+                const fonts = await getEmbeddedCyrillicFonts(targetDoc);
+                if (fonts) {
+                  drawInvisibleTextLayerOnPage({
+                    page: newPage,
+                    font: fonts.reg,
+                    items: safeItems,
+                    drawRect,
+                  });
+                }
+              }
+            }
+          }
+
           pdfPageMapping.set(p, {
             targetPageIndex,
             scale: drawH / Math.max(1, nativeVp.height),
@@ -2411,7 +2542,17 @@ async function appendSectionToPdfDoc(
             : rawCanvas;
         if (pageRedactions.length > 0) redactedPagesCount += 1;
         const vp = resolvePageDimensions(effectiveOrientSetting, nativeVp);
-        const encoded = await encodeCanvasForPdf(c, jpegQuality, isBw1Bit);
+        const effectiveJpegQ =
+          pageRedactions.length > 0
+            ? computeRedactedPageQualityFloor({
+                targetWidth,
+                jpegQuality,
+                bw1BitMode: isBw1Bit,
+                uncompressedMode,
+                isDocumentPdf: false,
+              }).jpegQuality
+            : jpegQuality;
+        const encoded = await encodeCanvasForPdf(c, effectiveJpegQ, isBw1Bit);
         if (!encoded) continue;
         rasterBytes += encoded.bytes.byteLength + 512;
         previewsOut.push({
@@ -3390,7 +3531,14 @@ export async function compileStandaloneRedactedSourcePdf(params: {
           { width: origVp.width, height: origVp.height },
           srcRot,
         );
-        const renderWidth = Math.max(900, Math.min(2400, maxWidthPx));
+        const floor = computeRedactedPageQualityFloor({
+          targetWidth: maxWidthPx,
+          jpegQuality,
+          bw1BitMode: useBw,
+          uncompressedMode: false,
+          isDocumentPdf: true,
+        });
+        const renderWidth = Math.max(floor.renderWidth, Math.min(2400, maxWidthPx));
         const scale = renderWidth / Math.max(1, rotVpDims.width);
         const vp = page.getViewport({ scale });
         const rawCanvas = document.createElement('canvas');
@@ -3406,7 +3554,7 @@ export async function compileStandaloneRedactedSourcePdf(params: {
           locale,
           bw1BitMode: useBw,
         });
-        const encoded = await encodeCanvasForPdf(burned, jpegQuality, useBw);
+        const encoded = await encodeCanvasForPdf(burned, floor.jpegQuality, useBw);
         if (!encoded) continue;
 
         const newPage = outDoc.addPage([rotVpDims.width, rotVpDims.height]);
@@ -3422,6 +3570,20 @@ export async function compileStandaloneRedactedSourcePdf(params: {
         } else {
           const jpg = await outDoc.embedJpg(encoded.bytes);
           newPage.drawImage(jpg, drawRect);
+        }
+
+        const extractedItems = await extractPageTextItemsSafe(page, origVp, srcRot);
+        const safeItems = filterTextItemsOutsideRedactions(extractedItems, step.rects);
+        if (safeItems.length > 0) {
+          const fonts = await getEmbeddedCyrillicFonts(outDoc);
+          if (fonts) {
+            drawInvisibleTextLayerOnPage({
+              page: newPage,
+              font: fonts.reg,
+              items: safeItems,
+              drawRect,
+            });
+          }
         }
         redactedPagesCount += 1;
       }

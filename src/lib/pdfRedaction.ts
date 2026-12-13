@@ -12,6 +12,7 @@ import type {
   SourceItem,
 } from '../types/compiler';
 import type { AppLocale } from '../i18n/locale';
+import { computeEffective1BitWidth } from './bw1BitEncoder';
 
 export const MIN_REDACTION_NORM_SIZE = 0.005;
 export const DEFAULT_REDACTION_STYLE: RedactionStyle = 'graphite_pii';
@@ -565,4 +566,89 @@ export function computeRedactionDisplayDimensions(input: {
     percent: Math.round(effectiveZoom * 100),
   };
 }
+
+export interface RedactedPageQualityFloor {
+  renderWidth: number;
+  jpegQuality: number;
+}
+
+/**
+ * Computes protected raster resolution & JPEG quality floors for pages that carry active
+ * visual PII redactions so surrounding fine text remains sharp and legible even under
+ * strict 2 MB / 5 MB portal compression.
+ *
+ * - 1-bit B&W Flate (`bw1BitMode = true`): delegates to `computeEffective1BitWidth` (~2100 px normally)
+ *   because 1-bit Flate encodes crisp high-DPI text at ~40–75 KB/page.
+ * - Document PDF (`vector` / `smart_images` / `hybrid_p1_vector`) forced into raster ONLY because
+ *   of visual redaction boxes: enforces `>= 1850 px` and `jpegQuality >= 0.74` normally,
+ *   gently scaling down to `1350..1800 px` & `0.62` only under extreme Auto-Fit (`targetWidth < 1000`).
+ * - Color/grayscale scan or photo with redactions: enforces `>= 1550 px` and `>= 0.64` when `targetWidth >= 1000`.
+ */
+export function computeRedactedPageQualityFloor(input: {
+  targetWidth: number;
+  jpegQuality: number;
+  bw1BitMode: boolean;
+  uncompressedMode: boolean;
+  isDocumentPdf: boolean;
+}): RedactedPageQualityFloor {
+  const safeW = Number.isFinite(input.targetWidth) && input.targetWidth > 0 ? Math.round(input.targetWidth) : 1375;
+  const safeQ = Number.isFinite(input.jpegQuality) ? Math.max(0.2, Math.min(0.98, input.jpegQuality)) : 0.48;
+
+  if (input.uncompressedMode) {
+    return {
+      renderWidth: input.bw1BitMode
+        ? computeEffective1BitWidth(safeW, true)
+        : Math.max(2100, Math.min(2800, safeW)),
+      jpegQuality: Math.max(0.92, safeQ),
+    };
+  }
+
+  if (input.bw1BitMode) {
+    return {
+      renderWidth: computeEffective1BitWidth(safeW, false),
+      jpegQuality: safeQ,
+    };
+  }
+
+  if (input.isDocumentPdf) {
+    if (safeW >= 1000) {
+      return {
+        renderWidth: Math.min(2400, Math.max(1850, safeW)),
+        jpegQuality: Math.max(0.74, safeQ),
+      };
+    }
+    const clamped = Math.max(480, safeW);
+    const t = (clamped - 480) / (1000 - 480);
+    return {
+      renderWidth: Math.round(1350 + t * 450),
+      jpegQuality: Math.max(0.62, safeQ),
+    };
+  }
+
+  if (safeW >= 1000) {
+    return {
+      renderWidth: Math.min(2400, Math.max(1550, safeW)),
+      jpegQuality: Math.max(0.64, safeQ),
+    };
+  }
+  const clamped = Math.max(480, safeW);
+  const t = (clamped - 480) / (1000 - 480);
+  return {
+    renderWidth: Math.round(1150 + t * 350),
+    jpegQuality: Math.max(0.54, safeQ),
+  };
+}
+
+/**
+ * Deterministic signature of which pages have active redactions for cache invalidation
+ * in `ensureSourcePrepared` (ensures toggling redactions or switching buildAudience
+ * triggers a fresh high-DPI render and text-layer extraction).
+ */
+export function computeRedactedPagesSignature(redactedPages: ReadonlySet<number>): string {
+  if (!redactedPages || redactedPages.size === 0) return '';
+  return Array.from(redactedPages)
+    .sort((a, b) => a - b)
+    .join(',');
+}
+
 

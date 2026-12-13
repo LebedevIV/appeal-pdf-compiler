@@ -121,6 +121,12 @@ async function main() {
     }
   }
 
+  const setSettingsTool = webMcpTools.find((tool) => tool.name === 'appeal_set_settings');
+  const setSettingsProps = (
+    setSettingsTool?.inputSchema as { properties?: Record<string, unknown> } | undefined
+  )?.properties;
+  const webMcpSetSettingsKeys = setSettingsProps ? Object.keys(setSettingsProps).sort() : [];
+
   const snapshot: RepoSyncSnapshot = {
     truth: {
       packageVersion: pkg.version ?? '0.0.0',
@@ -152,6 +158,7 @@ async function main() {
     agentApiMethodNames: manifest.methods.map((sig) => sig.split('(')[0].trim()),
     webMcpBridgeSource: (await readTextIfExists('src/lib/webMcpBridge.ts')) ?? '',
     embeddedPlaybookIds: getEmbeddedAgentPlaybooks('en').map((p) => p.id),
+    webMcpSetSettingsKeys,
   };
 
   if (showDiffPlan) {

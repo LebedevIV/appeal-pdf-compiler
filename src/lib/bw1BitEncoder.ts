@@ -26,6 +26,8 @@ export interface Binarize1BitOptions {
   blackCeiling?: number;
   /** Boost factor for blue ink / blue stamps where B > R (0..1). Default 0.55. */
   blueInkBoost?: number;
+  /** Remove isolated 1px black dust speckles (0 black 8-neighbors) on clean scans. Default: auto on clean white paper. */
+  despeckle?: boolean;
 }
 
 export interface Binarized1BitResult {
@@ -37,6 +39,29 @@ export interface Binarized1BitResult {
   blackPixelRatio: number;
   /** Crisp 1-bit RGBA preview buffer (0 or 255) for visual quality control in the browser. */
   previewRgba: Uint8ClampedArray;
+}
+
+/**
+ * Computes the optimal raster width for 1-bit B&W Flate document pages.
+ * 1-bit Flate compresses far more efficiently than JPEG (~40–75 KB/page even at 2100 px),
+ * so downscaling 1-bit scans to low JPEG widths (900–1375 px) destroys thin serif fonts
+ * without saving meaningful bytes. Keeps ~2100 px (~255 DPI) normally, and smoothly scales
+ * down to ~1450 px only when Auto-Fit enters extreme floor squeeze (< 1000 px).
+ */
+export function computeEffective1BitWidth(
+  targetWidth: number,
+  uncompressedMode = false,
+): number {
+  const safeW = Number.isFinite(targetWidth) && targetWidth > 0 ? Math.round(targetWidth) : 1375;
+  if (uncompressedMode) {
+    return Math.min(2800, Math.max(2200, safeW));
+  }
+  if (safeW >= 1000) {
+    return Math.min(2400, Math.max(2100, safeW));
+  }
+  const clamped = Math.max(480, safeW);
+  const t = (clamped - 480) / (1000 - 480);
+  return Math.round(1450 + t * 600);
 }
 
 /**
@@ -58,7 +83,8 @@ export function computeDocumentInkLuminance(
 
 /**
  * Pure Bradley-Roth integral-image adaptive binarizer for scanned documents & signature sheets.
- * Handles uneven phone-camera lighting / page shadows while preserving blue stamps and fine handwriting,
+ * Automatically detects clean white-paper scans / rendered PDFs (preserving thin anti-aliased
+ * serif strokes and suppressing isolated 1px scanner dust) vs. shadowed phone-camera photos,
  * packing pixels into ISO 32000-1 1-bit DeviceGray format (MSB-first, 1 = white, 0 = black).
  */
 export function binarizeRgbaTo1Bit(
@@ -69,9 +95,6 @@ export function binarizeRgbaTo1Bit(
 ): Binarized1BitResult {
   const safeW = Math.max(1, Math.floor(width));
   const safeH = Math.max(1, Math.floor(height));
-  const sensitivity = options.sensitivity ?? 0.11;
-  const whiteFloor = options.whiteFloor ?? 228;
-  const blackCeiling = options.blackCeiling ?? 48;
   const blueInkBoost = options.blueInkBoost ?? 0.55;
   const autoRadius = Math.max(10, Math.min(32, Math.round(Math.min(safeW, safeH) / 48)));
   const radius = Math.max(2, Math.floor(options.windowRadius ?? autoRadius));
@@ -80,8 +103,10 @@ export function binarizeRgbaTo1Bit(
   const lum = new Uint8Array(pixelCount);
 
   // Build summed-area table (Float64Array avoids 32-bit overflow even on huge scans)
+  // while measuring bright-paper ratio to distinguish clean office scans/PDFs from shadowed phone photos.
   const stride = safeW + 1;
   const integral = new Float64Array(stride * (safeH + 1));
+  let brightPaperPixels = 0;
 
   for (let y = 0; y < safeH; y++) {
     let rowSum = 0;
@@ -98,17 +123,28 @@ export function binarizeRgbaTo1Bit(
         blueInkBoost,
       );
       lum[pIdx] = v;
+      if (v >= 232) brightPaperPixels++;
       rowSum += v;
       integral[intRowOff + x + 1] = integral[prevIntRowOff + x + 1] + rowSum;
     }
   }
 
-  const bytesPerRow = Math.ceil(safeW / 8);
-  const packedBytes = new Uint8Array(bytesPerRow * safeH);
-  packedBytes.fill(0xff); // 1 = white in PDF DeviceGray (default Decode [0 1])
-  const previewRgba = new Uint8ClampedArray(pixelCount * 4);
+  const hasExplicitThresholds =
+    options.sensitivity !== undefined ||
+    options.whiteFloor !== undefined ||
+    options.blackCeiling !== undefined;
+  const isCleanWhitePaper =
+    !hasExplicitThresholds && pixelCount >= 400 && brightPaperPixels / pixelCount >= 0.72;
+
+  // On clean white-paper scans / rendered PDFs, thin anti-aliased serif strokes sit around luma 95..155;
+  // raising blackCeiling to 148 keeps letters solid & unbroken while whiteFloor=222 keeps paper spotless.
+  const sensitivity = options.sensitivity ?? (isCleanWhitePaper ? 0.08 : 0.11);
+  const whiteFloor = options.whiteFloor ?? (isCleanWhitePaper ? 222 : 228);
+  const blackCeiling = options.blackCeiling ?? (isCleanWhitePaper ? 148 : 48);
+  const shouldDespeckle = options.despeckle ?? isCleanWhitePaper;
+
+  const isInkMask = new Uint8Array(pixelCount);
   const thresholdFactor = 1 - sensitivity;
-  let blackCount = 0;
 
   for (let y = 0; y < safeH; y++) {
     const y0 = Math.max(0, y - radius);
@@ -116,7 +152,6 @@ export function binarizeRgbaTo1Bit(
     const y0Off = y0 * stride;
     const y1Off = (y1 + 1) * stride;
     const rowPixelOff = y * safeW;
-    const rowByteOff = y * bytesPerRow;
 
     for (let x = 0; x < safeW; x++) {
       const x0 = Math.max(0, x - radius);
@@ -130,11 +165,50 @@ export function binarizeRgbaTo1Bit(
 
       const pIdx = rowPixelOff + x;
       const v = lum[pIdx];
-      const isBlack =
-        v <= blackCeiling || (v < whiteFloor && v * area < sum * thresholdFactor);
+      if (v <= blackCeiling || (v < whiteFloor && v * area < sum * thresholdFactor)) {
+        isInkMask[pIdx] = 1;
+      }
+    }
+  }
 
+  // Fast 1-pass isolated-dust despeckler: removes stray 1px scanner dots (0 black 8-neighbors)
+  // without ever eroding real text strokes, periods, or thin hairlines.
+  if (shouldDespeckle && safeW >= 3 && safeH >= 3) {
+    for (let y = 1; y < safeH - 1; y++) {
+      const rowOff = y * safeW;
+      const prevOff = rowOff - safeW;
+      const nextOff = rowOff + safeW;
+      for (let x = 1; x < safeW - 1; x++) {
+        if (isInkMask[rowOff + x] === 0) continue;
+        const neighbors =
+          isInkMask[prevOff + x - 1] +
+          isInkMask[prevOff + x] +
+          isInkMask[prevOff + x + 1] +
+          isInkMask[rowOff + x - 1] +
+          isInkMask[rowOff + x + 1] +
+          isInkMask[nextOff + x - 1] +
+          isInkMask[nextOff + x] +
+          isInkMask[nextOff + x + 1];
+        if (neighbors === 0) {
+          isInkMask[rowOff + x] = 0;
+        }
+      }
+    }
+  }
+
+  const bytesPerRow = Math.ceil(safeW / 8);
+  const packedBytes = new Uint8Array(bytesPerRow * safeH);
+  packedBytes.fill(0xff); // 1 = white in PDF DeviceGray (default Decode [0 1])
+  const previewRgba = new Uint8ClampedArray(pixelCount * 4);
+  let blackCount = 0;
+
+  for (let y = 0; y < safeH; y++) {
+    const rowPixelOff = y * safeW;
+    const rowByteOff = y * bytesPerRow;
+    for (let x = 0; x < safeW; x++) {
+      const pIdx = rowPixelOff + x;
       const rgbaIdx = pIdx * 4;
-      if (isBlack) {
+      if (isInkMask[pIdx] === 1) {
         blackCount++;
         packedBytes[rowByteOff + (x >> 3)] &= ~(1 << (7 - (x & 7)));
         previewRgba[rgbaIdx] = 0;

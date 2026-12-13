@@ -20,7 +20,7 @@ Ensure a clear separation between the **Official** filing (sent confidentially t
 
 1. **Zero Personal Data in Public Releases:** Citizen full names, residential addresses, apartment numbers, phone numbers, personal emails, IDs, and wet-ink signatures belong exclusively in the confidential Official PDF — never in public PDFs, project JSON snapshots, or Git history.
 2. **Never Expose Private Local Paths or Proxies:** Strip `projectBaseDir`, `absolutePath`, and custom `webDocProxyUrl` from public PDFs and public `appeal-project.json` exports (handled automatically by `buildAudience: 'public_no_pii'` and verified by `inspect_pdf_file`).
-3. **Irreversible Burn-In for Partial Redactions:** When a scan or PDF page mixes public facts with personal details, use visual redaction boxes (`setSourceRedactions` / UI **Redact PII**) so `public_no_pii` builds burn solid `#000000` boxes directly into raster pixels with zero recoverable underlying text.
+3. **Irreversible Burn-In with High-DPI Clarity & Leak-Proof Searchable Text:** When a scan or PDF page mixes public facts with personal details, use visual redaction boxes (`setSourceRedactions` / UI **Redact PII**) with scope `public_only` (Public build only) or `all_builds` (burned into BOTH Official & Public PDFs). Choose a 100%-opaque burn-in style via `settings.redactionStyle` (`graphite_pii` calm slate + `PII REDACTED`/`ПДн скрыты` stamp by default, `light_framed_pii`, or `solid_black`). Redacted PDF pages burn pixels irreversibly, keep a protected high-DPI clarity floor (`>= 1850 px` / `q >= 0.74`, or `~2100 px` 1-bit B&W), and reconstruct an invisible (`3 Tr`) searchable/copyable Unicode text layer strictly for non-redacted surrounding text (zero PII left in pixels or text).
 
 ## Step-by-Step Procedure
 
@@ -30,8 +30,8 @@ Ensure a clear separation between the **Official** filing (sent confidentially t
    - Mark entire sensitive sections (especially Signature Sheets and Summary Registries) with `containsPii: true` (or `excluded: true` if not needed in a specific build).
 
 2. **Apply Visual Redaction Where Partial Pages Contain PII**
-   - In browser Pro mode: open **Redact PII** (`Замазка ПДн`) on the image/PDF source, or call `window.__APPEAL_COMPILER_API__.setSourceRedactions(sectionId, sourceId, rects)` with normalized `[0..1]` boxes `{ id, page, x, y, w, h }`.
-   - Remind the user that visual redaction boxes apply **only** to `Public (No PII)` builds; original files and the Official agency PDF remain untouched.
+   - In browser Pro mode: open **Redact PII** (`Замазка ПДн`) on the image/PDF source (supports precision `50%–400%` zoom, `Space+drag` pan, 3 opaque `redactionStyle` presets, and a unified 2-button scope toggle with `?` explanation), or call `window.__APPEAL_COMPILER_API__.setSourceRedactions(sectionId, sourceId, rects)` with normalized `[0..1]` boxes `{ id, page, x, y, w, h, scope }`.
+   - Use `scope: 'public_only'` when PII must stay visible in the confidential Official agency PDF and disappear only in `Public (No PII)` builds, or `scope: 'all_builds'` when a sensitive detail (e.g., personal home address) must be burned irreversibly into BOTH Official and Public PDFs. Originals on disk are never modified; call `api.exportRedactedSourcePdf(sectionId, sourceId)` if you need a standalone clean redacted file for cloud mirrors.
 
 3. **Build Dual Bundle or Release ZIP**
    - Prefer `await api.compileDualBundle()` (generates both Official PDF and `_PUBLIC_NO_PII.pdf` in one pass) or `await api.exportReleaseZip()` (packages Official + Public PDFs, combined SHA-256 inventory, portal web-form text, sanitized project JSON, and `MANIFEST.json`).
@@ -51,4 +51,4 @@ Ensure a clear separation between the **Official** filing (sent confidentially t
 
 - `methodology/03-supporters-and-privacy.md` & `methodology/en/03-supporters-and-privacy.md`
 - `SECURITY.md` — Local-first privacy guarantees and threat model.
-- `src/lib/pdfInspector.ts` & `src/lib/pdfRedaction.ts`
+- `src/lib/pdfInspector.ts`, `src/lib/pdfRedaction.ts` & `src/lib/pdfRedactionTextLayer.ts`

@@ -9,6 +9,7 @@ import { PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
 import {
   binarizeRgbaTo1Bit,
   computeDocumentInkLuminance,
+  computeEffective1BitWidth,
   deflateBytesForPdf,
   drawImageXObjectOnPage,
   register1BitFlateImageXObject,
@@ -154,3 +155,66 @@ test('shouldPrefer1BitFlateOverJpeg chooses 1-bit for compact scans and falls ba
   assert.equal(shouldPrefer1BitFlateOverJpeg(55_000, 50_000), true); // within 15% margin for razor-sharp text
   assert.equal(shouldPrefer1BitFlateOverJpeg(180_000, 45_000), false); // noisy photo -> prefer JPEG
 });
+
+test('computeEffective1BitWidth protects high-DPI clarity normally and scales smoothly under extreme Auto-Fit', () => {
+  // Normal portal widths (1000..2100 px) stay crisp at >= 2100 px (~255 DPI)
+  assert.equal(computeEffective1BitWidth(1200, false), 2100);
+  assert.equal(computeEffective1BitWidth(1375, false), 2100);
+  assert.equal(computeEffective1BitWidth(2300, false), 2300);
+  assert.equal(computeEffective1BitWidth(3000, false), 2400);
+
+  // Extreme Auto-Fit (< 1000 px) scales smoothly between 1450 and 2050 px
+  assert.equal(computeEffective1BitWidth(480, false), 1450);
+  const mid = computeEffective1BitWidth(740, false);
+  assert.ok(mid >= 1700 && mid <= 1800, `Expected smooth midpoint around 1750, got ${mid}`);
+
+  // Uncompressed archive mode enforces >= 2200 px
+  assert.equal(computeEffective1BitWidth(1400, true), 2200);
+  assert.equal(computeEffective1BitWidth(2600, true), 2600);
+});
+
+test('binarizeRgbaTo1Bit preserves thin anti-aliased serif strokes and removes isolated 1px dust on clean white paper', () => {
+  // 80x60 clean white-paper rendered PDF / office scan (>95% bright paper pixels)
+  const w = 80;
+  const h = 60;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  rgba.fill(255);
+
+  // Draw a horizontal thin anti-aliased serif stroke (gray luminance 138, 1px tall, 12px wide)
+  // Previously lost with blackCeiling=92; preserved cleanly on white paper with blackCeiling=148!
+  for (let x = 20; x < 32; x++) {
+    const idx = (25 * w + x) * 4;
+    rgba[idx] = 138;
+    rgba[idx + 1] = 138;
+    rgba[idx + 2] = 138;
+  }
+
+  // Place a single isolated 1px scanner dust speck at (60, 45) with dark gray (40)
+  const dustIdx = (45 * w + 60) * 4;
+  rgba[dustIdx] = 40;
+  rgba[dustIdx + 1] = 40;
+  rgba[dustIdx + 2] = 40;
+
+  const res = binarizeRgbaTo1Bit(rgba, w, h);
+  const bitAt = (x: number, y: number): number => {
+    const b = res.packedBytes[y * res.bytesPerRow + (x >> 3)];
+    return (b >> (7 - (x & 7))) & 1;
+  };
+
+  // Thin serif stroke pixels remain solid black (bit 0)
+  assert.equal(bitAt(22, 25), 0, 'Thin anti-aliased serif stroke should stay black on clean white paper');
+  assert.equal(bitAt(26, 25), 0, 'Center of serif stroke should stay black');
+  assert.equal(bitAt(30, 25), 0, 'End of serif stroke should stay black');
+
+  // Isolated 1px dust speck with zero black neighbors is despeckled back to white (bit 1)
+  assert.equal(bitAt(60, 45), 1, 'Isolated 1px scanner dust speck should be removed on clean white paper');
+
+  // Caller can opt out of despeckling explicitly
+  const noDespeckle = binarizeRgbaTo1Bit(rgba, w, h, { despeckle: false });
+  const rawBitAt = (x: number, y: number): number => {
+    const b = noDespeckle.packedBytes[y * noDespeckle.bytesPerRow + (x >> 3)];
+    return (b >> (7 - (x & 7))) & 1;
+  };
+  assert.equal(rawBitAt(60, 45), 0, 'When despeckle:false, isolated pixel stays black');
+});
+

@@ -515,7 +515,10 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 into both Official and Public PDFs). Use{' '}
                 <strong>Download Redacted PDF of this file</strong> to export a standalone clean
                 redacted PDF locally for safe cloud mirror uploads while keeping your original file
-                on disk untouched.
+                on disk untouched. Redacted PDF pages automatically keep a protected high-DPI clarity
+                floor and a leak-proof invisible text layer so surrounding text remains searchable
+                (<code className="font-mono">Ctrl+F</code>) and copyable while hidden PII is
+                permanently absent from both pixels and text.
               </li>
               <li>
                 <strong className="text-slate-900">
@@ -605,7 +608,10 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 <em>«Во всех PDF (и ведомство)»</em> (красная рамка — адрес скроется везде).
                 Кнопка <strong>«Скачать замазанный PDF этого файла»</strong> локально создаст чистый
                 отдельный файл для безопасной загрузки в облачное зеркало без изменения оригинала на
-                диске.
+                диске. На замазанных страницах PDF автоматически сохраняется повышенная чёткость
+                шрифтов и защищённый невидимый текстовый слой: окружающий текст можно искать (
+                <code className="font-mono">Ctrl+F</code>) и копировать, а скрытые ПДн полностью
+                отсутствуют и в пикселях, и в тексте.
               </li>
               <li>
                 <strong className="text-slate-900">
