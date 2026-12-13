@@ -15,10 +15,10 @@ import {
 function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
   const calls: string[] = [];
   const api = {
-    version: '1.7.0',
+    version: '1.8.0',
     getManifest: () => {
       calls.push('getManifest');
-      return { apiVersion: '1.7.0' } as never;
+      return { apiVersion: '1.8.0' } as never;
     },
     getPlaybook: (id?: string) => {
       calls.push(`getPlaybook:${id ?? 'all'}`);
@@ -156,6 +156,34 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
       calls.push(`setSourceRedactions:${secId}:${srcId}:${rects.length}:${scopes}`);
       return true;
     },
+    detectPiiCandidates: async (opts?: { sectionId?: number; scope?: string }) => {
+      calls.push(`detectPiiCandidates:${opts?.sectionId ?? 'all'}:${opts?.scope ?? 'public_only'}`);
+      return {
+        ok: true,
+        scannedSourcesCount: 1,
+        scannedPagesCount: 2,
+        pagesWithoutTextCount: 0,
+        addedCount: 1,
+        appliedToSources: true,
+        findings: [],
+      };
+    },
+    setReviewQueue: (items: Array<{ sectionId: number; title: string }>) => {
+      calls.push(`setReviewQueue:${items.length}`);
+      return { ok: true, customCount: items.length, totalPendingCount: items.length, items: [] };
+    },
+    clearReviewQueue: () => {
+      calls.push('clearReviewQueue');
+      return { ok: true };
+    },
+    openRedactionReview: (secId: number, srcId: number, opts?: { page?: number; rectId?: string }) => {
+      calls.push(`openRedactionReview:${secId}:${srcId}:${opts?.page ?? 1}:${opts?.rectId ?? ''}`);
+      return { ok: true, sectionId: secId, sourceId: srcId, page: opts?.page };
+    },
+    inspectSourcePage: async (secId: number, srcId: number, opts?: { page?: number }) => {
+      calls.push(`inspectSourcePage:${secId}:${srcId}:${opts?.page ?? 1}`);
+      return { ok: false, optInRequired: true, error: 'Opt-in required.' };
+    },
     exportRedactedSourcePdf: async (
       secId: number,
       srcId: number,
@@ -259,7 +287,7 @@ test('registerWebMcpTools safely no-ops when navigator.modelContext is unavailab
   res.unregister();
 });
 
-test('registerWebMcpTools registers all 38 tools via registerTool, executes them, and cleans up', async () => {
+test('registerWebMcpTools registers all 43 tools via registerTool, executes them, and cleans up', async () => {
   const { api, calls } = createStubApi();
   const registered: WebMcpToolDefinition[] = [];
   const unregistered: string[] = [];
@@ -273,8 +301,8 @@ test('registerWebMcpTools registers all 38 tools via registerTool, executes them
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'registerTool');
-  assert.equal(res.registeredCount, 38);
-  assert.equal(registered.length, 38);
+  assert.equal(res.registeredCount, 43);
+  assert.equal(registered.length, 43);
 
   const byName = new Map(registered.map((t) => [t.name, t]));
   await byName.get('appeal_get_playbook')!.execute({ id: 'privacy-public-release' });
@@ -286,6 +314,7 @@ test('registerWebMcpTools registers all 38 tools via registerTool, executes them
     targetLimitKB: 50,
     buildAudience: 'public_no_pii',
     redactionStyle: 'light_framed_pii',
+    allowAgentPageInspection: true,
   });
   await byName.get('appeal_add_web_doc_section')!.execute({
     url: 'https://docs.google.com/document/d/abc/edit',
@@ -334,10 +363,33 @@ test('registerWebMcpTools registers all 38 tools via registerTool, executes them
     sectionId: 3,
     sourceId: 7,
     rects: [
-      { page: 1, x: 0.1, y: 0.2, w: 0.3, h: 0.08, scope: 'all_builds' },
+      {
+        page: 1,
+        x: 0.1,
+        y: 0.2,
+        w: 0.3,
+        h: 0.08,
+        scope: 'all_builds',
+        origin: 'ai_suggested',
+        reviewStatus: 'pending',
+        category: 'address',
+        reason: 'Citizen address',
+      },
       { page: 1, x: 0.5, y: 0.6, w: 0.2, h: 0.05 },
     ],
   });
+  await byName.get('appeal_detect_pii_candidates')!.execute({ sectionId: 3, scope: 'public_only' });
+  await byName.get('appeal_set_review_queue')!.execute({
+    items: [{ sectionId: 3, sourceId: 7, page: 1, title: 'Check address mask', severity: 'pii' }],
+  });
+  await byName.get('appeal_clear_review_queue')!.execute({});
+  await byName.get('appeal_open_redaction_review')!.execute({
+    sectionId: 3,
+    sourceId: 7,
+    page: 2,
+    rectId: 'pii-1',
+  });
+  await byName.get('appeal_inspect_source_page')!.execute({ sectionId: 3, sourceId: 7, page: 1 });
   await byName.get('appeal_export_redacted_source_pdf')!.execute({
     sectionId: 3,
     sourceId: 7,
@@ -367,7 +419,7 @@ test('registerWebMcpTools registers all 38 tools via registerTool, executes them
   // targetLimitKB clamped to 150 floor
   assert.ok(
     calls.includes(
-      'setSettings:{"targetLimitKB":150,"buildAudience":"public_no_pii","redactionStyle":"light_framed_pii"}',
+      'setSettings:{"targetLimitKB":150,"buildAudience":"public_no_pii","redactionStyle":"light_framed_pii","allowAgentPageInspection":true}',
     ),
   );
   assert.ok(calls.includes('addWebDocSection:https://docs.google.com/document/d/abc/edit:html'));
@@ -396,6 +448,11 @@ test('registerWebMcpTools registers all 38 tools via registerTool, executes them
   assert.ok(calls.includes('setSourceExcluded:3:7:true'));
   assert.ok(calls.includes('setSourceOutlineTitle:3:7:Ответ мэрии 18.11.2026'));
   assert.ok(calls.includes('setSourceRedactions:3:7:2:all_builds,public_only'));
+  assert.ok(calls.includes('detectPiiCandidates:3:public_only'));
+  assert.ok(calls.includes('setReviewQueue:1'));
+  assert.ok(calls.includes('clearReviewQueue'));
+  assert.ok(calls.includes('openRedactionReview:3:7:2:pii-1'));
+  assert.ok(calls.includes('inspectSourcePage:3:7:1'));
   assert.ok(calls.includes('exportRedactedSourcePdf:3:7:false'));
   assert.ok(calls.includes('compileSingleSection:3:false'));
   assert.ok(calls.includes('exportReleaseZip'));
@@ -409,7 +466,7 @@ test('registerWebMcpTools registers all 38 tools via registerTool, executes them
   assert.ok(calls.includes('redo'));
 
   res.unregister();
-  assert.equal(unregistered.length, 38);
+  assert.equal(unregistered.length, 43);
 });
 
 test('registerWebMcpTools supports provideContext / clearContext fallback surface', () => {
@@ -418,7 +475,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
   let cleared = false;
 
   const defs = buildWebMcpToolDefinitions(api);
-  assert.equal(defs.length, 38);
+  assert.equal(defs.length, 43);
 
   const res = registerWebMcpTools(api, {
     modelContext: {
@@ -433,7 +490,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'provideContext');
-  assert.equal(providedCount, 38);
+  assert.equal(providedCount, 43);
   res.unregister();
   assert.equal(cleared, true);
 });

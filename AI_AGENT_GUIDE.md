@@ -76,7 +76,7 @@ When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Ope
      - Tabbed Section 3 results: `results-tab-preview`, `results-tab-sha`, `results-tab-webform`.
      - Section tools: `section-mirrors-summary-bar`, visual redaction trigger (`Redact PII` / `Замазка ПДн`).
 3. **Tier 3 — Structured Tool Calling (`WebMCP` + `window.__APPEAL_COMPILER_API__` — 100% UI Parity):**
-   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **38 structured tools** covering **100% (45/45)** of `window.__APPEAL_COMPILER_API__` methods (enforced automatically in CI via `npm run verify:sync`): `appeal_get_state`, `appeal_get_manifest`, `appeal_get_playbook`, `appeal_set_locale_and_view`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_add_web_doc_section`, `appeal_add_chapter_divider`, `appeal_add_files`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_extract_source`, `appeal_set_section_cloud_links`, `appeal_remove_section`, `appeal_sort_and_enable_sections`, `appeal_workspace_lifecycle`, `appeal_export_project_json`, `appeal_import_project_json`, `appeal_auto_assemble_dossier`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_export_redacted_source_pdf`, `appeal_compile_pdf`, `appeal_compile_single_section`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_download_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`, `appeal_undo_redo`. On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
+   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **43 structured tools** covering **100% (50/50)** of `window.__APPEAL_COMPILER_API__` methods (enforced automatically in CI via `npm run verify:sync`): `appeal_get_state`, `appeal_get_manifest`, `appeal_get_playbook`, `appeal_set_locale_and_view`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_add_web_doc_section`, `appeal_add_chapter_divider`, `appeal_add_files`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_extract_source`, `appeal_set_section_cloud_links`, `appeal_remove_section`, `appeal_sort_and_enable_sections`, `appeal_workspace_lifecycle`, `appeal_export_project_json`, `appeal_import_project_json`, `appeal_auto_assemble_dossier`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_detect_pii_candidates`, `appeal_set_review_queue`, `appeal_clear_review_queue`, `appeal_open_redaction_review`, `appeal_inspect_source_page`, `appeal_export_redacted_source_pdf`, `appeal_compile_pdf`, `appeal_compile_single_section`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_download_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`, `appeal_undo_redo`. On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
    - **Embedded Offline Playbooks (`appeal_get_playbook` / `api.getPlaybook()`)**: Mirrors all 4 civic workflows from `.agents/skills/` (`appeal-dossier-assembly`, `privacy-public-release`, `rebuttal-second-wave`, `signature-sheets-campaign`) directly inside the browser bundle and standalone offline `Appeal_Compiler_Local.html`.
    - **Direct Page Bridge**: Agents with page-script execution can call `window.__APPEAL_COMPILER_API__` directly (see Section 3 below).
 
@@ -84,7 +84,7 @@ When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Ope
 
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
-Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.7.0"`, 45 methods).
+Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.8.0"`, 50 methods).
 
 ### Available Methods
 
@@ -109,6 +109,7 @@ api.setSettings({
   buildAudience: 'official',   // or 'public_no_pii' for supporters / public open-source review
   insertPiiPlaceholders: true, // insert 1-page GDPR/FZ-152 notice for redacted PII sections
   redactionStyle: 'graphite_pii', // 'graphite_pii' (calm slate + PII stamp, default), 'light_framed_pii', or 'solid_black'
+  allowAgentPageInspection: false, // opt-in privacy switch (OFF by default under FZ-152) enabling inspectSourcePage() on pure raster scans
   autoFit: true,
   pageNumberPos: 'bottom_right',
   webDocProxyUrl: '',          // optional http://127.0.0.1:3000/api/fetch-web-doc or personal HTTPS worker
@@ -159,12 +160,28 @@ api.addChapterDivider({
   includeToc: true,
 });
 
-// 5. Mark PII sections, edit PDF bookmark subtitles, apply visual PII redaction boxes, or exclude sections/sources
+// 5. Mark PII sections, auto-detect PII locally, populate the Review Queue Showcase, or apply visual redactions
 api.setSectionContainsPii(appendixId, true);  // redacted automatically in 'public_no_pii' mode
 api.setSourceOutlineTitle(sectionId, sourceId, 'Ответ мэрии от 18.11.2026 № 27.1-18-3927');
 // ^ custom level-3 PDF bookmark & sidebar label without altering disk fileName/relativePath (pass '' to reset to auto-cleaned default)
+
+// 5a. Human-in-the-Loop PII Auto-Detection & Interactive Review Queue Showcase ("Витрина проверки")
+const scan = await api.detectPiiCandidates({ scope: 'public_only', applyToSources: true });
+// ^ 100% browser-local PDF text-layer scan (emails, phones, citizen addresses with letterhead filtering, SNILS/SSN/passports/INN).
+// Adds pending AI-suggested boxes (dashed cyan + 8 resize handles in RedactionModal) and returns PII-free findings with `#review=...` deep links!
+// Publish additional PII-free attention buttons into the right-rail Review Queue Showcase (and use returned `deepLinkHash` links in chat replies):
+api.setReviewQueue([
+  { sectionId, sourceId, page: 1, severity: 'pii', title: 'Verify citizen address redaction box', note: 'Drag corner handles if needed, then click Confirm & Next.' },
+]);
+// Jump the studio directly to a document page zoomed & centered onto a redaction box (or navigate to `#review=s<sec>-src<src>-p<page>-r<rect>`):
+api.openRedactionReview(sectionId, sourceId, { page: 1, rectId: scan.findings[0]?.rectId });
+api.clearReviewQueue(); // clears custom AI attention items (pending auto-detected PII boxes remain until confirmed/deleted)
+// Opt-in visual page snapshot for pure raster scans without a text layer (STRICTLY blocked unless user enables `allowAgentPageInspection: true`):
+const snap = await api.inspectSourcePage(sectionId, sourceId, { page: 1, maxWidth: 1024 });
+
+// 5b. Manual / AI-placed Visual PII Redaction boxes & Standalone Redacted PDF export
 api.setSourceRedactions(sectionId, sourceId, [
-  { id: 'r1', page: 1, x: 0.1, y: 0.8, w: 0.35, h: 0.08, scope: 'public_only', label: 'Phone number' },
+  { id: 'r1', page: 1, x: 0.1, y: 0.8, w: 0.35, h: 0.08, scope: 'public_only', label: 'Phone number', origin: 'ai_suggested', reviewStatus: 'pending', category: 'phone', reason: 'Phone number' },
   { id: 'r2', page: 1, x: 0.1, y: 0.22, w: 0.5, h: 0.06, scope: 'all_builds', label: 'Home address' },
 ]); // 'public_only' burns only in Public builds; 'all_builds' burns irreversibly in BOTH Official & Public builds using settings.redactionStyle.
 // Redacted PDF pages automatically keep a protected high-DPI clarity floor (>= 1850 px / q >= 0.74, or ~2100 px for 1-bit B&W)
@@ -247,7 +264,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 > **Reference Standard — Clean Separation of Browser AI vs. Local `stdio` MCP:**
 > 1. **Not started on port `3000`:** Running `npm run dev` or `npm start` **never** starts MCP over HTTP/TCP. Exposing zero mutating localhost HTTP endpoints prevents any malicious browser tab from controlling local files via cross-site `localhost` CSRF.
 > 2. **Works completely independently:** Your desktop/IDE AI client launches `npm run mcp` as a child process over `stdin`/`stdout` (zero open network ports) — it works even when the web server on port `3000` is stopped.
-> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it opens inside the user's browser and embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + embedded offline civic playbooks (`appeal_get_playbook`) + progressive WebMCP `navigator.modelContext` (38 tools, 100% parity) + `window.__APPEAL_COMPILER_API__` v1.7.0**), so any built-in browser AI chat can autonomously assemble dossiers offline with zero Node.js and zero server.
+> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it opens inside the user's browser and embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + embedded offline civic playbooks (`appeal_get_playbook`) + progressive WebMCP `navigator.modelContext` (43 tools, 100% parity) + `window.__APPEAL_COMPILER_API__` v1.8.0**), so any built-in browser AI chat can autonomously assemble dossiers offline with zero Node.js and zero server.
 
 ### MCP Client Configuration Example
 

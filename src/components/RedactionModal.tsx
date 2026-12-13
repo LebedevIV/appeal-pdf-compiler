@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type * as pdfjsLib from 'pdfjs-dist';
 import {
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -20,7 +21,9 @@ import {
   Lock,
   Maximize2,
   RotateCcw,
+  ScanSearch,
   ShieldAlert,
+  Sparkles,
   Trash2,
   X,
   ZoomIn,
@@ -31,13 +34,16 @@ import { useLocale } from '../i18n/LocaleContext';
 import {
   MAX_REDACTION_ZOOM,
   MIN_REDACTION_ZOOM,
+  type RedactionHandleKind,
   type RedactionZoomMode,
+  applyRedactionRectTransform,
   applyScopeToRedactionList,
   clampRedactionZoom,
   computeRedactionDisplayDimensions,
   countRedactionsByScope,
   getRedactionsForPage,
   getUniformRedactionScope,
+  hitTestRedactionBoxes,
   mapNormalizedRectToCanvasPixels,
   normalizeRedactionRect,
   normalizeRedactionScope,
@@ -50,6 +56,7 @@ import {
   rotateCanvasClockwise,
 } from '../lib/pdf/pdfRasterUtils';
 import { openPdfJsDocument } from '../lib/pdf/pdfFonts';
+import { scanSourcePdfForPiiLocally } from '../lib/pdf/pdfPiiScan';
 import { normalizePageRotation } from '../lib/compilerLogic';
 import {
   compileStandaloneRedactedSourcePdf,
@@ -63,6 +70,11 @@ interface RedactionModalProps {
   source: SourceItem | null;
   redactionStyle?: RedactionStyle;
   onChangeRedactionStyle?: (style: RedactionStyle) => void;
+  initialPage?: number;
+  focusRectId?: string | null;
+  reviewQueuePosition?: { index: number; total: number } | null;
+  hasNextReviewItem?: boolean;
+  onConfirmAndNext?: (updatedRects: RedactionRect[], confirmedRectId: string) => void;
   onClose: () => void;
   onSave: (redactions: RedactionRect[]) => void;
 }
@@ -103,11 +115,19 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
   source,
   redactionStyle,
   onChangeRedactionStyle,
+  initialPage,
+  focusRectId = null,
+  reviewQueuePosition = null,
+  hasNextReviewItem = false,
+  onConfirmAndNext,
   onClose,
   onSave,
 }) => {
   const { locale, t } = useLocale();
   const [draftRects, setDraftRects] = useState<RedactionRect[]>([]);
+  const [selectedRectId, setSelectedRectId] = useState<string | null>(null);
+  const [hoverHandle, setHoverHandle] = useState<RedactionHandleKind | null>(null);
+  const [isAutoDetecting, setIsAutoDetecting] = useState(false);
   const [activeScope, setActiveScope] = useState<RedactionScope>('public_only');
   const [localStyle, setLocalStyle] = useState<RedactionStyle>(
     normalizeRedactionStyle(redactionStyle),
@@ -156,6 +176,14 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
   const pdfDocSourceIdRef = useRef<number | null>(null);
   const activeRenderTaskRef = useRef<pdfjsLib.RenderTask | null>(null);
   const renderedTargetWidthRef = useRef<number>(0);
+  const boxEditRef = useRef<{
+    rectId: string;
+    handle: RedactionHandleKind;
+    startPt: { x: number; y: number };
+    origRect: RedactionRect;
+  } | null>(null);
+  const pendingFocusRectIdRef = useRef<string | null>(null);
+  const pendingScrollToRectRef = useRef<RedactionRect | null>(null);
   const panOriginRef = useRef<{
     clientX: number;
     clientY: number;
@@ -169,7 +197,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     clientOffsetY: number;
   } | null>(null);
 
-  // Sync draft redactions & reset zoom when modal opens for a source
+  // Sync draft redactions & reset zoom when modal opens for a source (or jumps to a focusRectId)
   useEffect(() => {
     if (!isOpen || !source) return;
     const initial = (source.redactions || []).map((r) => ({ ...r }));
@@ -178,15 +206,30 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     setActiveScope(
       counts.total > 0 && counts.allBuilds === counts.total ? 'all_builds' : 'public_only',
     );
+    const focusedRect = focusRectId
+      ? initial.find((r) => r.id === focusRectId) ?? null
+      : initial.find((r) => r.origin === 'ai_suggested' && r.reviewStatus === 'pending') ?? null;
+    const targetPage = Math.max(1, initialPage ?? focusedRect?.page ?? 1);
+    setSelectedRectId(focusedRect?.id ?? null);
+    pendingFocusRectIdRef.current = focusRectId ?? null;
+    setHoverHandle(null);
+    setIsAutoDetecting(false);
     setShowScopeHelp(false);
-    setCurrentPage(1);
+    setCurrentPage(targetPage);
     setTotalPages(1);
     setLoadError('');
     setExportFeedback(null);
     setIsExportingPdf(false);
     setDragState(null);
-    setZoomMode('fit');
-    setZoomScale(1);
+    boxEditRef.current = null;
+    if (focusRectId && focusedRect) {
+      const targetZoom = focusedRect.w > 0.55 ? 1.5 : 2;
+      setZoomMode('custom');
+      setZoomScale(targetZoom);
+    } else {
+      setZoomMode('fit');
+      setZoomScale(1);
+    }
     setToolMode('draw');
     setSpacePressed(false);
     setIsPanning(false);
@@ -200,7 +243,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       pdfDocSourceIdRef.current = source.id;
       disposePdfJsDoc(prevDoc);
     }
-  }, [isOpen, source]);
+  }, [isOpen, source, initialPage, focusRectId]);
 
   // Clean up PDF.js document proxy when modal closes or unmounts
   useEffect(() => {
@@ -350,6 +393,11 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       } else if (e.key === '0' || e.code === 'Numpad0') {
         e.preventDefault();
         handleZoomReset();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedRectId) {
+        e.preventDefault();
+        setDraftRects((prev) => prev.filter((r) => r.id !== selectedRectId));
+        setSelectedRectId(null);
+        setExportFeedback(null);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -363,7 +411,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isOpen, onClose, handleZoomIn, handleZoomOut, handleZoomReset, handleUndoPage]);
+  }, [isOpen, onClose, handleZoomIn, handleZoomOut, handleZoomReset, handleUndoPage, selectedRectId]);
 
   // Ctrl/Cmd + Wheel zoom (anchored to cursor position inside the scrollable viewport)
   useEffect(() => {
@@ -404,10 +452,14 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
 
     const pageRects = getRedactionsForPage(draftRects, currentPage);
     const isBwSource = Boolean(source?.bwScan);
+    const handleSize = Math.max(7, Math.round((target.width / 150) * Math.max(0.45, invZoom)));
+
     for (let idx = 0; idx < pageRects.length; idx++) {
       const r = pageRects[idx];
       const normalizedScope = normalizeRedactionScope(r.scope);
       const isAllBuilds = normalizedScope === 'all_builds';
+      const isPendingAi = r.origin === 'ai_suggested' && r.reviewStatus === 'pending';
+      const isSelected = r.id === selectedRectId;
       const px = mapNormalizedRectToCanvasPixels(r, target.width, target.height, 0);
       if (previewOpaque) {
         drawRedactionBoxOnCanvas(ctx, px, {
@@ -417,21 +469,70 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
           bw1BitMode: isBwSource,
         });
       } else {
-        ctx.fillStyle = isAllBuilds ? 'rgba(153, 27, 27, 0.52)' : 'rgba(51, 65, 85, 0.48)';
+        ctx.fillStyle = isPendingAi
+          ? 'rgba(14, 165, 233, 0.36)'
+          : isAllBuilds
+            ? 'rgba(153, 27, 27, 0.52)'
+            : 'rgba(51, 65, 85, 0.48)';
         ctx.fillRect(px.x, px.y, px.w, px.h);
       }
-      ctx.strokeStyle = isAllBuilds ? '#dc2626' : previewOpaque ? '#f59e0b' : '#ef4444';
-      ctx.lineWidth = strokePx;
-      ctx.strokeRect(px.x + 0.5, px.y + 0.5, Math.max(1, px.w - 1), Math.max(1, px.h - 1));
 
-      // Draw tiny box index badge (red for all_builds, amber for public_only)
-      const badgeText = isAllBuilds ? `${idx + 1}!` : String(idx + 1);
-      const badgeW = badgeSize * (isAllBuilds ? 1.75 : 1.4);
-      ctx.fillStyle = isAllBuilds ? '#dc2626' : '#f59e0b';
-      ctx.fillRect(px.x, Math.max(0, px.y - badgeSize), badgeW, badgeSize);
-      ctx.fillStyle = isAllBuilds ? '#ffffff' : '#0f172a';
+      if (isPendingAi) {
+        ctx.setLineDash([Math.max(4, Math.round(6 * invZoom)), Math.max(3, Math.round(4 * invZoom))]);
+        ctx.strokeStyle = isSelected ? '#0284c7' : '#0ea5e9';
+        ctx.lineWidth = Math.max(1.8, strokePx * 1.3);
+        ctx.strokeRect(px.x + 0.5, px.y + 0.5, Math.max(1, px.w - 1), Math.max(1, px.h - 1));
+        ctx.setLineDash([]);
+      } else {
+        ctx.strokeStyle = isSelected
+          ? '#0284c7'
+          : isAllBuilds
+            ? '#dc2626'
+            : previewOpaque
+              ? '#f59e0b'
+              : '#ef4444';
+        ctx.lineWidth = isSelected ? Math.max(1.8, strokePx * 1.35) : strokePx;
+        ctx.strokeRect(px.x + 0.5, px.y + 0.5, Math.max(1, px.w - 1), Math.max(1, px.h - 1));
+      }
+
+      // Draw tiny box index badge (cyan for pending AI, red for all_builds, amber for public_only)
+      const aiSuffix = isPendingAi ? (locale === 'ru' ? ' ИИ?' : ' AI?') : '';
+      const badgeText = `${idx + 1}${isAllBuilds ? '!' : ''}${aiSuffix}`;
       ctx.font = `bold ${Math.round(badgeSize * 0.72)}px sans-serif`;
-      ctx.fillText(badgeText, px.x + 4, Math.max(badgeSize * 0.8, px.y - 3));
+      const measuredW = ctx.measureText(badgeText).width;
+      const badgeW = Math.max(badgeSize * 1.4, Math.ceil(measuredW + 10));
+      ctx.fillStyle = isPendingAi ? '#0284c7' : isAllBuilds ? '#dc2626' : '#f59e0b';
+      ctx.fillRect(px.x, Math.max(0, px.y - badgeSize), badgeW, badgeSize);
+      ctx.fillStyle = isPendingAi || isAllBuilds ? '#ffffff' : '#0f172a';
+      ctx.fillText(badgeText, px.x + 4, Math.max(badgeSize * 0.78, px.y - 3));
+
+      // Draw 8 crisp resize handles on the selected box
+      if (isSelected) {
+        const x1 = px.x;
+        const y1 = px.y;
+        const x2 = px.x + px.w;
+        const y2 = px.y + px.h;
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2;
+        const pts = [
+          [x1, y1],
+          [mx, y1],
+          [x2, y1],
+          [x2, my],
+          [x2, y2],
+          [mx, y2],
+          [x1, y2],
+          [x1, my],
+        ];
+        const half = handleSize / 2;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = Math.max(1.25, strokePx * 0.9);
+        for (const [hx, hy] of pts) {
+          ctx.fillRect(hx - half, hy - half, handleSize, handleSize);
+          ctx.strokeRect(hx - half, hy - half, handleSize, handleSize);
+        }
+      }
     }
 
     if (dragState) {
@@ -464,6 +565,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     effectiveStyle,
     locale,
     previewOpaque,
+    selectedRectId,
     source?.bwScan,
   ]);
 
@@ -664,12 +766,55 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       })
     : null;
 
-  // Keep cursor-anchored scroll position stable after wheel zoom resizes the canvas
+  // Center viewport onto a focused box once page dimensions are available
+  useEffect(() => {
+    const focusId = pendingFocusRectIdRef.current;
+    if (!focusId || !naturalSize) return;
+    const rect = draftRects.find((r) => r.id === focusId);
+    if (!rect || rect.page !== currentPage) return;
+    pendingFocusRectIdRef.current = null;
+    if (zoomMode === 'fit') {
+      pendingScrollToRectRef.current = rect;
+      const targetZoom = rect.w > 0.55 ? 1.5 : 2;
+      setZoomMode('custom');
+      setZoomScale(targetZoom);
+    } else if (displayDims) {
+      const dims = displayDims;
+      requestAnimationFrame(() => {
+        const viewportEl = viewportRef.current;
+        const canvasEl = canvasRef.current;
+        if (!viewportEl || !canvasEl) return;
+        const centerX = canvasEl.offsetLeft + (rect.x + rect.w / 2) * dims.displayWidth;
+        const centerY = canvasEl.offsetTop + (rect.y + rect.h / 2) * dims.displayHeight;
+        viewportEl.scrollTo({
+          left: Math.max(0, centerX - viewportEl.clientWidth / 2),
+          top: Math.max(0, centerY - viewportEl.clientHeight / 2),
+        });
+      });
+    }
+  }, [naturalSize, draftRects, currentPage, zoomMode, displayDims]);
+
+  // Keep cursor-anchored scroll position stable after wheel zoom resizes the canvas,
+  // or center onto a focused review box after auto-zoom.
   useLayoutEffect(() => {
-    const anchor = pendingScrollAnchorRef.current;
     const viewportEl = viewportRef.current;
     const canvasEl = canvasRef.current;
-    if (!anchor || !viewportEl || !canvasEl || !displayDims) return;
+    if (!viewportEl || !canvasEl || !displayDims) return;
+
+    const focusRect = pendingScrollToRectRef.current;
+    if (focusRect) {
+      pendingScrollToRectRef.current = null;
+      const centerX = canvasEl.offsetLeft + (focusRect.x + focusRect.w / 2) * displayDims.displayWidth;
+      const centerY = canvasEl.offsetTop + (focusRect.y + focusRect.h / 2) * displayDims.displayHeight;
+      viewportEl.scrollTo({
+        left: Math.max(0, centerX - viewportEl.clientWidth / 2),
+        top: Math.max(0, centerY - viewportEl.clientHeight / 2),
+      });
+      return;
+    }
+
+    const anchor = pendingScrollAnchorRef.current;
+    if (!anchor) return;
     pendingScrollAnchorRef.current = null;
 
     const canvasOffsetLeft = canvasEl.offsetLeft;
@@ -687,6 +832,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
   if (!isOpen || !source) return null;
 
   const isPanActive = toolMode === 'pan' || spacePressed;
+  const pageRects = getRedactionsForPage(draftRects, currentPage);
 
   const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -697,6 +843,16 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     return {
       x: Math.max(0, Math.min(1, x)),
       y: Math.max(0, Math.min(1, y)),
+    };
+  };
+
+  const getHandleHitRadii = () => {
+    const bounds = canvasRef.current?.getBoundingClientRect();
+    const w = Math.max(120, bounds?.width ?? displayDims?.displayWidth ?? 640);
+    const h = Math.max(120, bounds?.height ?? displayDims?.displayHeight ?? 840);
+    return {
+      rx: Math.max(0.008, 10 / w),
+      ry: Math.max(0.006, 10 / h),
     };
   };
 
@@ -720,6 +876,22 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = getNormalizedPoint(e);
+    const { rx, ry } = getHandleHitRadii();
+    const hit = hitTestRedactionBoxes(pt, pageRects, selectedRectId, rx, ry);
+    if (hit) {
+      const targetRect = pageRects.find((r) => r.id === hit.rectId);
+      if (targetRect) {
+        setSelectedRectId(hit.rectId);
+        boxEditRef.current = {
+          rectId: hit.rectId,
+          handle: hit.handle,
+          startPt: pt,
+          origRect: { ...targetRect },
+        };
+        return;
+      }
+    }
+    setSelectedRectId(null);
     setDragState({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
   };
 
@@ -734,9 +906,27 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       }
       return;
     }
-    if (!dragState) return;
-    const pt = getNormalizedPoint(e);
-    setDragState((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
+    if (boxEditRef.current) {
+      const edit = boxEditRef.current;
+      const pt = getNormalizedPoint(e);
+      const dx = pt.x - edit.startPt.x;
+      const dy = pt.y - edit.startPt.y;
+      const updated = applyRedactionRectTransform(edit.origRect, edit.handle, dx, dy);
+      setDraftRects((prev) => prev.map((r) => (r.id === edit.rectId ? updated : r)));
+      setExportFeedback(null);
+      return;
+    }
+    if (dragState) {
+      const pt = getNormalizedPoint(e);
+      setDragState((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
+      return;
+    }
+    if (!isPanActive && !isLoadingPage && !loadError) {
+      const pt = getNormalizedPoint(e);
+      const { rx, ry } = getHandleHitRadii();
+      const hit = hitTestRedactionBoxes(pt, pageRects, selectedRectId, rx, ry);
+      setHoverHandle(hit?.handle ?? null);
+    }
   };
 
   const finishDrag = (e?: React.PointerEvent<HTMLCanvasElement>) => {
@@ -746,6 +936,13 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       }
       panOriginRef.current = null;
       setIsPanning(false);
+      return;
+    }
+    if (boxEditRef.current) {
+      if (e && e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      boxEditRef.current = null;
       return;
     }
     if (!dragState) return;
@@ -762,27 +959,137 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     });
     if (rect) {
       setDraftRects((prev) => [...prev, rect]);
+      setSelectedRectId(rect.id);
       setExportFeedback(null);
     }
     setDragState(null);
   };
 
-  const pageRects = getRedactionsForPage(draftRects, currentPage);
   const scopeCounts = countRedactionsByScope(draftRects);
   const uniformScope = getUniformRedactionScope(draftRects, activeScope);
+  const pendingAiRects = draftRects.filter(
+    (r) => r.origin === 'ai_suggested' && r.reviewStatus === 'pending',
+  );
+  const selectedRect = draftRects.find((r) => r.id === selectedRectId) ?? null;
+  const activeReviewRect =
+    (selectedRect &&
+    selectedRect.page === currentPage &&
+    selectedRect.origin === 'ai_suggested' &&
+    selectedRect.reviewStatus === 'pending'
+      ? selectedRect
+      : pageRects.find((r) => r.origin === 'ai_suggested' && r.reviewStatus === 'pending')) ?? null;
+
+  const focusBoxOnCanvas = (rect: RedactionRect) => {
+    setSelectedRectId(rect.id);
+    if (rect.page !== currentPage) {
+      pendingFocusRectIdRef.current = rect.id;
+      setCurrentPage(rect.page);
+      return;
+    }
+    pendingScrollToRectRef.current = rect;
+    if (zoomMode === 'fit' || zoomScale < 1.5) {
+      setZoomMode('custom');
+      setZoomScale(rect.w > 0.55 ? 1.5 : 2);
+    } else if (viewportRef.current && canvasRef.current && displayDims) {
+      const vp = viewportRef.current;
+      const cv = canvasRef.current;
+      const cx = cv.offsetLeft + (rect.x + rect.w / 2) * displayDims.displayWidth;
+      const cy = cv.offsetTop + (rect.y + rect.h / 2) * displayDims.displayHeight;
+      vp.scrollTo({
+        left: Math.max(0, cx - vp.clientWidth / 2),
+        top: Math.max(0, cy - vp.clientHeight / 2),
+        behavior: 'smooth',
+      });
+    }
+  };
+
+  const handleConfirmRect = (id: string, advanceNext = false) => {
+    const nextList: RedactionRect[] = draftRects.map((r) =>
+      r.id === id ? { ...r, reviewStatus: 'approved' } : r,
+    );
+    setDraftRects(nextList);
+    setExportFeedback(null);
+
+    if (advanceNext) {
+      const nextLocalPending = nextList.find(
+        (r) => r.origin === 'ai_suggested' && r.reviewStatus === 'pending',
+      );
+      if (nextLocalPending) {
+        focusBoxOnCanvas(nextLocalPending);
+        return;
+      }
+      if (onConfirmAndNext) {
+        onConfirmAndNext(nextList, id);
+        return;
+      }
+    }
+  };
+
+  const handleAutoDetectPii = async () => {
+    if (!source || source.fileType !== 'pdf' || isAutoDetecting) return;
+    setIsAutoDetecting(true);
+    setExportFeedback(null);
+    try {
+      const result = await scanSourcePdfForPiiLocally(source, {
+        existingRedactions: draftRects,
+        scope: activeScope,
+        locale,
+        existingPdfDoc: pdfDocRef.current,
+      });
+      if (result.candidates.length === 0) {
+        setExportFeedback({
+          kind: 'ok',
+          message:
+            result.pagesWithText === 0 && result.pagesWithoutText > 0
+              ? t(
+                  `В этом PDF нет текстового слоя (чистый скан, стр.: ${result.pagesWithoutText}) — обведите области с ПДн вручную мышью или разрешите агенту визуальный осмотр сканов в настройках.`,
+                  `This PDF has no selectable text layer (pure scan, ${result.pagesWithoutText} page(s)) — draw boxes manually or opt in to AI visual scan inspection in settings.`,
+                )
+              : t(
+                  `Автопоиск ПДн завершён (проверено стр.: ${result.totalPages}): новых нескрытых адресов, email, телефонов или номеров документов не найдено.`,
+                  `Local PII scan complete (${result.totalPages} page(s) checked): no new unredacted addresses, emails, phones, or IDs found.`,
+                ),
+        });
+        return;
+      }
+      const newRects = result.candidates.map((c) => c.rect);
+      setDraftRects((prev) => [...prev, ...newRects]);
+      focusBoxOnCanvas(newRects[0]);
+      setExportFeedback({
+        kind: 'ok',
+        message: t(
+          `Найдено потенциальных ПДн: ${newRects.length}. Проверьте голубые рамки, при необходимости потяните их края и нажмите «Подтвердить».`,
+          `Found ${newRects.length} potential PII zone(s). Inspect the blue dashed boxes, drag corners to fine-tune if needed, and click Confirm.`,
+        ),
+      });
+    } catch (err) {
+      setExportFeedback({
+        kind: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : t('Не удалось выполнить автопоиск ПДн.', 'Local PII auto-detection failed.'),
+      });
+    } finally {
+      setIsAutoDetecting(false);
+    }
+  };
 
   const handleClearPage = () => {
     setDraftRects((prev) => prev.filter((r) => r.page !== currentPage));
+    setSelectedRectId(null);
     setExportFeedback(null);
   };
 
   const handleClearAll = () => {
     setDraftRects([]);
+    setSelectedRectId(null);
     setExportFeedback(null);
   };
 
   const handleRemoveRect = (id: string) => {
     setDraftRects((prev) => prev.filter((r) => r.id !== id));
+    if (selectedRectId === id) setSelectedRectId(null);
     setExportFeedback(null);
   };
 
@@ -847,11 +1154,23 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
   };
 
   const zoomPercent = displayDims?.percent ?? Math.round(effectiveDisplayScale * 100);
+  const handleCursorClass =
+    hoverHandle === 'move'
+      ? 'cursor-move'
+      : hoverHandle === 'nw' || hoverHandle === 'se'
+        ? 'cursor-nwse-resize'
+        : hoverHandle === 'ne' || hoverHandle === 'sw'
+          ? 'cursor-nesw-resize'
+          : hoverHandle === 'n' || hoverHandle === 's'
+            ? 'cursor-ns-resize'
+            : hoverHandle === 'e' || hoverHandle === 'w'
+              ? 'cursor-ew-resize'
+              : 'cursor-crosshair';
   const canvasCursorClass = isPanning
     ? 'cursor-grabbing'
     : isPanActive
       ? 'cursor-grab'
-      : 'cursor-crosshair';
+      : handleCursorClass;
 
   return (
     <div
@@ -1280,6 +1599,31 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               </button>
             </div>
 
+            {source.fileType === 'pdf' && (
+              <button
+                type="button"
+                data-testid="redaction-autodetect-btn"
+                disabled={isAutoDetecting || isLoadingPage || Boolean(loadError)}
+                onClick={() => void handleAutoDetectPii()}
+                title={t(
+                  'Локально найти потенциальные ПДн (домашние адреса, личные email, телефоны, СНИЛС, паспорт) по текстовому слою PDF без отправки в облако',
+                  'Locally detect potential PII (home addresses, personal emails, phones, SSN/IDs) from PDF text geometry with zero cloud upload',
+                )}
+                className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-900 transition-colors hover:bg-sky-100 disabled:opacity-45"
+              >
+                {isAutoDetecting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" aria-hidden="true" />
+                ) : (
+                  <ScanSearch className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
+                )}
+                <span>
+                  {isAutoDetecting
+                    ? t('Поиск ПДн...', 'Scanning...')
+                    : t('Найти ПДн авто', 'Auto-detect PII')}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="redaction-preview-mode-btn"
@@ -1345,6 +1689,70 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
           </span>
         </div>
 
+        {/* Interactive Human-in-the-Loop Review Bar for AI-suggested PII boxes */}
+        {activeReviewRect && (
+          <div
+            data-testid="redaction-review-bar"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-200 bg-sky-50/95 px-4 py-2 text-xs text-sky-950"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {reviewQueuePosition
+                  ? t(
+                      `Проверка ИИ · ${reviewQueuePosition.index}/${reviewQueuePosition.total}`,
+                      `AI Review · ${reviewQueuePosition.index}/${reviewQueuePosition.total}`,
+                    )
+                  : t(
+                      `Найдено ИИ · проверить (${pendingAiRects.length})`,
+                      `AI detected · verify (${pendingAiRects.length})`,
+                    )}
+              </span>
+              <span className="font-semibold text-sky-950">
+                {activeReviewRect.reason ||
+                  t('Потенциальные персональные данные', 'Potential personal data')}
+              </span>
+              <span className="text-[11px] text-sky-800">
+                {t(
+                  'Потяните углы рамки для подгонки или выберите действие:',
+                  'Drag box corners to adjust, then confirm or remove:',
+                )}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="redaction-confirm-box-btn"
+                onClick={() => handleConfirmRect(activeReviewRect.id, false)}
+                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t('Подтвердить', 'Confirm')}</span>
+              </button>
+              {(pendingAiRects.length > 1 || hasNextReviewItem) && (
+                <button
+                  type="button"
+                  data-testid="redaction-confirm-next-btn"
+                  onClick={() => handleConfirmRect(activeReviewRect.id, true)}
+                  className="inline-flex items-center gap-1 rounded-md bg-[#0f2942] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#193d60]"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t('Подтвердить и далее →', 'Confirm & Next →')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="redaction-reject-box-btn"
+                onClick={() => handleRemoveRect(activeReviewRect.id)}
+                className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-white px-2 py-1 text-[11px] font-semibold text-red-700 transition-colors hover:bg-red-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t('Удалить', 'Remove')}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Workspace body: scrollable zoomable canvas + list of boxes on current page */}
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[1fr_260px]">
           <div
@@ -1402,30 +1810,78 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               ) : (
                 pageRects.map((rect, idx) => {
                   const isAllBuilds = normalizeRedactionScope(rect.scope) === 'all_builds';
+                  const isPendingAi =
+                    rect.origin === 'ai_suggested' && rect.reviewStatus === 'pending';
+                  const isSelected = rect.id === selectedRectId;
                   return (
                     <div
                       key={rect.id}
-                      className={`rounded-md border bg-white px-2 py-1.5 text-[11px] ${
-                        isAllBuilds ? 'border-rose-300' : 'border-slate-200'
+                      data-testid={`redaction-box-card-${idx}`}
+                      className={`rounded-md border bg-white px-2 py-1.5 text-[11px] transition-colors ${
+                        isSelected
+                          ? 'border-sky-500 ring-1 ring-sky-400/60'
+                          : isPendingAi
+                            ? 'border-sky-300 bg-sky-50/40'
+                            : isAllBuilds
+                              ? 'border-rose-300'
+                              : 'border-slate-200'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="font-semibold text-slate-800">
-                            #{idx + 1} · {Math.round(rect.w * 100)}%×{Math.round(rect.h * 100)}%
-                          </span>
+                      <div className="flex items-start justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => focusBoxOnCanvas(rect)}
+                          className="min-w-0 flex-1 text-left"
+                          title={t(
+                            'Выбрать и приблизить этот блок на странице (затем можно двигать и тянуть за края)',
+                            'Select and zoom to this box on the page (drag box or corners to adjust)',
+                          )}
+                        >
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="font-semibold text-slate-800">
+                              #{idx + 1} · {Math.round(rect.w * 100)}%×{Math.round(rect.h * 100)}%
+                            </span>
+                            {isPendingAi && (
+                              <span className="rounded bg-sky-600 px-1 py-0 text-[9px] font-bold text-white">
+                                {t('ИИ · проверить', 'AI · verify')}
+                              </span>
+                            )}
+                            {rect.origin === 'ai_suggested' && rect.reviewStatus === 'approved' && (
+                              <span className="rounded bg-emerald-100 px-1 py-0 text-[9px] font-semibold text-emerald-800">
+                                {t('Проверено', 'Verified')}
+                              </span>
+                            )}
+                          </div>
+                          {rect.reason && (
+                            <div className="mt-0.5 truncate text-[10px] font-medium text-sky-900">
+                              {rect.reason}
+                            </div>
+                          )}
                           <div className="font-mono text-[10px] text-slate-500">
                             x:{Math.round(rect.x * 100)}% y:{Math.round(rect.y * 100)}%
                           </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveRect(rect.id)}
-                          aria-label={t(`Удалить блок #${idx + 1}`, `Remove box #${idx + 1}`)}
-                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          {isPendingAi && (
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmRect(rect.id, false)}
+                              aria-label={t(`Подтвердить блок #${idx + 1}`, `Confirm box #${idx + 1}`)}
+                              title={t('Подтвердить найденную ИИ область', 'Confirm AI-suggested box')}
+                              className="rounded p-1 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRect(rect.id)}
+                            aria-label={t(`Удалить блок #${idx + 1}`, `Remove box #${idx + 1}`)}
+                            className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                       <div className="mt-1.5">
                         <button

@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyRedactionRectTransform,
   applyScopeToRedactionList,
   clampRedactionZoom,
   computeRedactedPageQualityFloor,
@@ -19,6 +20,7 @@ import {
   getRedactedPagesForAudience,
   getRedactionsForPage,
   getUniformRedactionScope,
+  hitTestRedactionBoxes,
   isRedactionActiveForAudience,
   mapNormalizedRectToCanvasPixels,
   normalizeRedactionList,
@@ -472,6 +474,64 @@ test('computeRedactedPagesSignature produces deterministic sorted cache keys', (
   assert.equal(computeRedactedPagesSignature(new Set()), '');
   assert.equal(computeRedactedPagesSignature(new Set([5, 1, 3])), '1,3,5');
 });
+
+test('hitTestRedactionBoxes and applyRedactionRectTransform move and resize boxes safely within [0..1]', () => {
+  const rect = normalizeRedactionRect({
+    id: 'ai-1',
+    page: 1,
+    x1: 0.2,
+    y1: 0.3,
+    x2: 0.5,
+    y2: 0.4,
+    origin: 'ai_suggested',
+    reviewStatus: 'pending',
+    category: 'address',
+    reason: 'Residential address (PII)',
+  })!;
+
+  assert.equal(rect.origin, 'ai_suggested');
+  assert.equal(rect.reviewStatus, 'pending');
+  assert.equal(rect.category, 'address');
+
+  // Public template sanitization strips review/origin/reason metadata
+  const sanitized = sanitizeRedactionsForPublicTemplate([rect])!;
+  assert.equal(sanitized[0].origin, undefined);
+  assert.equal(sanitized[0].reviewStatus, undefined);
+  assert.equal(sanitized[0].reason, undefined);
+
+  // Hit-testing corners and interior
+  assert.deepEqual(hitTestRedactionBoxes({ x: 0.2, y: 0.3 }, [rect], 'ai-1'), {
+    rectId: 'ai-1',
+    handle: 'nw',
+  });
+  assert.deepEqual(hitTestRedactionBoxes({ x: 0.5, y: 0.4 }, [rect], 'ai-1'), {
+    rectId: 'ai-1',
+    handle: 'se',
+  });
+  assert.deepEqual(hitTestRedactionBoxes({ x: 0.35, y: 0.35 }, [rect], 'ai-1'), {
+    rectId: 'ai-1',
+    handle: 'move',
+  });
+  assert.equal(hitTestRedactionBoxes({ x: 0.05, y: 0.05 }, [rect], 'ai-1'), null);
+
+  // Move clamps cleanly to [0..1]
+  const moved = applyRedactionRectTransform(rect, 'move', 0.8, 0.8);
+  assert.equal(moved.x, 0.7);
+  assert.equal(moved.y, 0.9);
+  assert.equal(moved.w, 0.3);
+  assert.equal(moved.h, 0.1);
+
+  // Resize enforces minimum width/height and stays clamped
+  const resized = applyRedactionRectTransform(rect, 'se', 0.1, 0.05);
+  assert.equal(resized.x, 0.2);
+  assert.equal(resized.w, 0.4);
+  assert.equal(resized.h, 0.15);
+
+  const shrunk = applyRedactionRectTransform(rect, 'nw', 0.5, 0.5);
+  assert.ok(shrunk.w >= 0.005);
+  assert.ok(shrunk.h >= 0.005);
+});
+
 
 
 

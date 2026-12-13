@@ -498,27 +498,23 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               </li>
               <li>
                 <strong className="text-slate-900">
-                  Visual Redaction (Public-Only or All Builds + Standalone Export)
+                  Visual Redaction, Local PII Auto-Detection &amp; Review Queue Showcase
                 </strong>{' '}
-                — in <em>Pro</em> mode, click <strong>Redact PII</strong> on any image or PDF page
-                to draw permanent opaque redaction blocks over phone numbers, home addresses, or
-                signatures. Pick a burn-in style — <em>Graphite + PII</em> (default calm slate-gray
-                block stamped <em>PII REDACTED</em> / <em>REDACTED</em>), <em>Light + PII</em>{' '}
-                (toner-friendly framed light gray), or classic <em>Black</em> — all 100% opaque and
-                adapted for crisp 1-bit B&amp;W output. Use <strong>Zoom</strong> (
-                <code className="font-mono">+/-</code>, <code className="font-mono">200%</code>/
-                <code className="font-mono">300%</code>, or{' '}
-                <code className="font-mono">Ctrl+Wheel</code>) and the <strong>Pan</strong> tool (or
-                hold <code className="font-mono">Space+drag</code>) to aim accurately at fine print.
-                Choose scope: <em>Public PDF only</em> (amber — burned only in{' '}
-                <em>Public (No PII)</em> builds) or <em>All PDFs (incl. Official)</em> (red — burned
-                into both Official and Public PDFs). Use{' '}
-                <strong>Download Redacted PDF of this file</strong> to export a standalone clean
-                redacted PDF locally for safe cloud mirror uploads while keeping your original file
-                on disk untouched. Redacted PDF pages automatically keep a protected high-DPI clarity
-                floor and a leak-proof invisible text layer so surrounding text remains searchable
-                (<code className="font-mono">Ctrl+F</code>) and copyable while hidden PII is
-                permanently absent from both pixels and text.
+                — click <strong>Scan PII</strong> in the right-rail <strong>Review Queue</strong> (or{' '}
+                <strong>Auto-detect PII</strong> inside <strong>Redact PII</strong>) to scan PDF text
+                layers 100% locally for personal emails, phones, residential addresses (filtering out
+                agency letterheads), and IDs. Clicking any card in the Review Queue (or a{' '}
+                <code className="font-mono">#review=...</code> link from an AI assistant) opens{' '}
+                <strong>Redact PII</strong> zoomed onto that box — drag the box or its 8 corner/edge
+                handles to fine-tune boundaries and click <strong>Confirm &amp; Next →</strong>. Pick
+                from 3 100%-opaque burn-in styles (<em>Graphite + PII</em>, <em>Light + PII</em>, or{' '}
+                <em>Black</em>), zoom <code className="font-mono">50–400%</code> /{' '}
+                <code className="font-mono">Space+drag</code> pan, choose scope (<em>Public PDF only</em>{' '}
+                or <em>All PDFs incl. Official</em>), or click{' '}
+                <strong>Download Redacted PDF of this file</strong>. Redacted PDF pages automatically
+                keep a protected high-DPI clarity floor and a leak-proof invisible text layer so
+                surrounding text remains searchable (<code className="font-mono">Ctrl+F</code>) and
+                copyable while hidden PII is permanently absent from both pixels and text.
               </li>
               <li>
                 <strong className="text-slate-900">
@@ -591,27 +587,23 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               </li>
               <li>
                 <strong className="text-slate-900">
-                  Визуальная замазка (публичная или все сборки + отдельный PDF)
+                  Визуальная замазка, автопоиск ПДн и «Витрина проверки»
                 </strong>{' '}
-                — в <em>Профессиональном</em> режиме нажмите <strong>«Замазка ПДн»</strong> на любом
-                скане или PDF-странице, чтобы обвести домашний адрес, телефон или подпись. Выберите
-                стиль блока: <em>«Графит + ПДн»</em> (по умолчанию — спокойная серо-графитовая плашка
-                с адаптивной надписью <em>«ПДн скрыты»</em> / <em>«СКРЫТО»</em>),{' '}
-                <em>«Светлый + ПДн»</em> (светлая рамка, экономичная для печати) или классический{' '}
-                <em>«Чёрный»</em> — все варианты на 100% непрозрачны и адаптированы под 1-битный Ч/Б
-                режим. Приближайте мелкий текст кнопками масштаба (
-                <code className="font-mono">+/-</code>, <code className="font-mono">200%</code>/
-                <code className="font-mono">300%</code> или{' '}
-                <code className="font-mono">Ctrl+колесо</code>) и перемещайте лист инструментом{' '}
-                <strong>«Рука»</strong> (или <code className="font-mono">Пробел+перетаскивание</code>).
-                Выберите область действия: <em>«Только в публичном PDF»</em> (янтарная рамка) или{' '}
-                <em>«Во всех PDF (и ведомство)»</em> (красная рамка — адрес скроется везде).
-                Кнопка <strong>«Скачать замазанный PDF этого файла»</strong> локально создаст чистый
-                отдельный файл для безопасной загрузки в облачное зеркало без изменения оригинала на
-                диске. На замазанных страницах PDF автоматически сохраняется повышенная чёткость
-                шрифтов и защищённый невидимый текстовый слой: окружающий текст можно искать (
-                <code className="font-mono">Ctrl+F</code>) и копировать, а скрытые ПДн полностью
-                отсутствуют и в пикселях, и в тексте.
+                — нажмите <strong>«Найти ПДн»</strong> в <strong>«Витрине проверки»</strong> справа
+                (или <strong>«Найти ПДн авто»</strong> внутри <strong>«Замазки ПДн»</strong>), чтобы
+                100% локально найти в текстовом слое PDF личные e-mail, телефоны, домашние адреса
+                (без шапок ведомств) и реквизиты. Клик по любой карточке в «Витрине проверки» (или по
+                ссылке <code className="font-mono">#review=...</code> из ИИ-чата) откроет нужную
+                страницу в <strong>«Замазке ПДн»</strong> с приближением на рамку — сдвиньте её или
+                потяните за 8 уголков и нажмите <strong>«Подтвердить и далее →»</strong>. Доступны 3
+                на 100% непрозрачных стиля (<em>Графит + ПДн</em>, <em>Светлый + ПДн</em>,{' '}
+                <em>Чёрный</em>), масштаб <code className="font-mono">50–400%</code> /{' '}
+                <code className="font-mono">Пробел+перетаскивание</code>, выбор области (
+                <em>Только публичная</em> или <em>Все PDF, включая ведомство</em>) и кнопка{' '}
+                <strong>«Скачать замазанный PDF этого файла»</strong>. На замазанных страницах PDF
+                сохраняются повышенная чёткость шрифтов и защищённый невидимый текстовый слой:
+                окружающий текст можно искать (<code className="font-mono">Ctrl+F</code>) и
+                копировать, а скрытые ПДн полностью отсутствуют и в пикселях, и в тексте.
               </li>
               <li>
                 <strong className="text-slate-900">
@@ -791,8 +783,8 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
             </p>
             <p className="mt-1.5 text-slate-700">
               {t(
-                'Даже если вы скачали автономный однофайловый компилятор (Appeal_Compiler_Local.html) и открыли его двойным кликом без интернета, сервера и Node.js — он всё равно открывается в вашем браузере. Встроенный ИИ-чат или боковая панель ИИ браузера (Chrome Gemini, Edge Copilot, Comet, Dia и др.) автоматически читает паспорт, встроенные пошаговые плейбуки (appeal_get_playbook) и команды страницы со 100% паритетом интерфейса (WebMCP, 38 инструментов / window.__APPEAL_COMPILER_API__ v1.7.0, 45 методов) — документы никуда не отправляются.',
-                'Even when you save the standalone single-file compiler (Appeal_Compiler_Local.html) and double-click it locally with zero internet, server, or Node.js, it still runs inside your browser. Your browser’s built-in AI chat or side-panel assistant (Chrome Gemini, Edge Copilot, Comet, Dia, etc.) automatically reads the page’s capability manifest, embedded civic playbooks (appeal_get_playbook), and full-parity commands (WebMCP, 38 tools / window.__APPEAL_COMPILER_API__ v1.7.0, 45 methods) — your documents never leave your device.',
+                'Даже если вы скачали автономный однофайловый компилятор (Appeal_Compiler_Local.html) и открыли его двойным кликом без интернета, сервера и Node.js — он всё равно открывается в вашем браузере. Встроенный ИИ-чат или боковая панель ИИ браузера (Chrome Gemini, Edge Copilot, Comet, Dia и др.) автоматически читает паспорт, встроенные пошаговые плейбуки (appeal_get_playbook) и команды страницы со 100% паритетом интерфейса (WebMCP, 43 инструмента / window.__APPEAL_COMPILER_API__ v1.8.0, 50 методов, включая автопоиск ПДн и «Витрину проверки») — документы никуда не отправляются.',
+                'Even when you save the standalone single-file compiler (Appeal_Compiler_Local.html) and double-click it locally with zero internet, server, or Node.js, it still runs inside your browser. Your browser’s built-in AI chat or side-panel assistant (Chrome Gemini, Edge Copilot, Comet, Dia, etc.) automatically reads the page’s capability manifest, embedded civic playbooks (appeal_get_playbook), and full-parity commands (WebMCP, 43 tools / window.__APPEAL_COMPILER_API__ v1.8.0, 50 methods incl. local PII auto-detection & Review Queue Showcase) — your documents never leave your device.',
               )}
             </p>
             <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
@@ -854,17 +846,21 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   accessible <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code> controls, progressive{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  38 tools covering 100% of studio actions + embedded offline playbooks via{' '}
+                  43 tools covering 100% of studio actions + embedded offline playbooks via{' '}
                   <code className="font-mono">appeal_get_playbook</code>), and{' '}
                   <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.7.0</code>, 45 methods:{' '}
+                  (<code className="font-mono">v1.8.0</code>, 50 methods:{' '}
                   <code className="font-mono">getPlaybook</code>,{' '}
                   <code className="font-mono">addFiles</code>,{' '}
                   <code className="font-mono">updateSource</code>,{' '}
                   <code className="font-mono">mergeSections</code>,{' '}
                   <code className="font-mono">extractSource</code>,{' '}
                   <code className="font-mono">setSectionCloudLinks</code>,{' '}
-                  <code className="font-mono">autoAssembleDossier</code>, compile,{' '}
+                  <code className="font-mono">autoAssembleDossier</code>,{' '}
+                  <code className="font-mono">detectPiiCandidates</code>,{' '}
+                  <code className="font-mono">setReviewQueue</code>,{' '}
+                  <code className="font-mono">openRedactionReview</code>, opt-in{' '}
+                  <code className="font-mono">inspectSourcePage</code>, compile,{' '}
                   <code className="font-mono">compileSingleSection</code>, Dual Bundle,
                   Multi-Volume, <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}
@@ -932,17 +928,21 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code>, прогрессивный{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  38 инструментов — 100% паритет действий Мастера + встроенные офлайн-плейбуки{' '}
+                  43 инструмента — 100% паритет действий Мастера + встроенные офлайн-плейбуки{' '}
                   <code className="font-mono">appeal_get_playbook</code>) и{' '}
                   <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.7.0</code>, 45 методов:{' '}
+                  (<code className="font-mono">v1.8.0</code>, 50 методов:{' '}
                   <code className="font-mono">getPlaybook</code>,{' '}
                   <code className="font-mono">addFiles</code>,{' '}
                   <code className="font-mono">updateSource</code>,{' '}
                   <code className="font-mono">mergeSections</code>,{' '}
                   <code className="font-mono">extractSource</code>,{' '}
                   <code className="font-mono">setSectionCloudLinks</code>,{' '}
-                  <code className="font-mono">autoAssembleDossier</code>, компиляция,{' '}
+                  <code className="font-mono">autoAssembleDossier</code>,{' '}
+                  <code className="font-mono">detectPiiCandidates</code>,{' '}
+                  <code className="font-mono">setReviewQueue</code>,{' '}
+                  <code className="font-mono">openRedactionReview</code>, opt-in{' '}
+                  <code className="font-mono">inspectSourcePage</code>, компиляция,{' '}
                   <code className="font-mono">compileSingleSection</code>, оба PDF, тома,{' '}
                   <code className="font-mono">setSourceOutlineTitle</code>,{' '}
                   <code className="font-mono">setSourceRedactions</code>,{' '}

@@ -62,6 +62,10 @@ import {
   type SectionQuickFilter,
 } from '../lib/sectionFilter';
 import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
+import type {
+  UnifiedReviewQueueItem,
+  UnifiedReviewQueueSummary,
+} from '../lib/reviewQueue';
 import {
   computeCompileEtaDisplay,
   type CompileProgressSnapshot,
@@ -198,6 +202,12 @@ interface CompilerWorkspaceProps {
   onDownloadVolume: (volumeIndex: number | 'all') => void;
   extractSectionPlainText: (section: SectionItem) => Promise<string>;
   onOpenPrivacyView: () => void;
+  reviewQueue?: UnifiedReviewQueueSummary | null;
+  isScanningPii?: boolean;
+  onScanAllPdfsForPii?: () => void;
+  onOpenReviewItem?: (item: UnifiedReviewQueueItem) => void;
+  onResolveReviewItem?: (itemId: string) => void;
+  onClearReviewQueue?: () => void;
 }
 
 export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
@@ -294,6 +304,12 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onDownloadVolume,
   extractSectionPlainText,
   onOpenPrivacyView,
+  reviewQueue = null,
+  isScanningPii = false,
+  onScanAllPdfsForPii,
+  onOpenReviewItem,
+  onResolveReviewItem,
+  onClearReviewQueue,
 }) => {
   const { locale, t } = useLocale();
   const uiFeatures = getUiModeFeatures(uiMode);
@@ -2189,6 +2205,12 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           onRelinkFromFolder={onRelinkFromFolder}
           onRestoreSavedHandles={onRestoreSavedHandles}
           onOpenPrivacyView={onOpenPrivacyView}
+          reviewQueue={reviewQueue}
+          isScanningPii={isScanningPii}
+          onScanAllPdfsForPii={onScanAllPdfsForPii}
+          onOpenReviewItem={onOpenReviewItem}
+          onResolveReviewItem={onResolveReviewItem}
+          onClearReviewQueue={onClearReviewQueue}
         />
       </div>
 

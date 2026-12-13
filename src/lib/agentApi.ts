@@ -9,9 +9,11 @@ import type {
   CompilationResult,
   CompileMode,
   CompilerSettings,
+  PiiEntityCategory,
   PrivacyRisk,
   ProjectConfigExport,
   RedactionRect,
+  RedactionScope,
   SectionItem,
   SourceItem,
   WebExportFormat,
@@ -44,6 +46,11 @@ import {
 } from './compilerLogic';
 import { formatSourceOutlineTitle } from './pdfOutlines';
 import { buildPreflightReport, type PreflightReport } from './preflightCheck';
+import {
+  buildUnifiedReviewQueue,
+  type AgentReviewQueueInputItem,
+  type UnifiedReviewQueueSummary,
+} from './reviewQueue';
 import type { UiMode } from './uiMode';
 
 export type StudioViewId = 'compiler' | 'templates' | 'methodology' | 'publish' | 'help';
@@ -125,6 +132,24 @@ export interface AgentStateSnapshot {
     message: string;
   }>;
   preflight: PreflightReport;
+  reviewQueue: {
+    totalCount: number;
+    pendingCount: number;
+    piiPendingCount: number;
+    customPendingCount: number;
+    items: Array<{
+      id: string;
+      origin: 'auto_pii_box' | 'agent_custom';
+      sectionId: number;
+      sourceId?: number;
+      page?: number;
+      rectId?: string;
+      severity: 'pii' | 'warning' | 'info';
+      title: string;
+      resolved: boolean;
+      deepLinkHash: string;
+    }>;
+  };
   compilation: {
     totalKB: number;
     totalPages: number;
@@ -216,6 +241,80 @@ export interface AgentExportRedactedSourcePdfResult {
   redactedPagesCount?: number;
   sha256Hex?: string;
   downloaded?: boolean;
+}
+
+export interface AgentDetectPiiOptions {
+  sectionId?: number;
+  sourceId?: number;
+  scope?: RedactionScope;
+  /** Automatically merge detected pending AI boxes onto matching PDF sources (default: true). */
+  applyToSources?: boolean;
+  /** Open the first newly detected finding directly in RedactionModal for user review (default: false). */
+  openFirstInModal?: boolean;
+}
+
+export interface AgentDetectPiiFinding {
+  sectionId: number;
+  sectionTitle: string;
+  sourceId: number;
+  fileName: string;
+  page: number;
+  rectId: string;
+  category: PiiEntityCategory;
+  reason: string;
+  deepLinkHash: string;
+  rect: RedactionRect;
+}
+
+export interface AgentDetectPiiResult {
+  ok: boolean;
+  scannedSourcesCount: number;
+  scannedPagesCount: number;
+  pagesWithoutTextCount: number;
+  addedCount: number;
+  appliedToSources: boolean;
+  findings: AgentDetectPiiFinding[];
+  error?: string;
+}
+
+export interface AgentSetReviewQueueResult {
+  ok: boolean;
+  customCount: number;
+  totalPendingCount: number;
+  items: Array<{
+    id: string;
+    sectionId: number;
+    sourceId?: number;
+    page?: number;
+    rectId?: string;
+    title: string;
+    deepLinkHash: string;
+  }>;
+}
+
+export interface AgentOpenRedactionReviewResult {
+  ok: boolean;
+  sectionId: number;
+  sourceId: number;
+  page?: number;
+  rectId?: string;
+  deepLinkHash?: string;
+  error?: string;
+}
+
+export interface AgentInspectSourcePageResult {
+  ok: boolean;
+  optInRequired?: boolean;
+  error?: string;
+  sectionId?: number;
+  sourceId?: number;
+  fileName?: string;
+  page?: number;
+  totalPages?: number;
+  width?: number;
+  height?: number;
+  hasTextLayer?: boolean;
+  imageDataUrl?: string;
 }
 
 export interface AgentAddFilesResult {
@@ -373,6 +472,13 @@ export interface SafeBrowserAgentLiveState {
   preflightWarnings: number;
   preflightIssueCodes: string[];
   privacyRiskCount: number;
+  allowAgentPageInspection: boolean;
+  reviewQueue: {
+    totalCount: number;
+    pendingCount: number;
+    piiPendingCount: number;
+    customPendingCount: number;
+  };
   sections: Array<{
     index: number;
     id: number;
@@ -480,6 +586,19 @@ export interface AppealCompilerAgentApi {
   setSourceExcluded: (sectionId: number, sourceId: number, excluded: boolean) => boolean;
   setSourceOutlineTitle: (sectionId: number, sourceId: number, outlineTitle: string) => boolean;
   setSourceRedactions: (sectionId: number, sourceId: number, rects: RedactionRect[]) => boolean;
+  detectPiiCandidates: (options?: AgentDetectPiiOptions) => Promise<AgentDetectPiiResult>;
+  setReviewQueue: (items: AgentReviewQueueInputItem[]) => AgentSetReviewQueueResult;
+  clearReviewQueue: () => { ok: boolean };
+  openRedactionReview: (
+    sectionId: number,
+    sourceId: number,
+    options?: { page?: number; rectId?: string },
+  ) => AgentOpenRedactionReviewResult;
+  inspectSourcePage: (
+    sectionId: number,
+    sourceId: number,
+    options?: { page?: number; maxWidth?: number },
+  ) => Promise<AgentInspectSourcePageResult>;
   exportRedactedSourcePdf: (
     sectionId: number,
     sourceId: number,
@@ -521,7 +640,7 @@ export interface AppealCompilerAgentApi {
   redo: () => boolean;
 }
 
-export const AGENT_API_VERSION = '1.7.0';
+export const AGENT_API_VERSION = '1.8.0';
 
 export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
   const presets = getPortalPresets(locale).map((p) => ({
@@ -642,6 +761,11 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'setSourceExcluded(sectionId, sourceId, excluded)',
       'setSourceOutlineTitle(sectionId, sourceId, outlineTitle)',
       'setSourceRedactions(sectionId, sourceId, rects)',
+      'detectPiiCandidates(options?)',
+      'setReviewQueue(items)',
+      'clearReviewQueue()',
+      'openRedactionReview(sectionId, sourceId, { page?, rectId? })',
+      'inspectSourcePage(sectionId, sourceId, { page?, maxWidth? })',
       'exportRedactedSourcePdf(sectionId, sourceId, { download?, bwScan? })',
       'enableAll()',
       'reorderSection(fromIndex, toIndex)',
@@ -685,6 +809,7 @@ export function buildAgentStateSnapshot(params: {
   isCompilationStale: boolean;
   undoDepth?: number;
   redoDepth?: number;
+  reviewQueue?: UnifiedReviewQueueSummary | null;
 }): AgentStateSnapshot {
   const {
     locale,
@@ -703,7 +828,11 @@ export function buildAgentStateSnapshot(params: {
     isCompilationStale,
     undoDepth = 0,
     redoDepth = 0,
+    reviewQueue = null,
   } = params;
+
+  const effectiveReviewQueue =
+    reviewQueue ?? buildUnifiedReviewQueue({ sections, agentItems: [], locale });
 
   return {
     apiVersion: AGENT_API_VERSION,
@@ -712,7 +841,10 @@ export function buildAgentStateSnapshot(params: {
     activeView,
     projectTitle,
     isProjectTitleLocked,
-    settings: { ...settings },
+    settings: {
+      ...settings,
+      allowAgentPageInspection: Boolean(settings.allowAgentPageInspection),
+    },
     isCompiling,
     statusTone,
     statusMessage,
@@ -781,6 +913,24 @@ export function buildAgentStateSnapshot(params: {
       isCompilationStale,
       locale,
     }),
+    reviewQueue: {
+      totalCount: effectiveReviewQueue.totalCount,
+      pendingCount: effectiveReviewQueue.pendingCount,
+      piiPendingCount: effectiveReviewQueue.piiPendingCount,
+      customPendingCount: effectiveReviewQueue.customPendingCount,
+      items: effectiveReviewQueue.items.map((item) => ({
+        id: item.id,
+        origin: item.origin,
+        sectionId: item.sectionId,
+        ...(item.sourceId !== undefined ? { sourceId: item.sourceId } : {}),
+        ...(item.page !== undefined ? { page: item.page } : {}),
+        ...(item.rectId !== undefined ? { rectId: item.rectId } : {}),
+        severity: item.severity,
+        title: item.title,
+        resolved: item.resolved,
+        deepLinkHash: item.deepLinkHash,
+      })),
+    },
     compilation: compilation
       ? {
           totalKB: compilation.totalKB,
@@ -825,6 +975,13 @@ export function buildSafeDomLiveState(snapshot: AgentStateSnapshot): SafeBrowser
     preflightWarnings: snapshot.preflight.warnCount,
     preflightIssueCodes: snapshot.preflight.issues.map((i) => i.code),
     privacyRiskCount: snapshot.privacyRisks.length,
+    allowAgentPageInspection: Boolean(snapshot.settings.allowAgentPageInspection),
+    reviewQueue: {
+      totalCount: snapshot.reviewQueue.totalCount,
+      pendingCount: snapshot.reviewQueue.pendingCount,
+      piiPendingCount: snapshot.reviewQueue.piiPendingCount,
+      customPendingCount: snapshot.reviewQueue.customPendingCount,
+    },
     sections: snapshot.sections.map((s) => ({
       index: s.index,
       id: s.id,
@@ -889,8 +1046,14 @@ export function buildSafeDomLiveState(snapshot: AgentStateSnapshot): SafeBrowser
         redactionZoomOutBtn: 'redaction-zoom-out-btn',
         redactionZoomResetBtn: 'redaction-zoom-reset-btn',
         redactionToolPanBtn: 'redaction-tool-pan-btn',
+        redactionAutodetectBtn: 'redaction-autodetect-btn',
+        redactionReviewBar: 'redaction-review-bar',
+        redactionConfirmNextBtn: 'redaction-confirm-next-btn',
         redactionExportPdfBtn: 'redaction-export-pdf-btn',
         redactionSaveBtn: 'redaction-save-btn',
+        reviewQueuePanel: 'review-queue-panel',
+        scanAllPiiBtn: 'scan-all-pii-btn',
+        allowAgentInspectionCheckbox: 'allow-agent-inspection-checkbox',
       },
     },
   };

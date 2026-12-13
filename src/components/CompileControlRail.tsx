@@ -66,8 +66,13 @@ import {
   type CompileProgressSnapshot,
 } from '../lib/compileProgress';
 import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
+import type {
+  UnifiedReviewQueueItem,
+  UnifiedReviewQueueSummary,
+} from '../lib/reviewQueue';
 import { normalizeCustomProxyUrl } from '../lib/webDocUtils';
 import { useLocale } from '../i18n/LocaleContext';
+import { ReviewQueuePanel } from './ReviewQueuePanel';
 
 const BREAKDOWN_BAR_COLORS: Record<BreakdownColorToken, string> = {
   navy: 'bg-[#0f2942]',
@@ -110,6 +115,12 @@ interface CompileControlRailProps {
   onRelinkFromFolder?: () => void;
   onRestoreSavedHandles?: () => void;
   onOpenPrivacyView: () => void;
+  reviewQueue?: UnifiedReviewQueueSummary | null;
+  isScanningPii?: boolean;
+  onScanAllPdfsForPii?: () => void;
+  onOpenReviewItem?: (item: UnifiedReviewQueueItem) => void;
+  onResolveReviewItem?: (itemId: string) => void;
+  onClearReviewQueue?: () => void;
 }
 
 export const CompileControlRail: React.FC<CompileControlRailProps> = ({
@@ -144,6 +155,12 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   onRelinkFromFolder,
   onRestoreSavedHandles,
   onOpenPrivacyView,
+  reviewQueue = null,
+  isScanningPii = false,
+  onScanAllPdfsForPii,
+  onOpenReviewItem,
+  onResolveReviewItem,
+  onClearReviewQueue,
 }) => {
   const { locale, t } = useLocale();
   const uiFeatures = getUiModeFeatures(uiMode);
@@ -231,7 +248,18 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   const { activePii } = countPiiSections(sections);
   const pct = compilation ? Math.min(100, Math.round((totalKB / limitKB) * 100)) : 0;
   const isOverLimit = compilation !== null && !isCompiledMaster && totalKB > limitKB;
-  const hasCustomPathsOrProxy = Boolean((settings.projectBaseDir ?? '').trim() || rawProxyDraft);
+  const hasCustomPathsOrProxy = Boolean(
+    (settings.projectBaseDir ?? '').trim() ||
+      rawProxyDraft ||
+      settings.allowAgentPageInspection,
+  );
+  const hasPdfSources = useMemo(
+    () =>
+      sections.some((sec) =>
+        sec.sources.some((src) => src.fileType === 'pdf' && src.kind !== 'missing_file'),
+      ),
+    [sections],
+  );
   const showBatchExport = batchExportOpen || isOverLimit || isExportingZip;
   const showPathsProxy = pathsProxyOpen || isProxyUrlInvalid;
 
@@ -400,6 +428,19 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
                 </ul>
               )}
             </section>
+          )}
+
+          {/* Interactive PII & AI Review Queue Showcase */}
+          {reviewQueue && onOpenReviewItem && (
+            <ReviewQueuePanel
+              reviewQueue={reviewQueue}
+              hasPdfSources={hasPdfSources}
+              isScanningPii={isScanningPii}
+              onScanAllPdfsForPii={onScanAllPdfsForPii}
+              onOpenReviewItem={onOpenReviewItem}
+              onResolveReviewItem={onResolveReviewItem}
+              onClearReviewQueue={onClearReviewQueue}
+            />
           )}
 
           <section aria-label={t('Параметры лимита и компиляция', 'Size budget & compilation')}>
@@ -848,7 +889,10 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
                       <span className="inline-flex min-w-0 items-center gap-1.5">
                         <HardDrive className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
                         <span className="truncate">
-                          {t('Пути на диске и CORS-прокси (опц.)', 'Disk paths & CORS proxy (optional)')}
+                          {t(
+                            'Пути на диске, CORS-прокси и ИИ-скан (опц.)',
+                            'Disk paths, CORS proxy & AI scan (optional)',
+                          )}
                         </span>
                       </span>
                       <span className="inline-flex shrink-0 items-center gap-1.5">
@@ -977,6 +1021,34 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
                               </p>
                             </div>
                           </details>
+                        </div>
+
+                        <div className="border-t border-slate-200 pt-2.5">
+                          <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-slate-700">
+                            <input
+                              type="checkbox"
+                              data-testid="allow-agent-inspection-checkbox"
+                              checked={Boolean(settings.allowAgentPageInspection)}
+                              onChange={(e) =>
+                                onChangeSettings({
+                                  allowAgentPageInspection: e.target.checked,
+                                })
+                              }
+                              className="mt-0.5 rounded border-slate-300 text-[#0f2942]"
+                            />
+                            <span>
+                              <strong className="text-slate-900">
+                                {t(
+                                  'Разрешить внешнему ИИ-агенту просмотр страниц (opt-in)',
+                                  'Allow external AI agent to inspect page snapshots (opt-in)',
+                                )}
+                              </strong>{' '}
+                              {t(
+                                '— по умолчанию ВЫКЛ (ФЗ-152). Включайте только если нужно, чтобы ваш браузерный ИИ нашёл ПДн на бумажных сканах без текстового слоя. Не сохраняется в публичных PDF и не включается из JSON.',
+                                '— OFF by default for privacy. Enable only when asking a browser AI agent to locate PII on pure raster scans without a text layer. Never saved in Public PDFs or enabled via imported JSON.',
+                              )}
+                            </span>
+                          </label>
                         </div>
                       </div>
                     )}

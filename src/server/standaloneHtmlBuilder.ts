@@ -225,8 +225,8 @@ async function generateStandaloneHtmlInternal(): Promise<string> {
         featureList: [
           '100% offline single-file HTML execution (zero Node.js, zero server, zero uploads)',
           'Browser-Native AI Layer: JSON-LD passport + privacy-safe #appeal-agent-live-state JSON',
-          'Progressive WebMCP (navigator.modelContext, 38 tools — 100% UI parity) + embedded offline civic playbooks (appeal_get_playbook) + window.__APPEAL_COMPILER_API__ v1.7.0 (45 methods incl. autonomous dossier assembly via addFiles/mergeSections/extractSource/updateSource/autoAssembleDossier, cloud mirrors, single-section PDF, scoped visual redaction, standalone redacted PDF export, AI signature-sheet prefill & portal web-form helper)',
-          'Vector HTML/DOCX rendering, high-DPI 1-bit B&W Flate scans, Smart Compress, scoped visual redaction (public-only / all builds, redactionStyle burn-in stamps & leak-proof searchable text layer), Release ZIP, and local SHA-256 verifier',
+          'Progressive WebMCP (navigator.modelContext, 43 tools — 100% UI parity) + embedded offline civic playbooks (appeal_get_playbook) + window.__APPEAL_COMPILER_API__ v1.8.0 (50 methods incl. local PII auto-detection, Review Queue Showcase & #review=... deep links, opt-in scan inspection, autonomous dossier assembly via addFiles/mergeSections/extractSource/updateSource/autoAssembleDossier, cloud mirrors, single-section PDF, scoped visual redaction, standalone redacted PDF export, AI signature-sheet prefill & portal web-form helper)',
+          'Vector HTML/DOCX rendering, high-DPI 1-bit B&W Flate scans, Smart Compress, scoped visual redaction (resizable boxes, local PII auto-detect, public-only / all builds, redactionStyle burn-in stamps & leak-proof searchable text layer), Release ZIP, and local SHA-256 verifier',
         ],
       },
       null,

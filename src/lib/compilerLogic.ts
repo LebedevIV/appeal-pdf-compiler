@@ -332,6 +332,7 @@ export function sanitizeProjectTemplateForPublicPdf(
   const nextSettings: CompilerSettings = { ...template.settings };
   delete nextSettings.projectBaseDir;
   delete nextSettings.webDocProxyUrl;
+  delete nextSettings.allowAgentPageInspection;
 
   return {
     ...template,

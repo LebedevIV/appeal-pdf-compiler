@@ -11,14 +11,18 @@ import type {
   BuildAudience,
   CloudLink,
   CompileMode,
+  PiiEntityCategory,
   ProcessingMode,
+  RedactionOrigin,
   RedactionRect,
+  RedactionReviewStatus,
   RedactionScope,
   RedactionStyle,
   SectionItem,
   SourceItem,
   WebExportFormat,
 } from '../types/compiler';
+import type { AgentReviewQueueInputItem, ReviewItemSeverity } from './reviewQueue';
 import type { UiMode } from './uiMode';
 
 export interface WebMcpToolDefinition {
@@ -150,7 +154,7 @@ export function buildWebMcpToolDefinitions(
     {
       name: 'appeal_set_settings',
       description:
-        'Update compiler settings and/or project title: projectTitle, lockProjectTitle, preset, targetLimitKB, compileMode ("compressed" | "uncompressed"), buildAudience ("official" | "public_no_pii"), autoFit, insertPiiPlaceholders, or redactionStyle ("graphite_pii" | "light_framed_pii" | "solid_black").',
+        'Update compiler settings and/or project title: projectTitle, lockProjectTitle, preset, targetLimitKB, compileMode ("compressed" | "uncompressed"), buildAudience ("official" | "public_no_pii"), autoFit, insertPiiPlaceholders, redactionStyle ("graphite_pii" | "light_framed_pii" | "solid_black"), or opt-in allowAgentPageInspection (boolean).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -165,6 +169,11 @@ export function buildWebMcpToolDefinitions(
           redactionStyle: {
             type: 'string',
             enum: ['graphite_pii', 'light_framed_pii', 'solid_black'],
+          },
+          allowAgentPageInspection: {
+            type: 'boolean',
+            description:
+              'Opt-in privacy switch (OFF by default) allowing appeal_inspect_source_page to return JPEG page snapshots for visual PII scanning on raster scans.',
           },
         },
       },
@@ -196,6 +205,9 @@ export function buildWebMcpToolDefinitions(
           args.redactionStyle === 'solid_black'
         ) {
           patch.redactionStyle = args.redactionStyle as RedactionStyle;
+        }
+        if (typeof args.allowAgentPageInspection === 'boolean') {
+          patch.allowAgentPageInspection = args.allowAgentPageInspection;
         }
         if (Object.keys(patch).length > 0) {
           api.setSettings(patch);
@@ -749,6 +761,16 @@ export function buildWebMcpToolDefinitions(
                 h: { type: 'number', minimum: 0.005, maximum: 1 },
                 scope: { type: 'string', enum: ['public_only', 'all_builds'] },
                 label: { type: 'string' },
+                origin: { type: 'string', enum: ['manual', 'ai_suggested'] },
+                reviewStatus: { type: 'string', enum: ['pending', 'approved'] },
+                category: {
+                  type: 'string',
+                  enum: ['email', 'phone', 'address', 'id_number', 'person_name', 'other'],
+                },
+                reason: {
+                  type: 'string',
+                  description: 'Short PII-free label shown in the Review Queue showcase.',
+                },
               },
               required: ['page', 'x', 'y', 'w', 'h'],
             },
@@ -765,6 +787,23 @@ export function buildWebMcpToolDefinitions(
           .map((r, idx) => {
             const scope: RedactionScope =
               r.scope === 'all_builds' ? 'all_builds' : 'public_only';
+            const origin: RedactionOrigin | undefined =
+              r.origin === 'ai_suggested' || r.origin === 'manual' ? r.origin : undefined;
+            const reviewStatus: RedactionReviewStatus | undefined =
+              r.reviewStatus === 'pending'
+                ? 'pending'
+                : r.reviewStatus === 'approved' || r.reviewStatus === 'confirmed'
+                  ? 'approved'
+                  : undefined;
+            const category: PiiEntityCategory | undefined =
+              r.category === 'email' ||
+              r.category === 'phone' ||
+              r.category === 'address' ||
+              r.category === 'id_number' ||
+              r.category === 'person_name' ||
+              r.category === 'other'
+                ? r.category
+                : undefined;
             return {
               id: typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `webmcp-red-${idx + 1}`,
               page: Math.max(1, Math.floor(Number(r.page) || 1)),
@@ -774,11 +813,154 @@ export function buildWebMcpToolDefinitions(
               h: Number(r.h) || 0,
               ...(scope === 'all_builds' ? { scope: 'all_builds' } : {}),
               ...(typeof r.label === 'string' && r.label.trim() ? { label: r.label.trim() } : {}),
+              ...(origin ? { origin } : {}),
+              ...(reviewStatus ? { reviewStatus } : {}),
+              ...(category ? { category } : {}),
+              ...(typeof r.reason === 'string' && r.reason.trim()
+                ? { reason: r.reason.trim().slice(0, 120) }
+                : {}),
             };
           });
         const ok = api.setSourceRedactions(sectionId, sourceId, rects);
         return { ok, sectionId, sourceId, count: rects.length };
       },
+    },
+    {
+      name: 'appeal_detect_pii_candidates',
+      description:
+        'Run 100% browser-local PDF text-layer PII auto-detection (personal emails, phones, residential addresses with agency letterhead filtering, SNILS/SSN/passports/INN) across one or all PDF sources. Creates pending AI-suggested redaction boxes in the Review Queue showcase and returns PII-free findings with #review=... deep links.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number', description: 'Optional section ID to scan (omit to scan all PDFs).' },
+          sourceId: { type: 'number', description: 'Optional source ID inside sectionId.' },
+          scope: { type: 'string', enum: ['public_only', 'all_builds'], default: 'public_only' },
+          applyToSources: { type: 'boolean', default: true },
+          openFirstInModal: { type: 'boolean', default: false },
+        },
+      },
+      execute: (args) =>
+        api.detectPiiCandidates({
+          ...(typeof args.sectionId === 'number' && Number.isFinite(args.sectionId)
+            ? { sectionId: args.sectionId }
+            : {}),
+          ...(typeof args.sourceId === 'number' && Number.isFinite(args.sourceId)
+            ? { sourceId: args.sourceId }
+            : {}),
+          ...(args.scope === 'all_builds' || args.scope === 'public_only'
+            ? { scope: args.scope as RedactionScope }
+            : {}),
+          ...(typeof args.applyToSources === 'boolean'
+            ? { applyToSources: args.applyToSources }
+            : {}),
+          ...(typeof args.openFirstInModal === 'boolean'
+            ? { openFirstInModal: args.openFirstInModal }
+            : {}),
+        }),
+    },
+    {
+      name: 'appeal_set_review_queue',
+      description:
+        'Publish a structured list of PII-free attention items into the interactive Review Queue Showcase ("Витрина проверки") in the right panel so the user can click any item to jump straight to the exact document, page, and redaction box. Also returns canonical #review=... hash links usable in chat replies.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                sectionId: { type: 'number' },
+                sourceId: { type: 'number' },
+                page: { type: 'number', minimum: 1 },
+                rectId: { type: 'string' },
+                severity: { type: 'string', enum: ['pii', 'warning', 'info'] },
+                title: { type: 'string', description: 'Short PII-free button label.' },
+                note: { type: 'string', description: 'Optional short PII-free instruction.' },
+              },
+              required: ['sectionId', 'title'],
+            },
+          },
+        },
+        required: ['items'],
+      },
+      execute: (args) => {
+        const rawItems = Array.isArray(args.items) ? args.items : [];
+        const items: AgentReviewQueueInputItem[] = rawItems
+          .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+          .map((it) => ({
+            ...(typeof it.id === 'string' ? { id: it.id } : {}),
+            sectionId: Number(it.sectionId),
+            ...(typeof it.sourceId === 'number' && Number.isFinite(it.sourceId)
+              ? { sourceId: it.sourceId }
+              : {}),
+            ...(typeof it.page === 'number' && Number.isFinite(it.page) ? { page: it.page } : {}),
+            ...(typeof it.rectId === 'string' ? { rectId: it.rectId } : {}),
+            ...(it.severity === 'pii' || it.severity === 'warning' || it.severity === 'info'
+              ? { severity: it.severity as ReviewItemSeverity }
+              : {}),
+            title: typeof it.title === 'string' ? it.title : '',
+            ...(typeof it.note === 'string' ? { note: it.note } : {}),
+          }));
+        return api.setReviewQueue(items);
+      },
+    },
+    {
+      name: 'appeal_clear_review_queue',
+      description:
+        'Clear all custom AI-agent attention items from the Review Queue Showcase (pending auto-detected PII boxes remain until confirmed or deleted).',
+      inputSchema: { type: 'object', properties: {} },
+      execute: () => api.clearReviewQueue(),
+    },
+    {
+      name: 'appeal_open_redaction_review',
+      description:
+        'Open the interactive Visual PII Redaction & Review modal directly on a specific document, page, and optional redaction box ID (auto-zooms and centers on the box so the user can adjust handles and click Confirm & Next).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          sourceId: { type: 'number' },
+          page: { type: 'number', minimum: 1 },
+          rectId: { type: 'string' },
+        },
+        required: ['sectionId', 'sourceId'],
+      },
+      execute: (args) =>
+        api.openRedactionReview(Number(args.sectionId), Number(args.sourceId), {
+          ...(typeof args.page === 'number' && Number.isFinite(args.page)
+            ? { page: args.page }
+            : {}),
+          ...(typeof args.rectId === 'string' && args.rectId.trim()
+            ? { rectId: args.rectId.trim() }
+            : {}),
+        }),
+    },
+    {
+      name: 'appeal_inspect_source_page',
+      description:
+        'Opt-in visual inspection tool for pure raster scans without a PDF text layer: returns a downscaled JPEG page snapshot (data URL) only when the user has explicitly enabled settings.allowAgentPageInspection = true (OFF by default under FZ-152 / GDPR).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'number' },
+          sourceId: { type: 'number' },
+          page: { type: 'number', minimum: 1, default: 1 },
+          maxWidth: { type: 'number', minimum: 480, maximum: 1400, default: 1024 },
+        },
+        required: ['sectionId', 'sourceId'],
+      },
+      annotations: { readOnlyHint: true },
+      execute: (args) =>
+        api.inspectSourcePage(Number(args.sectionId), Number(args.sourceId), {
+          ...(typeof args.page === 'number' && Number.isFinite(args.page)
+            ? { page: args.page }
+            : {}),
+          ...(typeof args.maxWidth === 'number' && Number.isFinite(args.maxWidth)
+            ? { maxWidth: args.maxWidth }
+            : {}),
+        }),
     },
     {
       name: 'appeal_export_redacted_source_pdf',

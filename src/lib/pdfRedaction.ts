@@ -5,7 +5,10 @@
 
 import type {
   BuildAudience,
+  PiiEntityCategory,
+  RedactionOrigin,
   RedactionRect,
+  RedactionReviewStatus,
   RedactionScope,
   RedactionStyle,
   SectionItem,
@@ -193,6 +196,42 @@ export function isRedactionActiveForAudience(
   return normalizeRedactionScope(rect.scope) === 'all_builds';
 }
 
+export function normalizeRedactionOrigin(raw: unknown): RedactionOrigin {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (clean === 'ai_suggested' || clean === 'ai' || clean === 'auto') {
+      return 'ai_suggested';
+    }
+  }
+  return 'manual';
+}
+
+export function normalizeRedactionReviewStatus(raw: unknown): RedactionReviewStatus | undefined {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (clean === 'pending') return 'pending';
+    if (clean === 'approved' || clean === 'confirmed') return 'approved';
+  }
+  return undefined;
+}
+
+export function normalizePiiCategory(raw: unknown): PiiEntityCategory | undefined {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (
+      clean === 'email' ||
+      clean === 'phone' ||
+      clean === 'address' ||
+      clean === 'id_number' ||
+      clean === 'person_name' ||
+      clean === 'other'
+    ) {
+      return clean;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Normalizes a drag-drawn rectangle (which may have negative width/height if dragged upward/left)
  * into clamped [0..1] top-left coordinates. Returns null if the box is too tiny (<0.5%).
@@ -206,6 +245,10 @@ export function normalizeRedactionRect(input: {
   y2: number;
   scope?: unknown;
   label?: string;
+  origin?: unknown;
+  reviewStatus?: unknown;
+  category?: unknown;
+  reason?: string;
 }): RedactionRect | null {
   const page = Math.max(1, Math.floor(Number(input.page) || 1));
   const left = clamp01(Math.min(input.x1, input.x2));
@@ -222,6 +265,13 @@ export function normalizeRedactionRect(input: {
     typeof input.label === 'string' && input.label.trim().length > 0
       ? input.label.trim().slice(0, 48)
       : undefined;
+  const origin = normalizeRedactionOrigin(input.origin);
+  const reviewStatus = normalizeRedactionReviewStatus(input.reviewStatus);
+  const category = normalizePiiCategory(input.category);
+  const cleanReason =
+    typeof input.reason === 'string' && input.reason.trim().length > 0
+      ? input.reason.trim().slice(0, 96)
+      : undefined;
   return {
     id: input.id || `red-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     page,
@@ -231,6 +281,10 @@ export function normalizeRedactionRect(input: {
     h,
     ...(scope === 'all_builds' ? { scope: 'all_builds' } : {}),
     ...(cleanLabel ? { label: cleanLabel } : {}),
+    ...(origin === 'ai_suggested' ? { origin: 'ai_suggested' } : {}),
+    ...(reviewStatus ? { reviewStatus } : {}),
+    ...(category ? { category } : {}),
+    ...(cleanReason ? { reason: cleanReason } : {}),
   };
 }
 
@@ -261,6 +315,10 @@ export function normalizeRedactionList(raw: unknown): RedactionRect[] {
       y2: y + h,
       scope: rec.scope,
       label: typeof rec.label === 'string' ? rec.label : undefined,
+      origin: rec.origin,
+      reviewStatus: rec.reviewStatus,
+      category: rec.category,
+      reason: typeof rec.reason === 'string' ? rec.reason : undefined,
     });
     if (normalized) result.push(normalized);
   }
@@ -650,5 +708,122 @@ export function computeRedactedPagesSignature(redactedPages: ReadonlySet<number>
     .sort((a, b) => a - b)
     .join(',');
 }
+
+export type RedactionHandleKind = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+export interface RedactionHitResult {
+  rectId: string;
+  handle: RedactionHandleKind;
+}
+
+/**
+ * Hit-tests a normalized `[0..1]` pointer coordinate against redaction boxes on the current page.
+ * Prioritizes resize handles on the currently selected box first, then topmost box interiors.
+ */
+export function hitTestRedactionBoxes(
+  pt: { x: number; y: number },
+  rects: readonly RedactionRect[],
+  selectedRectId: string | null,
+  handleRadiusX = 0.012,
+  handleRadiusY = 0.009,
+): RedactionHitResult | null {
+  if (!rects || rects.length === 0) return null;
+
+  const checkHandles = (r: RedactionRect): RedactionHandleKind | null => {
+    const x1 = r.x;
+    const y1 = r.y;
+    const x2 = r.x + r.w;
+    const y2 = r.y + r.h;
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+
+    const corners: Array<{ kind: RedactionHandleKind; hx: number; hy: number }> = [
+      { kind: 'nw', hx: x1, hy: y1 },
+      { kind: 'ne', hx: x2, hy: y1 },
+      { kind: 'se', hx: x2, hy: y2 },
+      { kind: 'sw', hx: x1, hy: y2 },
+      { kind: 'n', hx: mx, hy: y1 },
+      { kind: 's', hx: mx, hy: y2 },
+      { kind: 'w', hx: x1, hy: my },
+      { kind: 'e', hx: x2, hy: my },
+    ];
+    for (const c of corners) {
+      if (Math.abs(pt.x - c.hx) <= handleRadiusX && Math.abs(pt.y - c.hy) <= handleRadiusY) {
+        return c.kind;
+      }
+    }
+    return null;
+  };
+
+  if (selectedRectId) {
+    const sel = rects.find((r) => r.id === selectedRectId);
+    if (sel) {
+      const h = checkHandles(sel);
+      if (h) return { rectId: sel.id, handle: h };
+    }
+  }
+
+  // Check topmost boxes first (reverse render order)
+  for (let i = rects.length - 1; i >= 0; i--) {
+    const r = rects[i];
+    const h = checkHandles(r);
+    if (h) return { rectId: r.id, handle: h };
+    if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) {
+      return { rectId: r.id, handle: 'move' };
+    }
+  }
+  return null;
+}
+
+/**
+ * Pure move/resize transform for an existing `RedactionRect` given a normalized delta `(dx, dy)`.
+ * Keeps coordinates strictly within `[0..1]` and enforces `MIN_REDACTION_NORM_SIZE`.
+ */
+export function applyRedactionRectTransform(
+  orig: RedactionRect,
+  handle: RedactionHandleKind,
+  dx: number,
+  dy: number,
+): RedactionRect {
+  const minSize = MIN_REDACTION_NORM_SIZE;
+  let x1 = orig.x;
+  let y1 = orig.y;
+  let x2 = orig.x + orig.w;
+  let y2 = orig.y + orig.h;
+
+  if (handle === 'move') {
+    const clampedX1 = clamp01(Math.min(1 - orig.w, orig.x + dx));
+    const clampedY1 = clamp01(Math.min(1 - orig.h, orig.y + dy));
+    return {
+      ...orig,
+      x: Number(clampedX1.toFixed(4)),
+      y: Number(clampedY1.toFixed(4)),
+      w: Number(orig.w.toFixed(4)),
+      h: Number(orig.h.toFixed(4)),
+    };
+  }
+
+  if (handle === 'nw' || handle === 'w' || handle === 'sw') {
+    x1 = Math.max(0, Math.min(x2 - minSize, x1 + dx));
+  }
+  if (handle === 'ne' || handle === 'e' || handle === 'se') {
+    x2 = Math.min(1, Math.max(x1 + minSize, x2 + dx));
+  }
+  if (handle === 'nw' || handle === 'n' || handle === 'ne') {
+    y1 = Math.max(0, Math.min(y2 - minSize, y1 + dy));
+  }
+  if (handle === 'sw' || handle === 's' || handle === 'se') {
+    y2 = Math.min(1, Math.max(y1 + minSize, y2 + dy));
+  }
+
+  return {
+    ...orig,
+    x: Number(x1.toFixed(4)),
+    y: Number(y1.toFixed(4)),
+    w: Number(Math.max(minSize, x2 - x1).toFixed(4)),
+    h: Number(Math.max(minSize, y2 - y1).toFixed(4)),
+  };
+}
+
 
 

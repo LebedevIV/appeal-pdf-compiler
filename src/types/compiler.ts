@@ -51,6 +51,18 @@ export type RedactionScope = 'public_only' | 'all_builds';
 
 export type RedactionStyle = 'graphite_pii' | 'light_framed_pii' | 'solid_black';
 
+export type RedactionOrigin = 'manual' | 'ai_suggested';
+
+export type RedactionReviewStatus = 'pending' | 'approved';
+
+export type PiiEntityCategory =
+  | 'email'
+  | 'phone'
+  | 'address'
+  | 'id_number'
+  | 'person_name'
+  | 'other';
+
 export interface RedactionRect {
   id: string;
   /** 1-based page number (1 for images, 1..N for PDFs) */
@@ -68,6 +80,14 @@ export interface RedactionRect {
   scope?: RedactionScope;
   /** Optional editor-only tag (stripped from public PDF templates) */
   label?: string;
+  /** Origin of this redaction box ('manual' when omitted; 'ai_suggested' for local auto-detect or AI agent) */
+  origin?: RedactionOrigin;
+  /** Human-in-the-loop review state ('pending' awaiting user check; 'approved' or omitted when confirmed) */
+  reviewStatus?: RedactionReviewStatus;
+  /** PII-free category tag for review showcase (stripped from public PDF templates) */
+  category?: PiiEntityCategory;
+  /** Short PII-free human explanation (never raw PII text; stripped from public PDF templates) */
+  reason?: string;
 }
 
 export interface SmartImageCacheEntry {
@@ -201,6 +221,12 @@ export interface CompilerSettings {
   projectBaseDir?: string;
   /** Optional custom CORS proxy URL for web_doc sources in offline/static HTML mode (empty = 100% browser-local) */
   webDocProxyUrl?: string;
+  /**
+   * Opt-in privacy gate (false by default): when explicitly enabled by the user,
+   * allows an external browser AI agent to request a rendered preview image of a scanned page
+   * via `inspectSourcePage()` to locate PII on pure raster scans without a text layer.
+   */
+  allowAgentPageInspection?: boolean;
 }
 
 export interface PreviewItem {

@@ -125,9 +125,25 @@ import {
   buildAgentCapabilityManifest,
   buildAgentStateSnapshot,
   buildSafeDomLiveState,
+  type AgentDetectPiiFinding,
+  type AgentDetectPiiOptions,
+  type AgentDetectPiiResult,
   type AgentReleaseZipResult,
   type AppealCompilerAgentApi,
 } from './lib/agentApi';
+import {
+  buildUnifiedReviewQueue,
+  encodeReviewDeepLinkHash,
+  findNextPendingReviewItem,
+  normalizeAgentReviewQueueInput,
+  parseReviewDeepLinkHash,
+  type AgentCustomReviewItem,
+  type UnifiedReviewQueueItem,
+} from './lib/reviewQueue';
+import {
+  renderSourcePageSnapshotLocally,
+  scanSourcePdfForPiiLocally,
+} from './lib/pdf/pdfPiiScan';
 import {
   getEmbeddedAgentPlaybook,
   getEmbeddedAgentPlaybooks,
@@ -256,7 +272,13 @@ export default function App() {
   const [redactionTarget, setRedactionTarget] = useState<{
     sectionId: number;
     sourceId: number;
+    initialPage?: number;
+    focusRectId?: string | null;
   } | null>(null);
+  const [agentReviewItems, setAgentReviewItems] = useState<AgentCustomReviewItem[]>([]);
+  const agentReviewItemsRef = useRef<AgentCustomReviewItem[]>([]);
+  agentReviewItemsRef.current = agentReviewItems;
+  const [isScanningPii, setIsScanningPii] = useState(false);
   const [compilation, setCompilation] = useState<CompilationResult | null>(null);
   const [dualBundle, setDualBundle] = useState<DualBundleResult | null>(null);
   const [multiVolume, setMultiVolume] = useState<MultiVolumeResult | null>(null);
@@ -1404,9 +1426,237 @@ export default function App() {
     }
   };
 
-  const handleOpenRedaction = (sectionId: number, sourceId: number) => {
-    setRedactionTarget({ sectionId, sourceId });
+  const unifiedReviewQueue = useMemo(
+    () =>
+      buildUnifiedReviewQueue({
+        sections,
+        agentItems: agentReviewItems,
+        locale,
+      }),
+    [sections, agentReviewItems, locale],
+  );
+
+  const handleOpenRedaction = (
+    sectionId: number,
+    sourceId: number,
+    options?: { page?: number; rectId?: string | null },
+  ) => {
+    setActiveView('compiler');
+    setRedactionTarget({
+      sectionId,
+      sourceId,
+      ...(options?.page !== undefined ? { initialPage: options.page } : {}),
+      ...(options?.rectId !== undefined ? { focusRectId: options.rectId } : {}),
+    });
   };
+
+  const handleOpenReviewItem = (item: UnifiedReviewQueueItem) => {
+    setActiveView('compiler');
+    if (item.sourceId !== undefined && item.canOpenRedaction) {
+      setRedactionTarget({
+        sectionId: item.sectionId,
+        sourceId: item.sourceId,
+        ...(item.page !== undefined ? { initialPage: item.page } : {}),
+        ...(item.rectId !== undefined ? { focusRectId: item.rectId } : {}),
+      });
+      return;
+    }
+    focusAndScrollSection(item.sectionId);
+  };
+
+  const handleResolveCustomReviewItem = (itemId: string) => {
+    setAgentReviewItems((prev) =>
+      prev.map((it) => (it.id === itemId ? { ...it, resolved: true } : it)),
+    );
+  };
+
+  const handleClearReviewQueue = () => {
+    setAgentReviewItems([]);
+  };
+
+  const handleScanPiiCandidates = async (
+    options?: AgentDetectPiiOptions,
+  ): Promise<AgentDetectPiiResult> => {
+    const scope = options?.scope === 'all_builds' ? 'all_builds' : 'public_only';
+    const applyToSources = options?.applyToSources !== false;
+    const activeLocale = localeRef.current;
+    const currentSections = sectionsRef.current;
+
+    const targets: Array<{ sec: SectionItem; src: SourceItem }> = [];
+    for (const sec of currentSections) {
+      if (options?.sectionId !== undefined && sec.id !== options.sectionId) continue;
+      for (const src of sec.sources) {
+        if (options?.sourceId !== undefined && src.id !== options.sourceId) continue;
+        if (src.fileType === 'pdf' && src.kind !== 'missing_file') {
+          targets.push({ sec, src });
+        }
+      }
+    }
+
+    if (targets.length === 0) {
+      const msg =
+        activeLocale === 'ru'
+          ? 'В пакете нет прикреплённых PDF-документов для автопоиска ПДн.'
+          : 'No attached PDF documents found to scan for PII.';
+      showActionToast('neutral', msg);
+      return {
+        ok: true,
+        scannedSourcesCount: 0,
+        scannedPagesCount: 0,
+        pagesWithoutTextCount: 0,
+        addedCount: 0,
+        appliedToSources: applyToSources,
+        findings: [],
+      };
+    }
+
+    setIsScanningPii(true);
+    try {
+      let scannedPagesCount = 0;
+      let pagesWithoutTextCount = 0;
+      const findings: AgentDetectPiiFinding[] = [];
+      const additionsByKey = new Map<string, RedactionRect[]>();
+
+      for (const { sec, src } of targets) {
+        const res = await scanSourcePdfForPiiLocally(src, {
+          existingRedactions: src.redactions ?? [],
+          scope,
+          locale: activeLocale,
+        });
+        scannedPagesCount += res.totalPages;
+        pagesWithoutTextCount += res.pagesWithoutText;
+        if (res.candidates.length > 0) {
+          const key = `${sec.id}:${src.id}`;
+          additionsByKey.set(
+            key,
+            res.candidates.map((c) => c.rect),
+          );
+          for (const c of res.candidates) {
+            findings.push({
+              sectionId: sec.id,
+              sectionTitle: sec.title,
+              sourceId: src.id,
+              fileName: src.fileName,
+              page: c.rect.page,
+              rectId: c.rect.id,
+              category: c.category,
+              reason: c.reason,
+              deepLinkHash: encodeReviewDeepLinkHash({
+                sectionId: sec.id,
+                sourceId: src.id,
+                page: c.rect.page,
+                rectId: c.rect.id,
+              }),
+              rect: c.rect,
+            });
+          }
+        }
+      }
+
+      if (applyToSources && findings.length > 0) {
+        recordHistory(
+          activeLocale === 'ru'
+            ? `Автопоиск ПДн (${findings.length})`
+            : `Auto-detect PII (${findings.length})`,
+        );
+        const nextSections = sectionsRef.current.map((sec) => ({
+          ...sec,
+          sources: sec.sources.map((src) => {
+            const added = additionsByKey.get(`${sec.id}:${src.id}`);
+            if (!added || added.length === 0) return src;
+            const merged = normalizeRedactionList([...(src.redactions ?? []), ...added]);
+            return {
+              ...src,
+              redactions: merged.length > 0 ? merged : undefined,
+            };
+          }),
+        }));
+        sectionsRef.current = nextSections;
+        setSections(nextSections);
+        markStaleIfCompiled();
+      }
+
+      if (findings.length > 0) {
+        showActionToast(
+          'ok',
+          activeLocale === 'ru'
+            ? `Найдено кандидатов ПДн: ${findings.length}. Они добавлены в «Витрину проверки» справа — нажмите на любой пункт для проверки.`
+            : `Found ${findings.length} PII candidate(s). Added to the Review Queue on the right — click any item to verify.`,
+        );
+        if (options?.openFirstInModal) {
+          const first = findings[0];
+          handleOpenRedaction(first.sectionId, first.sourceId, {
+            page: first.page,
+            rectId: first.rectId,
+          });
+        }
+      } else {
+        showActionToast(
+          'neutral',
+          pagesWithoutTextCount > 0
+            ? activeLocale === 'ru'
+              ? `В текстовом слое PDF новых ПДн не найдено (листов без текстового слоя / сканов: ${pagesWithoutTextCount} — их можно закрасить вручную или через opt-in ИИ-скан).`
+              : `No new PII found in PDF text layers (${pagesWithoutTextCount} scanned page(s) without text layer — redact manually or via opt-in AI scan).`
+            : activeLocale === 'ru'
+              ? 'В текстовом слое PDF новых кандидатов ПДн не найдено.'
+              : 'No new PII candidates found in PDF text layers.',
+        );
+      }
+
+      return {
+        ok: true,
+        scannedSourcesCount: targets.length,
+        scannedPagesCount,
+        pagesWithoutTextCount,
+        addedCount: findings.length,
+        appliedToSources: applyToSources,
+        findings,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Local PII scan failed.';
+      showActionToast('warn', msg);
+      return {
+        ok: false,
+        scannedSourcesCount: targets.length,
+        scannedPagesCount: 0,
+        pagesWithoutTextCount: 0,
+        addedCount: 0,
+        appliedToSources: applyToSources,
+        findings: [],
+        error: msg,
+      };
+    } finally {
+      setIsScanningPii(false);
+    }
+  };
+
+  // Support `#review=s<sec>[-src<src>][-p<page>][-r<rect>]` deep links (e.g. clicked from external AI chat)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const applyReviewHash = () => {
+      const parsed = parseReviewDeepLinkHash(window.location.hash);
+      if (!parsed) return;
+      const sec = sectionsRef.current.find((s) => s.id === parsed.sectionId);
+      if (!sec) return;
+      setActiveView('compiler');
+      if (parsed.sourceId !== undefined) {
+        const src = sec.sources.find((item) => item.id === parsed.sourceId);
+        if (src && (src.fileType === 'pdf' || src.fileType === 'image')) {
+          setRedactionTarget({
+            sectionId: sec.id,
+            sourceId: src.id,
+            ...(parsed.page !== undefined ? { initialPage: parsed.page } : {}),
+            ...(parsed.rectId !== undefined ? { focusRectId: parsed.rectId } : {}),
+          });
+          return;
+        }
+      }
+      focusAndScrollSection(sec.id);
+    };
+    applyReviewHash();
+    window.addEventListener('hashchange', applyReviewHash);
+    return () => window.removeEventListener('hashchange', applyReviewHash);
+  }, []);
 
   const handleSaveRedactions = (nextRedactions: RedactionRect[]) => {
     if (!redactionTarget) return;
@@ -1414,23 +1664,23 @@ export default function App() {
       t('Редактирование замазки ПДн', 'Edit PII redaction masks'),
     );
     const { sectionId, sourceId } = redactionTarget;
-    setSections((prev) =>
-      prev.map((sec) =>
-        sec.id !== sectionId
-          ? sec
-          : {
-              ...sec,
-              sources: sec.sources.map((src) =>
-                src.id !== sourceId
-                  ? src
-                  : {
-                      ...src,
-                      redactions: nextRedactions.length > 0 ? nextRedactions : undefined,
-                    },
-              ),
-            },
-      ),
+    const nextSections = sectionsRef.current.map((sec) =>
+      sec.id !== sectionId
+        ? sec
+        : {
+            ...sec,
+            sources: sec.sources.map((src) =>
+              src.id !== sourceId
+                ? src
+                : {
+                    ...src,
+                    redactions: nextRedactions.length > 0 ? nextRedactions : undefined,
+                  },
+            ),
+          },
     );
+    sectionsRef.current = nextSections;
+    setSections(nextSections);
     markStaleIfCompiled();
     setRedactionTarget(null);
     const scopeSummary = countRedactionsByScope(nextRedactions);
@@ -1452,6 +1702,68 @@ export default function App() {
                 `Saved ${scopeSummary.publicOnly} PII redaction mask(s). Permanently burned into "Public (No PII)" builds.`,
               );
     showActionToast('ok', toastMsg);
+  };
+
+  const handleConfirmAndNextRedaction = (
+    updatedRects: RedactionRect[],
+    confirmedRectId: string,
+  ) => {
+    if (!redactionTarget) return;
+    recordHistory(t('Подтверждение маски ПДн', 'Confirm PII redaction mask'));
+    const { sectionId, sourceId } = redactionTarget;
+    const nextSections = sectionsRef.current.map((sec) =>
+      sec.id !== sectionId
+        ? sec
+        : {
+            ...sec,
+            sources: sec.sources.map((src) =>
+              src.id !== sourceId
+                ? src
+                : {
+                    ...src,
+                    redactions: updatedRects.length > 0 ? updatedRects : undefined,
+                  },
+            ),
+          },
+    );
+    sectionsRef.current = nextSections;
+    setSections(nextSections);
+    markStaleIfCompiled();
+
+    const refreshedQueue = buildUnifiedReviewQueue({
+      sections: nextSections,
+      agentItems: agentReviewItemsRef.current,
+      locale: localeRef.current,
+    });
+    const nextItem = findNextPendingReviewItem(refreshedQueue.items, {
+      sectionId,
+      sourceId,
+      rectId: confirmedRectId,
+    });
+
+    if (nextItem) {
+      if (nextItem.sourceId !== undefined && nextItem.canOpenRedaction) {
+        setRedactionTarget({
+          sectionId: nextItem.sectionId,
+          sourceId: nextItem.sourceId,
+          ...(nextItem.page !== undefined ? { initialPage: nextItem.page } : {}),
+          ...(nextItem.rectId !== undefined ? { focusRectId: nextItem.rectId } : {}),
+        });
+      } else {
+        setRedactionTarget(null);
+        focusAndScrollSection(nextItem.sectionId);
+      }
+      return;
+    }
+
+    setRedactionTarget(null);
+    showActionToast(
+      'ok',
+      t(
+        'Все найденные ПДн проверены и подтверждены!',
+        'All detected PII items have been reviewed and confirmed!',
+      ),
+    );
   };
 
   const handleCreateCompositeSection = (defaultTitle: string) => {
@@ -3720,6 +4032,11 @@ export default function App() {
         isCompilationStale,
         undoDepth: historyRef.current.past.length,
         redoDepth: historyRef.current.future.length,
+        reviewQueue: buildUnifiedReviewQueue({
+          sections: sectionsRef.current,
+          agentItems: agentReviewItemsRef.current,
+          locale: localeRef.current,
+        }),
       }),
     setLocale: (next) => {
       if (next === 'en' || next === 'ru') {
@@ -3756,6 +4073,9 @@ export default function App() {
         ...patch,
         ...(patch.redactionStyle !== undefined
           ? { redactionStyle: normalizeRedactionStyle(patch.redactionStyle) }
+          : {}),
+        ...(patch.allowAgentPageInspection !== undefined
+          ? { allowAgentPageInspection: Boolean(patch.allowAgentPageInspection) }
           : {}),
       };
       setSettings((prev) => ({ ...prev, ...sanitizedPatch }));
@@ -4268,6 +4588,106 @@ export default function App() {
         redactions: cleaned.length > 0 ? cleaned : undefined,
       });
       return true;
+    },
+    detectPiiCandidates: (options) => handleScanPiiCandidates(options),
+    setReviewQueue: (rawItems) => {
+      const normalized = normalizeAgentReviewQueueInput(rawItems);
+      agentReviewItemsRef.current = normalized;
+      setAgentReviewItems(normalized);
+      const summary = buildUnifiedReviewQueue({
+        sections: sectionsRef.current,
+        agentItems: normalized,
+        locale: localeRef.current,
+      });
+      return {
+        ok: true,
+        customCount: normalized.length,
+        totalPendingCount: summary.pendingCount,
+        items: summary.items.map((item) => ({
+          id: item.id,
+          sectionId: item.sectionId,
+          ...(item.sourceId !== undefined ? { sourceId: item.sourceId } : {}),
+          ...(item.page !== undefined ? { page: item.page } : {}),
+          ...(item.rectId !== undefined ? { rectId: item.rectId } : {}),
+          title: item.title,
+          deepLinkHash: item.deepLinkHash,
+        })),
+      };
+    },
+    clearReviewQueue: () => {
+      agentReviewItemsRef.current = [];
+      setAgentReviewItems([]);
+      return { ok: true };
+    },
+    openRedactionReview: (sectionId, sourceId, options) => {
+      const sec = sectionsRef.current.find((s) => s.id === sectionId);
+      const src = sec?.sources.find((item) => item.id === sourceId);
+      if (!sec || !src) {
+        return { ok: false, sectionId, sourceId, error: 'Section or source not found.' };
+      }
+      if (src.fileType !== 'pdf' && src.fileType !== 'image') {
+        return {
+          ok: false,
+          sectionId,
+          sourceId,
+          error: 'Visual redaction review is supported only for PDF and image sources.',
+        };
+      }
+      handleOpenRedaction(sectionId, sourceId, {
+        ...(options?.page !== undefined ? { page: options.page } : {}),
+        ...(options?.rectId !== undefined ? { rectId: options.rectId } : {}),
+      });
+      return {
+        ok: true,
+        sectionId,
+        sourceId,
+        ...(options?.page !== undefined ? { page: options.page } : {}),
+        ...(options?.rectId !== undefined ? { rectId: options.rectId } : {}),
+        deepLinkHash: encodeReviewDeepLinkHash({
+          sectionId,
+          sourceId,
+          ...(options?.page !== undefined ? { page: options.page } : {}),
+          ...(options?.rectId !== undefined ? { rectId: options.rectId } : {}),
+        }),
+      };
+    },
+    inspectSourcePage: async (sectionId, sourceId, options) => {
+      if (!settings.allowAgentPageInspection) {
+        return {
+          ok: false,
+          optInRequired: true,
+          error:
+            'Page snapshot inspection is disabled by default (FZ-152 / GDPR). Ask the user to enable "Allow external AI agent to inspect page snapshots (opt-in)" in Disk paths, CORS proxy & AI scan settings.',
+        };
+      }
+      const sec = sectionsRef.current.find((s) => s.id === sectionId);
+      const src = sec?.sources.find((item) => item.id === sourceId);
+      if (!sec || !src) {
+        return { ok: false, error: 'Section or source not found.' };
+      }
+      try {
+        const snap = await renderSourcePageSnapshotLocally(src, {
+          page: options?.page,
+          maxWidth: options?.maxWidth,
+        });
+        return {
+          ok: true,
+          sectionId,
+          sourceId,
+          fileName: src.fileName,
+          page: snap.page,
+          totalPages: snap.totalPages,
+          width: snap.width,
+          height: snap.height,
+          hasTextLayer: snap.hasTextLayer,
+          imageDataUrl: snap.imageDataUrl,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to render page snapshot.',
+        };
+      }
     },
     exportRedactedSourcePdf: async (sectionId, sourceId, options) => {
       const sec = sectionsRef.current.find((s) => s.id === sectionId);
@@ -4800,6 +5220,13 @@ export default function App() {
         agentBridgeRef.current!.setSourceOutlineTitle(secId, srcId, title),
       setSourceRedactions: (secId, srcId, rects) =>
         agentBridgeRef.current!.setSourceRedactions(secId, srcId, rects),
+      detectPiiCandidates: (opts) => agentBridgeRef.current!.detectPiiCandidates(opts),
+      setReviewQueue: (items) => agentBridgeRef.current!.setReviewQueue(items),
+      clearReviewQueue: () => agentBridgeRef.current!.clearReviewQueue(),
+      openRedactionReview: (secId, srcId, opts) =>
+        agentBridgeRef.current!.openRedactionReview(secId, srcId, opts),
+      inspectSourcePage: (secId, srcId, opts) =>
+        agentBridgeRef.current!.inspectSourcePage(secId, srcId, opts),
       exportRedactedSourcePdf: (secId, srcId, opts) =>
         agentBridgeRef.current!.exportRedactedSourcePdf(secId, srcId, opts),
       enableAll: () => agentBridgeRef.current!.enableAll(),
@@ -4862,6 +5289,7 @@ export default function App() {
     compilation,
     summaryText,
     isCompilationStale,
+    unifiedReviewQueue,
   ]);
 
   // Lock root viewport height on desktop compiler view so only the 3 panes scroll
@@ -5141,6 +5569,12 @@ export default function App() {
             onDownloadVolume={handleDownloadVolume}
             extractSectionPlainText={extractSectionPlainText}
             onOpenPrivacyView={() => setActiveView('publish')}
+            reviewQueue={unifiedReviewQueue}
+            isScanningPii={isScanningPii}
+            onScanAllPdfsForPii={() => void handleScanPiiCandidates({ applyToSources: true })}
+            onOpenReviewItem={handleOpenReviewItem}
+            onResolveReviewItem={handleResolveCustomReviewItem}
+            onClearReviewQueue={handleClearReviewQueue}
           />
         )}
 
@@ -5223,6 +5657,30 @@ export default function App() {
             : null
         }
         redactionStyle={settings.redactionStyle ?? DEFAULT_REDACTION_STYLE}
+        initialPage={redactionTarget?.initialPage}
+        focusRectId={redactionTarget?.focusRectId ?? null}
+        reviewQueuePosition={
+          redactionTarget && unifiedReviewQueue.pendingCount > 0
+            ? (() => {
+                const pending = unifiedReviewQueue.items.filter((it) => !it.resolved);
+                const idx = pending.findIndex(
+                  (it) =>
+                    it.sectionId === redactionTarget.sectionId &&
+                    it.sourceId === redactionTarget.sourceId &&
+                    (!redactionTarget.focusRectId || it.rectId === redactionTarget.focusRectId),
+                );
+                return idx >= 0 ? { index: idx + 1, total: pending.length } : null;
+              })()
+            : null
+        }
+        hasNextReviewItem={
+          redactionTarget !== null &&
+          findNextPendingReviewItem(unifiedReviewQueue.items, {
+            sectionId: redactionTarget.sectionId,
+            sourceId: redactionTarget.sourceId,
+            rectId: redactionTarget.focusRectId ?? undefined,
+          }) !== null
+        }
         onChangeRedactionStyle={(nextStyle) => {
           setSettings((prev) => ({
             ...prev,
@@ -5232,6 +5690,7 @@ export default function App() {
         }}
         onClose={() => setRedactionTarget(null)}
         onSave={handleSaveRedactions}
+        onConfirmAndNext={handleConfirmAndNextRedaction}
       />
       <OfflineIndicator />
       <script ref={liveAgentStateScriptRef} id="appeal-agent-live-state" type="application/json" />
