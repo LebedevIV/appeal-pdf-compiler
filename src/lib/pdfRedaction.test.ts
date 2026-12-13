@@ -9,6 +9,7 @@ import {
   applyScopeToRedactionList,
   clampRedactionZoom,
   computeRedactionDisplayDimensions,
+  computeRedactionVisualSpec,
   computeRedactionsSignature,
   countRedactionsByScope,
   countTotalRedactions,
@@ -21,6 +22,7 @@ import {
   normalizeRedactionList,
   normalizeRedactionRect,
   normalizeRedactionScope,
+  normalizeRedactionStyle,
   sanitizeRedactionsForPublicTemplate,
   stepRedactionZoom,
 } from './pdfRedaction';
@@ -311,5 +313,102 @@ test('applyScopeToRedactionList and getUniformRedactionScope keep file-wide scop
   assert.equal(backToPub.every((r) => r.scope === undefined), true);
   assert.equal(backToPub.every((r) => !isRedactionActiveForAudience(r, 'official')), true);
 });
+
+test('normalizeRedactionStyle and computeRedactionVisualSpec adapt colors, labels, box sizes, and 1-bit B&W cleanly', () => {
+  assert.equal(normalizeRedactionStyle(undefined), 'graphite_pii');
+  assert.equal(normalizeRedactionStyle('graphite_pii'), 'graphite_pii');
+  assert.equal(normalizeRedactionStyle('light_framed_pii'), 'light_framed_pii');
+  assert.equal(normalizeRedactionStyle('solid_black'), 'solid_black');
+  assert.equal(normalizeRedactionStyle('unknown_legacy'), 'graphite_pii');
+
+  // Default graphite style: large RU public box shows full "ПДн скрыты"
+  const graphiteRu = computeRedactionVisualSpec({
+    style: 'graphite_pii',
+    scope: 'public_only',
+    widthPx: 320,
+    heightPx: 48,
+    locale: 'ru',
+  });
+  assert.equal(graphiteRu.fillColor, '#475569');
+  assert.equal(graphiteRu.textColor, '#f8fafc');
+  assert.equal(graphiteRu.stampText, 'ПДн скрыты');
+
+  // All-builds scope in EN shows "REDACTED"
+  const graphiteEnAll = computeRedactionVisualSpec({
+    style: 'graphite_pii',
+    scope: 'all_builds',
+    widthPx: 300,
+    heightPx: 44,
+    locale: 'en',
+  });
+  assert.equal(graphiteEnAll.stampText, 'REDACTED');
+
+  // Narrow box adapts to short "ПДн" stamp; tiny box omits text to prevent clipping
+  const narrowRu = computeRedactionVisualSpec({
+    style: 'graphite_pii',
+    scope: 'public_only',
+    widthPx: 64,
+    heightPx: 28,
+    locale: 'ru',
+  });
+  assert.equal(narrowRu.stampText, 'ПДн');
+
+  const tinyBox = computeRedactionVisualSpec({
+    style: 'graphite_pii',
+    scope: 'public_only',
+    widthPx: 18,
+    heightPx: 10,
+    locale: 'ru',
+  });
+  assert.equal(tinyBox.stampText, null);
+
+  // Light framed style adapts safely for 1-bit B&W (white fill + black border + black text)
+  const lightNormal = computeRedactionVisualSpec({
+    style: 'light_framed_pii',
+    scope: 'public_only',
+    widthPx: 240,
+    heightPx: 40,
+    locale: 'ru',
+    bw1BitMode: false,
+  });
+  assert.equal(lightNormal.fillColor, '#e2e8f0');
+  assert.equal(lightNormal.borderColor, '#64748b');
+
+  const lightBw = computeRedactionVisualSpec({
+    style: 'light_framed_pii',
+    scope: 'public_only',
+    widthPx: 240,
+    heightPx: 40,
+    locale: 'ru',
+    bw1BitMode: true,
+  });
+  assert.equal(lightBw.fillColor, '#ffffff');
+  assert.equal(lightBw.borderColor, '#000000');
+  assert.equal(lightBw.textColor, '#000000');
+
+  // Graphite in 1-bit B&W switches to pure black fill + white knockout text
+  const graphiteBw = computeRedactionVisualSpec({
+    style: 'graphite_pii',
+    scope: 'public_only',
+    widthPx: 240,
+    heightPx: 40,
+    locale: 'ru',
+    bw1BitMode: true,
+  });
+  assert.equal(graphiteBw.fillColor, '#000000');
+  assert.equal(graphiteBw.textColor, '#ffffff');
+
+  // Solid black has pure #000000 fill and zero text
+  const solidBlack = computeRedactionVisualSpec({
+    style: 'solid_black',
+    scope: 'public_only',
+    widthPx: 240,
+    heightPx: 40,
+    locale: 'ru',
+  });
+  assert.equal(solidBlack.fillColor, '#000000');
+  assert.equal(solidBlack.stampText, null);
+});
+
 
 

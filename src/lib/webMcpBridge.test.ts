@@ -285,6 +285,7 @@ test('registerWebMcpTools registers all 38 tools via registerTool, executes them
     lockProjectTitle: true,
     targetLimitKB: 50,
     buildAudience: 'public_no_pii',
+    redactionStyle: 'light_framed_pii',
   });
   await byName.get('appeal_add_web_doc_section')!.execute({
     url: 'https://docs.google.com/document/d/abc/edit',
@@ -364,7 +365,11 @@ test('registerWebMcpTools registers all 38 tools via registerTool, executes them
   assert.ok(calls.includes('setUiMode:simple'));
   assert.ok(calls.includes('setProjectTitle:Civic Dossier:true'));
   // targetLimitKB clamped to 150 floor
-  assert.ok(calls.includes('setSettings:{"targetLimitKB":150,"buildAudience":"public_no_pii"}'));
+  assert.ok(
+    calls.includes(
+      'setSettings:{"targetLimitKB":150,"buildAudience":"public_no_pii","redactionStyle":"light_framed_pii"}',
+    ),
+  );
   assert.ok(calls.includes('addWebDocSection:https://docs.google.com/document/d/abc/edit:html'));
   assert.ok(calls.includes('addChapterDivider:Part II:true'));
   assert.ok(calls.includes('addFiles:petition.html'));

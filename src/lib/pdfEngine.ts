@@ -33,6 +33,7 @@ import type {
   PreviewItem,
   ProjectConfigExport,
   RedactionRect,
+  RedactionStyle,
   SectionItem,
   SmartImageCacheEntry,
   SourceItem,
@@ -139,9 +140,11 @@ import {
   rotateCanvasClockwise,
 } from './pdf/pdfRasterUtils';
 import {
+  DEFAULT_REDACTION_STYLE,
   formatRedactedStandaloneFileName,
   getRedactedPagesForAudience,
   getRedactionsForPage,
+  normalizeRedactionStyle,
 } from './pdfRedaction';
 import { extractSectionPlainText } from './pdf/pdfPlainText';
 
@@ -1876,6 +1879,7 @@ async function appendSectionToPdfDoc(
   signal?: AbortSignal,
   locale: AppLocale = 'ru',
   buildAudience: BuildAudience = 'official',
+  redactionStyle: RedactionStyle = DEFAULT_REDACTION_STYLE,
 ): Promise<{
   rasterBytes: number;
   vectorBytes: number;
@@ -2244,13 +2248,18 @@ async function appendSectionToPdfDoc(
           const rawCanvas = src.cache.canvases[p];
           if (!nativeVp || !rawCanvas) continue;
           const pageRedactions = getRedactionsForPage(src.redactions, p, buildAudience);
+          const isBw1Bit = src.bwScan && !uncompressedMode;
           const c =
             pageRedactions.length > 0
-              ? cloneCanvasWithRedactions(rawCanvas, pageRedactions)
+              ? cloneCanvasWithRedactions(rawCanvas, pageRedactions, {
+                  style: redactionStyle,
+                  locale,
+                  bw1BitMode: isBw1Bit,
+                })
               : rawCanvas;
           if (pageRedactions.length > 0) redactedPagesCount += 1;
           const targetVp = resolvePageDimensions(effectiveOrientSetting, nativeVp);
-          const encoded = await encodeCanvasForPdf(c, jpegQuality, src.bwScan && !uncompressedMode);
+          const encoded = await encodeCanvasForPdf(c, jpegQuality, isBw1Bit);
           if (!encoded) continue;
           rasterBytes += encoded.bytes.byteLength + 512;
           previewsOut.push({
@@ -2391,13 +2400,18 @@ async function appendSectionToPdfDoc(
         const nativeVp = src.cache.viewports[p];
         if (!rawCanvas || !nativeVp) continue;
         const pageRedactions = getRedactionsForPage(src.redactions, p, buildAudience);
+        const isBw1Bit = src.bwScan && !uncompressedMode;
         const c =
           pageRedactions.length > 0
-            ? cloneCanvasWithRedactions(rawCanvas, pageRedactions)
+            ? cloneCanvasWithRedactions(rawCanvas, pageRedactions, {
+                style: redactionStyle,
+                locale,
+                bw1BitMode: isBw1Bit,
+              })
             : rawCanvas;
         if (pageRedactions.length > 0) redactedPagesCount += 1;
         const vp = resolvePageDimensions(effectiveOrientSetting, nativeVp);
-        const encoded = await encodeCanvasForPdf(c, jpegQuality, src.bwScan && !uncompressedMode);
+        const encoded = await encodeCanvasForPdf(c, jpegQuality, isBw1Bit);
         if (!encoded) continue;
         rasterBytes += encoded.bytes.byteLength + 512;
         previewsOut.push({
@@ -2454,6 +2468,7 @@ export async function compileSingleSectionPdf(params: {
   jpegQuality: number;
   chapterChildTitles?: string[];
   webDocProxyUrl?: string;
+  redactionStyle?: RedactionStyle;
   locale?: AppLocale;
   signal?: AbortSignal;
   onStatus?: (msg: string) => void;
@@ -2464,6 +2479,7 @@ export async function compileSingleSectionPdf(params: {
     jpegQuality,
     chapterChildTitles = [],
     webDocProxyUrl,
+    redactionStyle = DEFAULT_REDACTION_STYLE,
     locale = 'ru',
     signal,
     onStatus,
@@ -2519,6 +2535,8 @@ export async function compileSingleSectionPdf(params: {
     targetWidth,
     signal,
     locale,
+    'official',
+    normalizeRedactionStyle(redactionStyle),
   );
   if (secDoc.getPageCount() > 0) {
     const singleTree = buildPackageOutlineTree(
@@ -2551,6 +2569,7 @@ export async function compilePackagePdf(params: {
   skipDiskRefresh?: boolean;
   buildAudience?: BuildAudience;
   insertPiiPlaceholders?: boolean;
+  redactionStyle?: RedactionStyle;
   webDocProxyUrl?: string;
   projectTemplate?: ProjectConfigExport | null;
   projectTitle?: string;
@@ -2567,6 +2586,7 @@ export async function compilePackagePdf(params: {
     skipDiskRefresh = false,
     buildAudience = 'official',
     insertPiiPlaceholders = true,
+    redactionStyle = DEFAULT_REDACTION_STYLE,
     webDocProxyUrl,
     projectTemplate = null,
     projectTitle,
@@ -2574,6 +2594,7 @@ export async function compilePackagePdf(params: {
     signal,
     onStatus,
   } = params;
+  const resolvedRedactionStyle = normalizeRedactionStyle(redactionStyle);
   const isEn = locale === 'en';
 
   throwIfAborted(signal);
@@ -2732,6 +2753,7 @@ export async function compilePackagePdf(params: {
         signal,
         locale,
         buildAudience,
+        resolvedRedactionStyle,
       );
       redactedPagesCount += est.redactedPagesCount;
       const pagesAdded = mergedDoc.getPageCount() - secStartPageIndex;
@@ -2922,6 +2944,7 @@ export async function compileMultiVolumePackage(params: {
   skipDiskRefresh?: boolean;
   buildAudience?: BuildAudience;
   insertPiiPlaceholders?: boolean;
+  redactionStyle?: RedactionStyle;
   webDocProxyUrl?: string;
   projectTemplate?: ProjectConfigExport | null;
   projectTitle: string;
@@ -2940,6 +2963,7 @@ export async function compileMultiVolumePackage(params: {
     skipDiskRefresh = false,
     buildAudience = 'official',
     insertPiiPlaceholders = true,
+    redactionStyle = DEFAULT_REDACTION_STYLE,
     webDocProxyUrl,
     projectTemplate = null,
     projectTitle,
@@ -2948,6 +2972,7 @@ export async function compileMultiVolumePackage(params: {
     signal,
     onStatus,
   } = params;
+  const resolvedRedactionStyle = normalizeRedactionStyle(redactionStyle);
 
   const isEn = locale === 'en';
   const safeLimitKB = Math.max(150, Math.floor(targetLimitKB || 1945));
@@ -2996,6 +3021,7 @@ export async function compileMultiVolumePackage(params: {
       skipDiskRefresh: true,
       buildAudience,
       insertPiiPlaceholders,
+      redactionStyle: resolvedRedactionStyle,
       webDocProxyUrl,
       projectTemplate: null,
       projectTitle,
@@ -3043,6 +3069,7 @@ export async function compileMultiVolumePackage(params: {
       skipDiskRefresh: true,
       buildAudience,
       insertPiiPlaceholders,
+      redactionStyle: resolvedRedactionStyle,
       webDocProxyUrl,
       projectTemplate: null,
       projectTitle,
@@ -3115,6 +3142,7 @@ export async function compileMultiVolumePackage(params: {
           skipDiskRefresh: true,
           buildAudience,
           insertPiiPlaceholders,
+          redactionStyle: resolvedRedactionStyle,
           webDocProxyUrl,
           projectTemplate: null,
           projectTitle,
@@ -3242,6 +3270,7 @@ export interface StandaloneRedactedPdfResult {
 export async function compileStandaloneRedactedSourcePdf(params: {
   source: SourceItem;
   redactions?: RedactionRect[];
+  redactionStyle?: RedactionStyle;
   maxWidthPx?: number;
   jpegQuality?: number;
   bwScan?: boolean;
@@ -3251,12 +3280,14 @@ export async function compileStandaloneRedactedSourcePdf(params: {
   const {
     source,
     redactions,
+    redactionStyle = DEFAULT_REDACTION_STYLE,
     maxWidthPx = 1800,
     jpegQuality = 0.88,
     bwScan,
     locale = 'ru',
     signal,
   } = params;
+  const resolvedRedactionStyle = normalizeRedactionStyle(redactionStyle);
   const isEn = locale === 'en';
   const effectiveRedactions = redactions ?? source.redactions ?? [];
   const srcRot = normalizePageRotation(source.rotation);
@@ -3370,7 +3401,11 @@ export async function compileStandaloneRedactedSourcePdf(params: {
         ctx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
         await page.render({ canvasContext: ctx, viewport: vp, canvas: rawCanvas }).promise;
         const rotated = rotateCanvasClockwise(rawCanvas, srcRot);
-        const burned = cloneCanvasWithRedactions(rotated, step.rects);
+        const burned = cloneCanvasWithRedactions(rotated, step.rects, {
+          style: resolvedRedactionStyle,
+          locale,
+          bw1BitMode: useBw,
+        });
         const encoded = await encodeCanvasForPdf(burned, jpegQuality, useBw);
         if (!encoded) continue;
 
@@ -3412,7 +3447,14 @@ export async function compileStandaloneRedactedSourcePdf(params: {
     ctx.drawImage(img, 0, 0, rawCanvas.width, rawCanvas.height);
     const rotated = rotateCanvasClockwise(rawCanvas, srcRot);
     const pageRects = getRedactionsForPage(effectiveRedactions, 1);
-    const burned = pageRects.length > 0 ? cloneCanvasWithRedactions(rotated, pageRects) : rotated;
+    const burned =
+      pageRects.length > 0
+        ? cloneCanvasWithRedactions(rotated, pageRects, {
+            style: resolvedRedactionStyle,
+            locale,
+            bw1BitMode: useBw,
+          })
+        : rotated;
     if (pageRects.length > 0) redactedPagesCount += 1;
 
     const encoded = await encodeCanvasForPdf(burned, jpegQuality, useBw);

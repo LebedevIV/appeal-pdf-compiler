@@ -3,9 +3,18 @@
  * Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
  */
 
-import type { PageRotationDegrees, RedactionRect } from '../../types/compiler';
+import type { AppLocale } from '../../i18n/locale';
+import type {
+  PageRotationDegrees,
+  RedactionRect,
+  RedactionStyle,
+} from '../../types/compiler';
 import { normalizePageRotation } from '../compilerLogic';
-import { mapNormalizedRectToCanvasPixels } from '../pdfRedaction';
+import {
+  computeRedactionVisualSpec,
+  mapNormalizedRectToCanvasPixels,
+  type PixelRect,
+} from '../pdfRedaction';
 import {
   binarizeRgbaTo1Bit,
   deflateBytesForPdf,
@@ -404,13 +413,79 @@ export function rotateCanvasClockwise(
 }
 
 /**
- * Clones a canvas and permanently burns solid opaque black (#000000) rectangles
- * onto the pixel buffer for visual PII redaction in Public (No PII) builds.
- * Never mutates the original cached canvas so Official agency builds remain untouched.
+ * Draws a single 100%-opaque redaction box (graphite + PII stamp, light framed + PII stamp,
+ * or classic solid black) onto a 2D canvas context. Used identically by both the live visual
+ * editor preview and final PDF raster burn-in so what the user sees is exactly what compiles.
+ */
+export function drawRedactionBoxOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  px: PixelRect,
+  options?: {
+    style?: RedactionStyle;
+    scope?: RedactionRect['scope'];
+    locale?: AppLocale;
+    bw1BitMode?: boolean;
+  },
+): void {
+  if (px.w <= 0 || px.h <= 0) return;
+  const spec = computeRedactionVisualSpec({
+    style: options?.style,
+    scope: options?.scope,
+    widthPx: px.w,
+    heightPx: px.h,
+    locale: options?.locale,
+    bw1BitMode: options?.bw1BitMode,
+  });
+
+  ctx.save();
+  // 100% opaque fill physically destroys all underlying pixels
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = spec.fillColor;
+  ctx.fillRect(px.x, px.y, px.w, px.h);
+
+  if (spec.borderColor && spec.borderWidthPx > 0) {
+    const bw = spec.borderWidthPx;
+    ctx.strokeStyle = spec.borderColor;
+    ctx.lineWidth = bw;
+    ctx.strokeRect(
+      px.x + bw / 2,
+      px.y + bw / 2,
+      Math.max(0, px.w - bw),
+      Math.max(0, px.h - bw),
+    );
+  }
+
+  if (spec.stampText && spec.textColor && spec.fontSizePx > 0) {
+    ctx.beginPath();
+    ctx.rect(px.x + 1, px.y + 1, Math.max(0, px.w - 2), Math.max(0, px.h - 2));
+    ctx.clip();
+    ctx.fillStyle = spec.textColor;
+    ctx.font = `700 ${spec.fontSizePx}px "DejaVu Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      spec.stampText,
+      px.x + px.w / 2,
+      px.y + px.h / 2 + 0.5,
+      Math.max(4, px.w - 8),
+    );
+  }
+  ctx.restore();
+}
+
+/**
+ * Clones a canvas and permanently burns 100%-opaque redaction boxes (graphite + PII stamp,
+ * light framed + PII stamp, or solid black) onto the pixel buffer.
+ * Never mutates the original cached canvas so Official agency builds remain untouched when boxes are public-only.
  */
 export function cloneCanvasWithRedactions(
   srcCanvas: HTMLCanvasElement,
   redactions: RedactionRect[],
+  options?: {
+    style?: RedactionStyle;
+    locale?: AppLocale;
+    bw1BitMode?: boolean;
+  },
 ): HTMLCanvasElement {
   if (!redactions || redactions.length === 0) return srcCanvas;
   const out = document.createElement('canvas');
@@ -419,13 +494,16 @@ export function cloneCanvasWithRedactions(
   const ctx = out.getContext('2d');
   if (!ctx) return srcCanvas;
   ctx.drawImage(srcCanvas, 0, 0);
-  ctx.fillStyle = '#000000';
   for (const rect of redactions) {
     const px = mapNormalizedRectToCanvasPixels(rect, out.width, out.height, 1);
-    if (px.w > 0 && px.h > 0) {
-      ctx.fillRect(px.x, px.y, px.w, px.h);
-    }
+    drawRedactionBoxOnCanvas(ctx, px, {
+      style: options?.style,
+      scope: rect.scope,
+      locale: options?.locale,
+      bw1BitMode: options?.bw1BitMode,
+    });
   }
   return out;
 }
+
 

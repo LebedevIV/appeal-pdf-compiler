@@ -501,13 +501,17 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   Visual Redaction (Public-Only or All Builds + Standalone Export)
                 </strong>{' '}
                 — in <em>Pro</em> mode, click <strong>Redact PII</strong> on any image or PDF page
-                to draw permanent black redaction boxes over phone numbers, home addresses, or
-                signatures. Use <strong>Zoom</strong> (<code className="font-mono">+/-</code>,{' '}
-                <code className="font-mono">200%</code>/<code className="font-mono">300%</code>, or{' '}
+                to draw permanent opaque redaction blocks over phone numbers, home addresses, or
+                signatures. Pick a burn-in style — <em>Graphite + PII</em> (default calm slate-gray
+                block stamped <em>PII REDACTED</em> / <em>REDACTED</em>), <em>Light + PII</em>{' '}
+                (toner-friendly framed light gray), or classic <em>Black</em> — all 100% opaque and
+                adapted for crisp 1-bit B&amp;W output. Use <strong>Zoom</strong> (
+                <code className="font-mono">+/-</code>, <code className="font-mono">200%</code>/
+                <code className="font-mono">300%</code>, or{' '}
                 <code className="font-mono">Ctrl+Wheel</code>) and the <strong>Pan</strong> tool (or
                 hold <code className="font-mono">Space+drag</code>) to aim accurately at fine print.
-                Choose per-box scope: <em>Public only</em> (amber — burned only in{' '}
-                <em>Public (No PII)</em> builds) or <em>All builds incl. Official</em> (red — burned
+                Choose scope: <em>Public PDF only</em> (amber — burned only in{' '}
+                <em>Public (No PII)</em> builds) or <em>All PDFs (incl. Official)</em> (red — burned
                 into both Official and Public PDFs). Use{' '}
                 <strong>Download Redacted PDF of this file</strong> to export a standalone clean
                 redacted PDF locally for safe cloud mirror uploads while keeping your original file
@@ -587,13 +591,18 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   Визуальная замазка (публичная или все сборки + отдельный PDF)
                 </strong>{' '}
                 — в <em>Профессиональном</em> режиме нажмите <strong>«Замазка ПДн»</strong> на любом
-                скане или PDF-странице, чтобы обвести домашний адрес, телефон или подпись. Приближайте
-                мелкий текст кнопками масштаба (<code className="font-mono">+/-</code>,{' '}
-                <code className="font-mono">200%</code>/<code className="font-mono">300%</code> или{' '}
+                скане или PDF-странице, чтобы обвести домашний адрес, телефон или подпись. Выберите
+                стиль блока: <em>«Графит + ПДн»</em> (по умолчанию — спокойная серо-графитовая плашка
+                с адаптивной надписью <em>«ПДн скрыты»</em> / <em>«СКРЫТО»</em>),{' '}
+                <em>«Светлый + ПДн»</em> (светлая рамка, экономичная для печати) или классический{' '}
+                <em>«Чёрный»</em> — все варианты на 100% непрозрачны и адаптированы под 1-битный Ч/Б
+                режим. Приближайте мелкий текст кнопками масштаба (
+                <code className="font-mono">+/-</code>, <code className="font-mono">200%</code>/
+                <code className="font-mono">300%</code> или{' '}
                 <code className="font-mono">Ctrl+колесо</code>) и перемещайте лист инструментом{' '}
                 <strong>«Рука»</strong> (или <code className="font-mono">Пробел+перетаскивание</code>).
-                Выберите область действия блока: <em>Только публичная</em> (янтарная рамка) или{' '}
-                <em>Все сборки, включая ведомство</em> (красная рамка — адрес скроется везде).
+                Выберите область действия: <em>«Только в публичном PDF»</em> (янтарная рамка) или{' '}
+                <em>«Во всех PDF (и ведомство)»</em> (красная рамка — адрес скроется везде).
                 Кнопка <strong>«Скачать замазанный PDF этого файла»</strong> локально создаст чистый
                 отдельный файл для безопасной загрузки в облачное зеркало без изменения оригинала на
                 диске.

@@ -108,7 +108,12 @@ import type {
 } from './components/TemplatesStudio';
 import { buildReleaseZipBytes } from './lib/releaseZipBuilder';
 import { inspectCompiledPdfBytes } from './lib/pdfInspector';
-import { countRedactionsByScope, normalizeRedactionList } from './lib/pdfRedaction';
+import {
+  DEFAULT_REDACTION_STYLE,
+  countRedactionsByScope,
+  normalizeRedactionList,
+  normalizeRedactionStyle,
+} from './lib/pdfRedaction';
 import { recommendModeFromPdfDiagnostics } from './lib/pdfSmartImageRecompress';
 import {
   extractLegacyStructureFromPdf,
@@ -2535,6 +2540,7 @@ export default function App() {
         skipDiskRefresh,
         buildAudience: activeAudience,
         insertPiiPlaceholders: activePlaceholders,
+        redactionStyle: normalizeRedactionStyle(activeSettings.redactionStyle),
         webDocProxyUrl: activeSettings.webDocProxyUrl,
         projectTemplate: templatePayload,
         projectTitle,
@@ -2694,6 +2700,7 @@ export default function App() {
             buildAudience: activeAudience,
             webDocProxyUrl: baseSettings.webDocProxyUrl,
             insertPiiPlaceholders: activePlaceholders,
+            redactionStyle: normalizeRedactionStyle(baseSettings.redactionStyle),
             projectTitle,
             locale,
             signal: controller.signal,
@@ -2858,6 +2865,7 @@ export default function App() {
           skipDiskRefresh: true,
           buildAudience: audience,
           insertPiiPlaceholders: activePlaceholders,
+          redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
           webDocProxyUrl: settings.webDocProxyUrl,
           projectTemplate: buildTemplate(baseResPx, baseQual),
           projectTitle,
@@ -2891,6 +2899,7 @@ export default function App() {
                 skipDiskRefresh: true,
                 buildAudience: audience,
                 insertPiiPlaceholders: activePlaceholders,
+                redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
                 webDocProxyUrl: settings.webDocProxyUrl,
                 projectTitle,
                 locale,
@@ -2914,6 +2923,7 @@ export default function App() {
             skipDiskRefresh: true,
             buildAudience: audience,
             insertPiiPlaceholders: activePlaceholders,
+            redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
             webDocProxyUrl: settings.webDocProxyUrl,
             projectTemplate: buildTemplate(tunedResPx, tunedQual),
             projectTitle,
@@ -3263,6 +3273,7 @@ export default function App() {
         uncompressedMode: isMaster,
         buildAudience,
         insertPiiPlaceholders,
+        redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
         webDocProxyUrl: settings.webDocProxyUrl,
         projectTemplate: templatePayload,
         projectTitle,
@@ -3439,6 +3450,7 @@ export default function App() {
         jpegQuality: settings.jpegQual,
         chapterChildTitles,
         webDocProxyUrl: settings.webDocProxyUrl,
+        redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
         locale,
         signal: controller.signal,
         onStatus: (msg) => setStatusMessage(msg),
@@ -3669,7 +3681,13 @@ export default function App() {
     },
     setSettings: (patch) => {
       if (!patch || typeof patch !== 'object') return;
-      setSettings((prev) => ({ ...prev, ...patch }));
+      const sanitizedPatch: Partial<CompilerSettings> = {
+        ...patch,
+        ...(patch.redactionStyle !== undefined
+          ? { redactionStyle: normalizeRedactionStyle(patch.redactionStyle) }
+          : {}),
+      };
+      setSettings((prev) => ({ ...prev, ...sanitizedPatch }));
       markStaleIfCompiled();
     },
     addFiles: (files) => {
@@ -4193,6 +4211,7 @@ export default function App() {
         const res = await compileStandaloneRedactedSourcePdf({
           source: src,
           redactions: src.redactions,
+          redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
           bwScan: options?.bwScan,
           locale,
         });
@@ -4347,6 +4366,7 @@ export default function App() {
           jpegQuality: settings.jpegQual,
           chapterChildTitles,
           webDocProxyUrl: settings.webDocProxyUrl,
+          redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
           locale: activeLocale,
           signal: controller.signal,
           onStatus: (msg) => setStatusMessage(msg),
@@ -5130,6 +5150,14 @@ export default function App() {
                 ?.sources.find((src) => src.id === redactionTarget.sourceId) ?? null
             : null
         }
+        redactionStyle={settings.redactionStyle ?? DEFAULT_REDACTION_STYLE}
+        onChangeRedactionStyle={(nextStyle) => {
+          setSettings((prev) => ({
+            ...prev,
+            redactionStyle: normalizeRedactionStyle(nextStyle),
+          }));
+          markStaleIfCompiled();
+        }}
         onClose={() => setRedactionTarget(null)}
         onSave={handleSaveRedactions}
       />

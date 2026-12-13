@@ -3273,6 +3273,44 @@ test('redaction scope ("all_builds" vs legacy omitted "public_only") round-trips
   assert.equal('scope' in importedRedactions[1], false);
 });
 
+test('serializeProjectConfig and mergeImportedProjectConfig persist redactionStyle with graphite_pii legacy fallback', () => {
+  const exported = serializeProjectConfig(
+    { ...DEFAULT_SETTINGS, redactionStyle: 'light_framed_pii' },
+    [],
+    'Style Test',
+    '',
+    false,
+    {},
+    'ru',
+  );
+  assert.equal(exported.settings.redactionStyle, 'light_framed_pii');
+
+  let nextSecId = 1;
+  let nextSrcId = 1;
+  const imported = mergeImportedProjectConfig(
+    JSON.stringify(exported),
+    [],
+    () => nextSecId++,
+    () => nextSrcId++,
+    'ru',
+  );
+  assert.equal(imported.settings.redactionStyle, 'light_framed_pii');
+
+  // Legacy project JSON without redactionStyle defaults cleanly to graphite_pii
+  const legacyRaw = JSON.parse(JSON.stringify(exported)) as {
+    settings: Record<string, unknown>;
+  };
+  delete legacyRaw.settings.redactionStyle;
+  const legacyImported = mergeImportedProjectConfig(
+    JSON.stringify(legacyRaw),
+    [],
+    () => nextSecId++,
+    () => nextSrcId++,
+    'ru',
+  );
+  assert.equal(legacyImported.settings.redactionStyle, 'graphite_pii');
+});
+
 
 
 

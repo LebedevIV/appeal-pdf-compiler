@@ -7,12 +7,14 @@ import type {
   BuildAudience,
   RedactionRect,
   RedactionScope,
+  RedactionStyle,
   SectionItem,
   SourceItem,
 } from '../types/compiler';
 import type { AppLocale } from '../i18n/locale';
 
 export const MIN_REDACTION_NORM_SIZE = 0.005;
+export const DEFAULT_REDACTION_STYLE: RedactionStyle = 'graphite_pii';
 
 export interface PixelRect {
   x: number;
@@ -34,6 +36,147 @@ export function normalizeRedactionScope(raw: unknown): RedactionScope {
     }
   }
   return 'public_only';
+}
+
+export function normalizeRedactionStyle(raw: unknown): RedactionStyle {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (clean === 'solid_black' || clean === 'black' || clean === 'classic_black') {
+      return 'solid_black';
+    }
+    if (
+      clean === 'light_framed_pii' ||
+      clean === 'light_gray' ||
+      clean === 'light_framed' ||
+      clean === 'light'
+    ) {
+      return 'light_framed_pii';
+    }
+    if (clean === 'graphite_pii' || clean === 'graphite' || clean === 'gray_pii') {
+      return 'graphite_pii';
+    }
+  }
+  return DEFAULT_REDACTION_STYLE;
+}
+
+export interface RedactionVisualSpec {
+  style: RedactionStyle;
+  fillColor: string;
+  borderColor: string | null;
+  borderWidthPx: number;
+  textColor: string | null;
+  stampText: string | null;
+  fontSizePx: number;
+}
+
+/**
+ * Computes deterministic, high-legibility visual burn-in parameters (opaque fill color,
+ * optional crisp frame, and adaptive localized PII/REDACTED stamp) for a redaction box.
+ * Ensures zero text overflow on tiny boxes and clean contrast in 1-bit B&W Flate scans.
+ */
+export function computeRedactionVisualSpec(input: {
+  style?: unknown;
+  scope?: unknown;
+  widthPx: number;
+  heightPx: number;
+  locale?: AppLocale;
+  bw1BitMode?: boolean;
+}): RedactionVisualSpec {
+  const style = normalizeRedactionStyle(input.style);
+  const w = Math.max(0, Math.round(input.widthPx || 0));
+  const h = Math.max(0, Math.round(input.heightPx || 0));
+  const bw = Boolean(input.bw1BitMode);
+
+  if (style === 'solid_black') {
+    return {
+      style,
+      fillColor: '#000000',
+      borderColor: null,
+      borderWidthPx: 0,
+      textColor: null,
+      stampText: null,
+      fontSizePx: 0,
+    };
+  }
+
+  const isEn = input.locale === 'en';
+  const isAllBuilds = normalizeRedactionScope(input.scope) === 'all_builds';
+  const fullLabel = isEn
+    ? isAllBuilds
+      ? 'REDACTED'
+      : 'PII REDACTED'
+    : isAllBuilds
+      ? 'СКРЫТО'
+      : 'ПДн скрыты';
+  const shortLabel = isEn ? (isAllBuilds ? 'HIDDEN' : 'PII') : isAllBuilds ? 'СКРЫТО' : 'ПДн';
+
+  let stampText: string | null = null;
+  let fontSizePx = 0;
+
+  if (h >= 14 && w >= 26) {
+    const targetFont = Math.max(9, Math.min(54, Math.floor(h * 0.44)));
+    const fullNeededW = fullLabel.length * targetFont * 0.64 + 14;
+    const shortNeededW = shortLabel.length * targetFont * 0.64 + 8;
+
+    if (w >= fullNeededW) {
+      stampText = fullLabel;
+      fontSizePx = targetFont;
+    } else if (w >= shortNeededW) {
+      stampText = shortLabel;
+      fontSizePx = targetFont;
+    } else {
+      const fitted = Math.floor((w - 6) / Math.max(1, shortLabel.length * 0.66));
+      if (fitted >= 8) {
+        stampText = shortLabel;
+        fontSizePx = Math.min(targetFont, fitted);
+      }
+    }
+  }
+
+  if (style === 'light_framed_pii') {
+    if (bw) {
+      return {
+        style,
+        fillColor: '#ffffff',
+        borderColor: '#000000',
+        borderWidthPx: Math.max(2, Math.min(4, Math.round(Math.min(w, h) * 0.03) || 2)),
+        textColor: '#000000',
+        stampText,
+        fontSizePx,
+      };
+    }
+    return {
+      style,
+      fillColor: '#e2e8f0',
+      borderColor: '#64748b',
+      borderWidthPx: Math.max(1.5, Math.min(3.5, Math.round(Math.min(w, h) * 0.03) || 2)),
+      textColor: '#1e293b',
+      stampText,
+      fontSizePx,
+    };
+  }
+
+  // Default: 'graphite_pii' — calm slate-gray in JPEG, crisp pure black + white knockout in 1-bit B&W
+  if (bw) {
+    return {
+      style,
+      fillColor: '#000000',
+      borderColor: null,
+      borderWidthPx: 0,
+      textColor: '#ffffff',
+      stampText,
+      fontSizePx,
+    };
+  }
+  return {
+    style,
+    fillColor: '#475569',
+    borderColor: '#334155',
+    borderWidthPx: Math.max(1, Math.min(2, Math.round(Math.min(w, h) * 0.025) || 1)),
+    textColor: '#f8fafc',
+    stampText,
+    fontSizePx,
+  };
 }
 
 /**

@@ -29,7 +29,12 @@ import type {
 } from '../types/compiler';
 import { type AppLocale, getDefaultProjectTitle } from '../i18n/locale';
 import { loadPortalPresets } from './portalPresets';
-import { normalizeRedactionList, sanitizeRedactionsForPublicTemplate } from './pdfRedaction';
+import {
+  DEFAULT_REDACTION_STYLE,
+  normalizeRedactionList,
+  normalizeRedactionStyle,
+  sanitizeRedactionsForPublicTemplate,
+} from './pdfRedaction';
 
 export const PORTAL_PRESETS: PortalPreset[] = loadPortalPresets('ru');
 
@@ -65,6 +70,7 @@ export const DEFAULT_SETTINGS: CompilerSettings = {
   autoFit: true,
   buildAudience: 'official',
   insertPiiPlaceholders: true,
+  redactionStyle: DEFAULT_REDACTION_STYLE,
   webDocProxyUrl: '',
 };
 
@@ -3398,6 +3404,11 @@ export function mergeImportedProjectConfig(
     const savedPlaceholders = parseBooleanLike(st.insertPiiPlaceholders);
     if (savedPlaceholders !== undefined) {
       settingsPatch.insertPiiPlaceholders = savedPlaceholders;
+    }
+
+    const rawRedactionStyle = readFirstString(st, ['redactionStyle']);
+    if (rawRedactionStyle) {
+      settingsPatch.redactionStyle = normalizeRedactionStyle(rawRedactionStyle);
     }
 
     const savedBaseDir =

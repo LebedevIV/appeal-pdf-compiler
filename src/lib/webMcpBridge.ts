@@ -14,6 +14,7 @@ import type {
   ProcessingMode,
   RedactionRect,
   RedactionScope,
+  RedactionStyle,
   SectionItem,
   SourceItem,
   WebExportFormat,
@@ -149,7 +150,7 @@ export function buildWebMcpToolDefinitions(
     {
       name: 'appeal_set_settings',
       description:
-        'Update compiler settings and/or project title: projectTitle, lockProjectTitle, preset, targetLimitKB, compileMode ("compressed" | "uncompressed"), buildAudience ("official" | "public_no_pii"), autoFit, or insertPiiPlaceholders.',
+        'Update compiler settings and/or project title: projectTitle, lockProjectTitle, preset, targetLimitKB, compileMode ("compressed" | "uncompressed"), buildAudience ("official" | "public_no_pii"), autoFit, insertPiiPlaceholders, or redactionStyle ("graphite_pii" | "light_framed_pii" | "solid_black").',
       inputSchema: {
         type: 'object',
         properties: {
@@ -161,6 +162,10 @@ export function buildWebMcpToolDefinitions(
           buildAudience: { type: 'string', enum: ['official', 'public_no_pii'] },
           autoFit: { type: 'boolean' },
           insertPiiPlaceholders: { type: 'boolean' },
+          redactionStyle: {
+            type: 'string',
+            enum: ['graphite_pii', 'light_framed_pii', 'solid_black'],
+          },
         },
       },
       execute: (args) => {
@@ -184,6 +189,13 @@ export function buildWebMcpToolDefinitions(
         if (typeof args.autoFit === 'boolean') patch.autoFit = args.autoFit;
         if (typeof args.insertPiiPlaceholders === 'boolean') {
           patch.insertPiiPlaceholders = args.insertPiiPlaceholders;
+        }
+        if (
+          args.redactionStyle === 'graphite_pii' ||
+          args.redactionStyle === 'light_framed_pii' ||
+          args.redactionStyle === 'solid_black'
+        ) {
+          patch.redactionStyle = args.redactionStyle as RedactionStyle;
         }
         if (Object.keys(patch).length > 0) {
           api.setSettings(patch);

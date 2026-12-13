@@ -26,7 +26,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { RedactionRect, RedactionScope, SourceItem } from '../types/compiler';
+import type { RedactionRect, RedactionScope, RedactionStyle, SourceItem } from '../types/compiler';
 import { useLocale } from '../i18n/LocaleContext';
 import {
   MAX_REDACTION_ZOOM,
@@ -41,9 +41,14 @@ import {
   mapNormalizedRectToCanvasPixels,
   normalizeRedactionRect,
   normalizeRedactionScope,
+  normalizeRedactionStyle,
   stepRedactionZoom,
 } from '../lib/pdfRedaction';
-import { loadImageFromFile, rotateCanvasClockwise } from '../lib/pdf/pdfRasterUtils';
+import {
+  drawRedactionBoxOnCanvas,
+  loadImageFromFile,
+  rotateCanvasClockwise,
+} from '../lib/pdf/pdfRasterUtils';
 import { openPdfJsDocument } from '../lib/pdf/pdfFonts';
 import { normalizePageRotation } from '../lib/compilerLogic';
 import {
@@ -56,6 +61,8 @@ interface RedactionModalProps {
   sectionTitle: string;
   isSectionPii?: boolean;
   source: SourceItem | null;
+  redactionStyle?: RedactionStyle;
+  onChangeRedactionStyle?: (style: RedactionStyle) => void;
   onClose: () => void;
   onSave: (redactions: RedactionRect[]) => void;
 }
@@ -94,13 +101,25 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
   sectionTitle,
   isSectionPii = false,
   source,
+  redactionStyle,
+  onChangeRedactionStyle,
   onClose,
   onSave,
 }) => {
   const { locale, t } = useLocale();
   const [draftRects, setDraftRects] = useState<RedactionRect[]>([]);
   const [activeScope, setActiveScope] = useState<RedactionScope>('public_only');
+  const [localStyle, setLocalStyle] = useState<RedactionStyle>(
+    normalizeRedactionStyle(redactionStyle),
+  );
   const [showScopeHelp, setShowScopeHelp] = useState(false);
+
+  const effectiveStyle: RedactionStyle = normalizeRedactionStyle(redactionStyle ?? localStyle);
+  const handleSelectStyle = (nextStyle: RedactionStyle) => {
+    setLocalStyle(nextStyle);
+    onChangeRedactionStyle?.(nextStyle);
+    setExportFeedback(null);
+  };
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [isLoadingPage, setIsLoadingPage] = useState(false);
@@ -384,16 +403,23 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
     const badgeSize = Math.max(12, Math.round((target.width / 58) * Math.max(0.45, invZoom)));
 
     const pageRects = getRedactionsForPage(draftRects, currentPage);
+    const isBwSource = Boolean(source?.bwScan);
     for (let idx = 0; idx < pageRects.length; idx++) {
       const r = pageRects[idx];
-      const isAllBuilds = normalizeRedactionScope(r.scope) === 'all_builds';
+      const normalizedScope = normalizeRedactionScope(r.scope);
+      const isAllBuilds = normalizedScope === 'all_builds';
       const px = mapNormalizedRectToCanvasPixels(r, target.width, target.height, 0);
-      ctx.fillStyle = previewOpaque
-        ? '#000000'
-        : isAllBuilds
-          ? 'rgba(153, 27, 27, 0.58)'
-          : 'rgba(15, 23, 42, 0.55)';
-      ctx.fillRect(px.x, px.y, px.w, px.h);
+      if (previewOpaque) {
+        drawRedactionBoxOnCanvas(ctx, px, {
+          style: effectiveStyle,
+          scope: normalizedScope,
+          locale,
+          bw1BitMode: isBwSource,
+        });
+      } else {
+        ctx.fillStyle = isAllBuilds ? 'rgba(153, 27, 27, 0.52)' : 'rgba(51, 65, 85, 0.48)';
+        ctx.fillRect(px.x, px.y, px.w, px.h);
+      }
       ctx.strokeStyle = isAllBuilds ? '#dc2626' : previewOpaque ? '#f59e0b' : '#ef4444';
       ctx.lineWidth = strokePx;
       ctx.strokeRect(px.x + 0.5, px.y + 0.5, Math.max(1, px.w - 1), Math.max(1, px.h - 1));
@@ -429,7 +455,17 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         ctx.setLineDash([]);
       }
     }
-  }, [activeScope, currentPage, draftRects, dragState, effectiveDisplayScale, previewOpaque]);
+  }, [
+    activeScope,
+    currentPage,
+    draftRects,
+    dragState,
+    effectiveDisplayScale,
+    effectiveStyle,
+    locale,
+    previewOpaque,
+    source?.bwScan,
+  ]);
 
   // Keep latest redrawOverlay & locale in refs so the expensive PDF/image page-rendering
   // effect NEVER re-runs when dragging boxes, toggling scope, or toggling preview opacity!
@@ -783,6 +819,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
       const result = await compileStandaloneRedactedSourcePdf({
         source,
         redactions: draftRects,
+        redactionStyle: effectiveStyle,
         locale,
       });
       triggerBlobDownload(result.pdfBytes, result.fileName, 'application/pdf');
@@ -854,14 +891,14 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
         {/* Legal & safety explanation bar */}
         <div className="shrink-0 border-b border-amber-200 bg-amber-50/90 px-4 py-1.5 text-[11px] text-amber-950">
           {t(
-            'Оригинал на диске не изменяется. Замазка необратимо впекается в пиксели (текст под чёрным блоком физически уничтожается). Выберите область действия: «Только публичная» (янтарная рамка) или «Все сборки, включая ведомство» (красная рамка — например, чтобы скрыть домашний адрес везде). Масштаб: кнопки +/-, 200%/300% или Ctrl+колесо; перемещение: инструмент «Рука» или Пробел+перетаскивание.',
-            'Your original disk file is never modified. Boxes are permanently burned into raster pixels (underlying text is irreversibly destroyed). Choose scope: "Public only" (amber border) or "All builds incl. Official" (red border — e.g. to hide a home address everywhere). Zoom: +/-, 200%/300% or Ctrl+wheel; pan: Hand tool or hold Space+drag.',
+            'Оригинал на диске не изменяется. Замазка необратимо впекается в пиксели (текст под блоком физически уничтожается; по умолчанию наносится графитовая плашка с пометкой «ПДн скрыты» / «СКРЫТО»). Масштаб: +/-, 200%/300% или Ctrl+колесо; перемещение: инструмент «Рука» или Пробел+перетаскивание.',
+            'Your original disk file is never modified. Boxes are permanently burned into raster pixels (underlying text is irreversibly destroyed; default style renders a calm slate-gray block stamped "PII REDACTED" / "REDACTED"). Zoom: +/-, 200%/300% or Ctrl+wheel; pan: Hand tool or hold Space+drag.',
           )}
           {isSectionPii && (
             <div className="mt-0.5 font-medium text-amber-900">
               {t(
-                'Раздел с меткой ПДн: как только хотя бы 1 блок замазки нанесён на каждый активный файл этого раздела, в публичном PDF вместо листа-заглушки ФЗ-152 автоматически выведутся реальные страницы с вжжёнными чёрными блоками.',
-                'PII-marked section: once every active file in this section has at least 1 redaction box, Public builds will automatically render these burned-in redacted pages instead of the 1-page legal placeholder.',
+                'Раздел с меткой ПДн: как только хотя бы 1 блок замазки нанесён на каждый активный файл этого раздела, в публичном PDF вместо листа-заглушки ФЗ-152 автоматически выведутся реальные страницы с необратимо впечёнными блоками.',
+                'PII-marked section: once every active file in this section has at least 1 redaction box, Public builds will automatically render these permanently burned-in redacted pages instead of the 1-page legal placeholder.',
               )}
             </div>
           )}
@@ -933,12 +970,12 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
                 aria-expanded={showScopeHelp}
                 aria-controls="redaction-scope-help-panel"
                 aria-label={t(
-                  'Пояснение: чем отличаются режимы замазки',
-                  'Help: how redaction scopes work',
+                  'Пояснение: чем отличаются режимы и стили замазки',
+                  'Help: how redaction scopes and styles work',
                 )}
                 title={t(
-                  'Нажмите, чтобы открыть пояснение по режимам замазки',
-                  'Click to view explanation of redaction scopes',
+                  'Нажмите, чтобы открыть пояснение по режимам и стилям замазки',
+                  'Click to view explanation of redaction scopes and styles',
                 )}
                 onClick={() => setShowScopeHelp((v) => !v)}
                 className={`inline-flex h-6 w-6 items-center justify-center rounded-full border transition-colors ${
@@ -949,6 +986,84 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               >
                 <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+
+              <span className="hidden h-4 w-px bg-slate-300 sm:inline-block" aria-hidden="true" />
+
+              {/* Visual burn-in style selector */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-700">
+                  {t('Вид блока:', 'Block style:')}
+                </span>
+                <div
+                  role="group"
+                  aria-label={t('Визуальный стиль блока замазки', 'Visual redaction block style')}
+                  className="inline-flex rounded-md border border-slate-300 bg-white p-0.5"
+                >
+                  <button
+                    type="button"
+                    data-testid="redaction-style-graphite-btn"
+                    aria-pressed={effectiveStyle === 'graphite_pii'}
+                    onClick={() => handleSelectStyle('graphite_pii')}
+                    title={t(
+                      'Спокойный графитово-серый блок с белой подписью «ПДн скрыты» / «СКРЫТО» (рекомендуется: не режет глаз и показывает намеренное удаление ПДн). В Ч/Б 1-бит режиме автоматически адаптируется под чёткий контраст.',
+                      'Calm graphite-slate block with white "PII REDACTED" / "REDACTED" stamp (recommended: visually clean and unmistakably intentional). Automatically adapts for crisp contrast in 1-bit B&W mode.',
+                    )}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      effectiveStyle === 'graphite_pii'
+                        ? 'bg-[#0f2942] text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-xs border border-slate-400/60 bg-[#475569]"
+                      aria-hidden="true"
+                    />
+                    <span>{t('Графит + ПДн', 'Graphite + PII')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="redaction-style-light-btn"
+                    aria-pressed={effectiveStyle === 'light_framed_pii'}
+                    onClick={() => handleSelectStyle('light_framed_pii')}
+                    title={t(
+                      'Светло-серый непрозрачный блок в аккуратной рамке с тёмной подписью «ПДн скрыты» / «СКРЫТО» — идеально для печати на бумаге (экономит тонер) и лёгкого чтения.',
+                      'Soft light-gray opaque block with crisp frame and dark "PII REDACTED" / "REDACTED" stamp — ideal for paper printing (saves toner) and gentle visual contrast.',
+                    )}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      effectiveStyle === 'light_framed_pii'
+                        ? 'bg-[#0f2942] text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-xs border border-slate-500 bg-[#e2e8f0]"
+                      aria-hidden="true"
+                    />
+                    <span>{t('Светлый + ПДн', 'Light + PII')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="redaction-style-black-btn"
+                    aria-pressed={effectiveStyle === 'solid_black'}
+                    onClick={() => handleSelectStyle('solid_black')}
+                    title={t(
+                      'Классический сплошной чёрный блок без надписи (максимальный контраст).',
+                      'Classic solid black bar with no text label.',
+                    )}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      effectiveStyle === 'solid_black'
+                        ? 'bg-[#0f2942] text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-xs border border-slate-500 bg-black"
+                      aria-hidden="true"
+                    />
+                    <span>{t('Чёрный', 'Black')}</span>
+                  </button>
+                </div>
+              </div>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-slate-600">
               <span className="inline-flex items-center gap-1">
@@ -977,8 +1092,8 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
                         {t('«Только в публичном PDF»:', '"Public PDF only":')}
                       </strong>{' '}
                       {t(
-                        'чёрные блоки выжигаются только при сборке «Публичная (без ПДн)» (для GitHub, сайта, сторонников). В официальном PDF «Для ведомства» страница остаётся без замазки — чтобы орган видел полные реквизиты.',
-                        'black boxes are burned ONLY into Public (No PII) builds (for GitHub, websites, or supporters). Official PDFs keep the unredacted page so the authority sees full details.',
+                        'блоки замазки выжигаются только при сборке «Публичная (без ПДн)» (для GitHub, сайта, сторонников) с пометкой «ПДн скрыты». В официальном PDF «Для ведомства» страница остаётся без замазки — чтобы орган видел полные реквизиты.',
+                        'redaction blocks are burned ONLY into Public (No PII) builds (for GitHub, websites, or supporters) stamped "PII REDACTED". Official PDFs keep the unredacted page so the authority sees full details.',
                       )}
                     </p>
                   </div>
@@ -989,15 +1104,15 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
                         {t('«Во всех PDF (и ведомство)»:', '"All PDFs (incl. Official)":')}
                       </strong>{' '}
                       {t(
-                        'чёрные блоки необратимо выжигаются в пиксели в обеих сборках — и в официальной «Для ведомства», и в «Публичной» (например, чтобы скрыть личный домашний адрес, телефон или чужие данные везде).',
-                        'black boxes are permanently burned into pixels in BOTH Official and Public builds (for example, to hide a home address, phone number, or third-party data everywhere).',
+                        'блоки замазки необратимо выжигаются в пиксели в обеих сборках — и в официальной «Для ведомства», и в «Публичной» с нейтральной пометкой «СКРЫТО» (например, чтобы скрыть личный домашний адрес, телефон или чужие данные везде).',
+                        'redaction blocks are permanently burned into pixels in BOTH Official and Public builds stamped "REDACTED" (for example, to hide a home address, phone number, or third-party data everywhere).',
                       )}
                     </p>
                   </div>
                   <p className="border-t border-slate-100 pt-1.5 text-slate-600">
                     {t(
-                      'Переключатель выше сразу применяется ко всем блокам этого файла (и к уже нарисованным, и к новым). Если нужно скрыть один блок везде, а другой — только в публичном PDF, нажмите на цветной бейдж нужного блока в списке справа. Кнопка «Скачать замазанный PDF этого файла» внизу всегда выжигает все нарисованные блоки.',
-                      'The switch above updates all boxes on this file immediately (both existing and newly drawn). To give a single box a different scope, click its colored badge in the right sidebar. The "Download standalone redacted PDF" button at the bottom always burns all drawn boxes.',
+                      'Все три стиля («Графит + ПДн», «Светлый + ПДн», «Чёрный») на 100% непрозрачны и физически уничтожают исходные пиксели. Надпись автоматически масштабируется (или скрывается на совсем узких полосках), чтобы не обрезаться. Переключатель области сразу применяется ко всем блокам этого файла; для точечного выбора нажмите на цветной бейдж блока справа.',
+                      'All three styles ("Graphite + PII", "Light + PII", "Black") are 100% opaque and physically destroy underlying pixels. The stamp label automatically scales (or omits on tiny strips) so it never clips. The scope switch updates all boxes on this file immediately; click any box badge in the right sidebar to override individually.',
                     )}
                   </p>
                 </div>
@@ -1167,7 +1282,12 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
 
             <button
               type="button"
+              data-testid="redaction-preview-mode-btn"
               onClick={() => setPreviewOpaque((v) => !v)}
+              title={t(
+                'Переключить предпросмотр: как блок будет выглядеть в итоговом PDF или полупрозрачно для точного наведения на текст',
+                'Toggle preview: final PDF burn-in appearance or translucent overlay for precise text alignment',
+              )}
               className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
             >
               {previewOpaque ? (
@@ -1177,7 +1297,7 @@ export const RedactionModal: React.FC<RedactionModalProps> = ({
               )}
               <span>
                 {previewOpaque
-                  ? t('Чёрная заливка', 'Solid black')
+                  ? t('Вид в PDF', 'PDF burn-in')
                   : t('Полупрозрачно', 'Translucent')}
               </span>
             </button>

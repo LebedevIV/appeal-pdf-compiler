@@ -48,6 +48,8 @@ export interface CloudLink {
 
 export type RedactionScope = 'public_only' | 'all_builds';
 
+export type RedactionStyle = 'graphite_pii' | 'light_framed_pii' | 'solid_black';
+
 export interface RedactionRect {
   id: string;
   /** 1-based page number (1 for images, 1..N for PDFs) */
@@ -190,6 +192,8 @@ export interface CompilerSettings {
   buildAudience?: BuildAudience;
   /** When buildAudience is 'public_no_pii', insert a 1-page vector legal notice per redacted PII section */
   insertPiiPlaceholders?: boolean;
+  /** Visual burn-in style for PII redaction boxes ('graphite_pii' default | 'light_framed_pii' | 'solid_black') */
+  redactionStyle?: RedactionStyle;
   /** Optional local OS base folder path (e.g. C:\\Appeals\\2026) used only to display/copy full paths locally */
   projectBaseDir?: string;
   /** Optional custom CORS proxy URL for web_doc sources in offline/static HTML mode (empty = 100% browser-local) */
