@@ -20,6 +20,11 @@ import {
   formatVolumeFooterBadge,
   planVolumeSectionGroups,
 } from './pdfVolumeSplitter';
+import {
+  estimateSectionWorkUnits,
+  estimateSourceWorkUnits,
+  type CompileProgressUpdate,
+} from './compileProgress';
 import type {
   BuildAudience,
   CompilationResult,
@@ -2717,6 +2722,7 @@ export async function compilePackagePdf(params: {
   locale?: AppLocale;
   signal?: AbortSignal;
   onStatus?: (msg: string) => void;
+  onProgress?: (update: CompileProgressUpdate) => void;
 }): Promise<CompilationResult> {
   const {
     sections,
@@ -2734,6 +2740,7 @@ export async function compilePackagePdf(params: {
     locale = 'ru',
     signal,
     onStatus,
+    onProgress,
   } = params;
   const resolvedRedactionStyle = normalizeRedactionStyle(redactionStyle);
   const isEn = locale === 'en';
@@ -2748,6 +2755,30 @@ export async function compilePackagePdf(params: {
     );
   }
 
+  const sectionWeights = activeSections.map((sec) => estimateSectionWorkUnits(sec, buildAudience));
+  const totalWorkUnits = Math.max(
+    1,
+    sectionWeights.reduce((acc, w) => acc + w, 0),
+  );
+  let completedWorkUnits = 0;
+  const emitSectionProgress = (extraUnits = 0, isFinalizing = false) => {
+    if (!onProgress) return;
+    const rawRatio = Math.min(1, Math.max(0, (completedWorkUnits + extraUnits) / totalWorkUnits));
+    const fraction = isFinalizing ? 0.96 : 0.04 + rawRatio * 0.9;
+    onProgress({
+      fraction,
+      completedUnits: Math.min(totalWorkUnits, Math.round(completedWorkUnits + extraUnits)),
+      totalUnits: Math.round(totalWorkUnits),
+      isFinalizing,
+    });
+  };
+
+  onProgress?.({
+    fraction: 0.01,
+    completedUnits: 0,
+    totalUnits: Math.round(totalWorkUnits),
+  });
+
   const sectionsToRefresh = activeSections.filter(
     (s) => !isChapterDivider(s) && !isSectionHiddenByAudience(s, buildAudience),
   );
@@ -2761,6 +2792,7 @@ export async function compilePackagePdf(params: {
     await yieldToMain(signal);
     await refreshAllFilesFromDisk(sectionsToRefresh, onStatus, locale, webDocProxyUrl);
   }
+  emitSectionProgress(0);
 
   const previews: PreviewItem[] = [];
   const mergedDoc = await PDFDocument.create();
@@ -2823,6 +2855,8 @@ export async function compilePackagePdf(params: {
         rasterBytes: est.rasterBytes,
         vectorBytes: est.vectorBytes,
       });
+      completedWorkUnits += sectionWeights[i];
+      emitSectionProgress(0);
       continue;
     }
 
@@ -2869,7 +2903,10 @@ export async function compilePackagePdf(params: {
         rasterBytes: est.rasterBytes,
         vectorBytes: est.vectorBytes,
       });
+      completedWorkUnits += sectionWeights[i];
+      emitSectionProgress(0);
     } else {
+      let preparedSourceUnits = 0;
       for (const src of sec.sources) {
         if (!isSourceCompilable(src)) continue;
         await ensureSourcePrepared(
@@ -2882,6 +2919,8 @@ export async function compilePackagePdf(params: {
           webDocProxyUrl,
           buildAudience,
         );
+        preparedSourceUnits += estimateSourceWorkUnits(src, buildAudience) * 0.55;
+        emitSectionProgress(Math.min(sectionWeights[i] * 0.75, preparedSourceUnits));
         await yieldToMain(signal);
       }
       const est = await appendSectionToPdfDoc(
@@ -2915,6 +2954,8 @@ export async function compilePackagePdf(params: {
         rasterBytes: est.rasterBytes,
         vectorBytes: est.vectorBytes,
       });
+      completedWorkUnits += sectionWeights[i];
+      emitSectionProgress(0);
     }
   }
 
@@ -2960,9 +3001,16 @@ export async function compilePackagePdf(params: {
     hasEmbeddedTemplate = true;
   }
 
+  emitSectionProgress(0, true);
   await yieldToMain(signal);
   const pdfBytes = await mergedDoc.save({ useObjectStreams: true });
   const sha256Hex = await computeSha256Hex(pdfBytes);
+  onProgress?.({
+    fraction: 1,
+    completedUnits: Math.round(totalWorkUnits),
+    totalUnits: Math.round(totalWorkUnits),
+    isFinalizing: true,
+  });
   const reconciled = reconcileSectionSizes(pdfBytes.byteLength, sectionEstimates);
 
   return {
@@ -3093,6 +3141,7 @@ export async function compileMultiVolumePackage(params: {
   locale?: AppLocale;
   signal?: AbortSignal;
   onStatus?: (msg: string) => void;
+  onProgress?: (update: CompileProgressUpdate) => void;
 }): Promise<MultiVolumeResult> {
   const {
     sections,
@@ -3112,6 +3161,7 @@ export async function compileMultiVolumePackage(params: {
     locale = 'ru',
     signal,
     onStatus,
+    onProgress,
   } = params;
   const resolvedRedactionStyle = normalizeRedactionStyle(redactionStyle);
 
@@ -3168,6 +3218,12 @@ export async function compileMultiVolumePackage(params: {
       projectTitle,
       locale,
       signal,
+      onProgress: (u) =>
+        onProgress?.({
+          fraction: 0.04 + u.fraction * 0.24,
+          completedUnits: u.completedUnits,
+          totalUnits: u.totalUnits,
+        }),
     });
     effectiveSectionSizes = probe.sectionSizes;
   }
@@ -3216,6 +3272,15 @@ export async function compileMultiVolumePackage(params: {
       projectTitle,
       locale,
       signal,
+      onProgress: (u) => {
+        const groupStart = 0.28 + (gIdx / Math.max(1, plannedGroups.length)) * 0.56;
+        const groupSpan = 0.56 / Math.max(1, plannedGroups.length);
+        onProgress?.({
+          fraction: groupStart + u.fraction * groupSpan,
+          completedUnits: gIdx + 1,
+          totalUnits: plannedGroups.length,
+        });
+      },
     });
     totalRedactedPii += compiledGroup.redactedPiiSectionsCount ?? 0;
 
@@ -3322,6 +3387,12 @@ export async function compileMultiVolumePackage(params: {
         ? `Finalizing Volume ${volNum} of ${totalVolumes} (numbering & SHA-256)...`
         : `Финализация Тома ${volNum} из ${totalVolumes} (нумерация и SHA-256)...`,
     );
+    onProgress?.({
+      fraction: 0.86 + (idx / Math.max(1, totalVolumes)) * 0.12,
+      completedUnits: volNum,
+      totalUnits: totalVolumes,
+      isFinalizing: true,
+    });
 
     const volDoc = await PDFDocument.load(chunk.pdfBytes, { ignoreEncryption: true });
     const badge = formatVolumeFooterBadge(volNum, totalVolumes, locale);

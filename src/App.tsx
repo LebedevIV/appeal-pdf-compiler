@@ -5,6 +5,7 @@
 
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { OptimizationActionKind } from './lib/sizeBudget';
+import type { CompileProgressSnapshot, CompileProgressUpdate } from './lib/compileProgress';
 import type {
   CompilationResult,
   CompilerSettings,
@@ -269,6 +270,7 @@ export default function App() {
     text: string;
   } | null>(null);
   const [isCompiling, setIsCompiling] = useState(false);
+  const [compileProgress, setCompileProgress] = useState<CompileProgressSnapshot | null>(null);
   const [isExportingHtml, setIsExportingHtml] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [hasRestorableHandles, setHasRestorableHandles] = useState(false);
@@ -295,9 +297,46 @@ export default function App() {
   const stateRevisionRef = useRef(0);
   const isCompilingRef = useRef(isCompiling);
   isCompilingRef.current = isCompiling;
+  const compileStartedAtRef = useRef<number>(0);
   const setCompilingState = (next: boolean) => {
     isCompilingRef.current = next;
     setIsCompiling(next);
+    if (next) {
+      const now = Date.now();
+      compileStartedAtRef.current = now;
+      setCompileProgress({
+        startedAtMs: now,
+        lastUpdatedAtMs: now,
+        fraction: 0,
+        completedUnits: 0,
+        totalUnits: 0,
+      });
+    } else {
+      compileStartedAtRef.current = 0;
+      setCompileProgress(null);
+    }
+  };
+  const reportCompileProgress = (
+    update: CompileProgressUpdate,
+    opts?: { stageLabel?: string; rangeStart?: number; rangeEnd?: number },
+  ) => {
+    const now = Date.now();
+    const startedAtMs = compileStartedAtRef.current || now;
+    const rangeStart = opts?.rangeStart ?? 0;
+    const rangeEnd = opts?.rangeEnd ?? 1;
+    const mappedFraction = Math.max(
+      0,
+      Math.min(1, rangeStart + Math.max(0, Math.min(1, update.fraction)) * (rangeEnd - rangeStart)),
+    );
+    setCompileProgress({
+      startedAtMs,
+      lastUpdatedAtMs: now,
+      fraction: mappedFraction,
+      completedUnits: update.completedUnits,
+      totalUnits: update.totalUnits,
+      stageLabel: opts?.stageLabel,
+      isFinalizing: update.isFinalizing,
+    });
   };
   const compileAbortControllerRef = useRef<AbortController | null>(null);
   const actionToastTimerRef = useRef<number | null>(null);
@@ -2547,6 +2586,7 @@ export default function App() {
         locale,
         signal: controller.signal,
         onStatus: (msg) => setStatusMessage(msg),
+        onProgress: (u) => reportCompileProgress(u),
       });
 
       setCompilation(result);
@@ -2704,6 +2744,15 @@ export default function App() {
             projectTitle,
             locale,
             signal: controller.signal,
+            onProgress: (u) => {
+              const passStart = ((stepIndex - 1) / Math.max(1, maxIterations)) * 0.85;
+              const passEnd = (stepIndex / Math.max(1, maxIterations)) * 0.85;
+              reportCompileProgress(u, {
+                stageLabel: t(`Автоподгон ${stepIndex}/${maxIterations}`, `Auto-fit ${stepIndex}/${maxIterations}`),
+                rangeStart: passStart,
+                rangeEnd: passEnd,
+              });
+            },
           });
           return {
             totalKB: res.totalKB,
@@ -2872,6 +2921,14 @@ export default function App() {
           locale,
           signal: controller.signal,
           onStatus: (msg) => setStatusMessage(msg),
+          onProgress: (u) => {
+            const isFirst = audience === 'official';
+            reportCompileProgress(u, {
+              stageLabel: isFirst ? t('1/2 Ведомству', '1/2 Official') : t('2/2 Без ПДн', '2/2 No PII'),
+              rangeStart: isFirst ? 0 : 0.5,
+              rangeEnd: isFirst ? 0.5 : 1,
+            });
+          },
         });
 
         let tunedResPx = baseResPx;
@@ -2904,6 +2961,16 @@ export default function App() {
                 projectTitle,
                 locale,
                 signal: controller.signal,
+                onProgress: (u) => {
+                  const isFirst = audience === 'official';
+                  reportCompileProgress(u, {
+                    stageLabel: isFirst
+                      ? t(`1/2 Подгон ${stepIndex}`, `1/2 Fit ${stepIndex}`)
+                      : t(`2/2 Подгон ${stepIndex}`, `2/2 Fit ${stepIndex}`),
+                    rangeStart: isFirst ? 0.15 : 0.65,
+                    rangeEnd: isFirst ? 0.45 : 0.95,
+                  });
+                },
               });
               return {
                 totalKB: probeRes.totalKB,
@@ -3281,6 +3348,10 @@ export default function App() {
         locale,
         signal: controller.signal,
         onStatus: (msg) => setStatusMessage(msg),
+        onProgress: (u) =>
+          reportCompileProgress(u, {
+            stageLabel: t('Тома', 'Volumes'),
+          }),
       });
 
       setMultiVolume(res);
@@ -4978,6 +5049,7 @@ export default function App() {
             isCompiling={isCompiling}
             isExportingHtml={isExportingHtml}
             isExportingZip={isExportingZip}
+            compileProgress={compileProgress}
             hasRestorableHandles={hasRestorableHandles}
             privacyRisks={privacyRisks}
             selectedSectionId={selectedSectionId}

@@ -62,6 +62,10 @@ import {
   type SectionQuickFilter,
 } from '../lib/sectionFilter';
 import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
+import {
+  computeCompileEtaDisplay,
+  type CompileProgressSnapshot,
+} from '../lib/compileProgress';
 import { getPortalPresets } from '../lib/compilerLogic';
 import { CompileControlRail } from './CompileControlRail';
 import { PagePreviewLightbox } from './PagePreviewLightbox';
@@ -109,6 +113,7 @@ interface CompilerWorkspaceProps {
   actionToast: { tone: 'neutral' | 'ok' | 'warn'; text: string } | null;
   onDismissActionToast: () => void;
   isCompiling: boolean;
+  compileProgress?: CompileProgressSnapshot | null;
   isExportingHtml: boolean;
   hasRestorableHandles: boolean;
   privacyRisks: PrivacyRisk[];
@@ -215,6 +220,7 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   actionToast,
   onDismissActionToast,
   isCompiling,
+  compileProgress = null,
   isExportingHtml,
   hasRestorableHandles,
   privacyRisks,
@@ -321,6 +327,22 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   const [sectionSearchQuery, setSectionSearchQuery] = useState('');
   const [sectionQuickFilter, setSectionQuickFilter] = useState<SectionQuickFilter>('all');
   const [collapsedSectionIds, setCollapsedSectionIds] = useState<Record<number, boolean>>({});
+  const [mobileCompileNowMs, setMobileCompileNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!isCompiling) return;
+    setMobileCompileNowMs(Date.now());
+    const id = window.setInterval(() => setMobileCompileNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isCompiling]);
+
+  const mobileCompileEta = useMemo(
+    () =>
+      isCompiling
+        ? computeCompileEtaDisplay(compileProgress, mobileCompileNowMs, locale)
+        : null,
+    [isCompiling, compileProgress, mobileCompileNowMs, locale],
+  );
 
   // Auto-manage left nav drawer for a calmer Simple-mode empty state (respects manual user toggles)
   useEffect(() => {
@@ -2145,7 +2167,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           compiledPdfUrl={compiledPdfUrl}
           isCompilationStale={isCompilationStale}
           isCompiling={isCompiling}
+          compileProgress={compileProgress}
           hasActiveSources={hasActiveSources}
+          hasRestorableHandles={hasRestorableHandles}
           statusMessage={statusMessage}
           statusTone={statusTone}
           privacyRisks={privacyRisks}
@@ -2162,6 +2186,8 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           onDownloadVolume={onDownloadVolume}
           onApplySectionOptimization={onApplySectionOptimization}
           onJumpToSection={handleJumpToSection}
+          onRelinkFromFolder={onRelinkFromFolder}
+          onRestoreSavedHandles={onRestoreSavedHandles}
           onOpenPrivacyView={onOpenPrivacyView}
         />
       </div>
@@ -2219,15 +2245,33 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
 
           <div className="flex shrink-0 items-center gap-1.5">
             {isCompiling ? (
-              <button
-                type="button"
-                onClick={onCancelCompile}
-                data-testid="mobile-cancel-compile-btn"
-                className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('Отмена', 'Cancel')}
-              </button>
+              <>
+                <span
+                  data-testid="mobile-compiling-indicator"
+                  className="compile-btn-scarlet relative inline-flex items-center gap-1.5 overflow-hidden rounded-md px-2.5 py-2 text-xs font-semibold text-white tabular-nums"
+                >
+                  {mobileCompileEta && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-300 ease-out"
+                      style={{ width: `${Math.max(8, Math.min(100, mobileCompileEta.percent))}%` }}
+                    />
+                  )}
+                  <RefreshCw className="relative z-10 h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                  <span className="relative z-10 whitespace-nowrap">
+                    {mobileCompileEta?.compactMobileText ?? t('Сборка...', 'Compiling...')}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onCancelCompile}
+                  data-testid="mobile-cancel-compile-btn"
+                  className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-800 hover:bg-red-100"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('Отмена', 'Cancel')}
+                </button>
+              </>
             ) : (
               <button
                 type="button"

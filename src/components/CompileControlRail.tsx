@@ -17,6 +17,7 @@ import {
   ExternalLink,
   FileArchive,
   FileCode2,
+  FolderSync,
   Globe,
   HardDrive,
   Info,
@@ -60,6 +61,10 @@ import {
   parseTargetLimitInput,
 } from '../lib/limitInput';
 import { buildPreflightReport } from '../lib/preflightCheck';
+import {
+  computeCompileEtaDisplay,
+  type CompileProgressSnapshot,
+} from '../lib/compileProgress';
 import { getUiModeFeatures, type UiMode } from '../lib/uiMode';
 import { normalizeCustomProxyUrl } from '../lib/webDocUtils';
 import { useLocale } from '../i18n/LocaleContext';
@@ -83,7 +88,9 @@ interface CompileControlRailProps {
   compiledPdfUrl: string | null;
   isCompilationStale: boolean;
   isCompiling: boolean;
+  compileProgress?: CompileProgressSnapshot | null;
   hasActiveSources: boolean;
+  hasRestorableHandles?: boolean;
   statusMessage: string;
   statusTone: 'neutral' | 'ok' | 'warn';
   privacyRisks: PrivacyRisk[];
@@ -100,6 +107,8 @@ interface CompileControlRailProps {
   onDownloadVolume: (volumeIndex: number | 'all') => void;
   onApplySectionOptimization: (sectionId: number, action: OptimizationActionKind) => void;
   onJumpToSection: (sectionId: number) => void;
+  onRelinkFromFolder?: () => void;
+  onRestoreSavedHandles?: () => void;
   onOpenPrivacyView: () => void;
 }
 
@@ -113,7 +122,9 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   compiledPdfUrl,
   isCompilationStale,
   isCompiling,
+  compileProgress = null,
   hasActiveSources,
+  hasRestorableHandles = false,
   statusMessage,
   statusTone,
   privacyRisks,
@@ -130,6 +141,8 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   onDownloadVolume,
   onApplySectionOptimization,
   onJumpToSection,
+  onRelinkFromFolder,
+  onRestoreSavedHandles,
   onOpenPrivacyView,
 }) => {
   const { locale, t } = useLocale();
@@ -179,7 +192,25 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   const [batchExportOpen, setBatchExportOpen] = useState(false);
   const [pathsProxyOpen, setPathsProxyOpen] = useState(false);
   const [copiedQuickSha, setCopiedQuickSha] = useState(false);
+  const [compileTickNowMs, setCompileTickNowMs] = useState(() => Date.now());
   const rightScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isCompiling) return;
+    setCompileTickNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setCompileTickNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isCompiling]);
+
+  const compileEta = useMemo(
+    () =>
+      isCompiling
+        ? computeCompileEtaDisplay(compileProgress, compileTickNowMs, locale)
+        : null,
+    [isCompiling, compileProgress, compileTickNowMs, locale],
+  );
 
   useEffect(() => {
     if (!isEditingLimit) {
@@ -333,6 +364,37 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
                         )}
                       </div>
                       <p className="mt-0.5 text-[10px] opacity-85">{issue.detail}</p>
+                      {issue.code === 'missing_files' &&
+                        (onRelinkFromFolder || (hasRestorableHandles && onRestoreSavedHandles)) && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {hasRestorableHandles && onRestoreSavedHandles && (
+                              <button
+                                type="button"
+                                data-testid="preflight-restore-handles-btn"
+                                onClick={onRestoreSavedHandles}
+                                className="inline-flex items-center gap-1 rounded bg-[#0f2942] px-2 py-1 text-[10px] font-semibold text-white transition-colors hover:bg-[#193d60]"
+                              >
+                                <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                {t('Восстановить (1 клик)', 'Restore (1 click)')}
+                              </button>
+                            )}
+                            {onRelinkFromFolder && (
+                              <button
+                                type="button"
+                                data-testid="preflight-relink-folder-btn"
+                                onClick={onRelinkFromFolder}
+                                title={t(
+                                  'Выбрать папку проекта и автоматически привязать все совпадающие файлы по сохранённым путям',
+                                  'Select the project folder to automatically reattach all matching files by saved relative paths',
+                                )}
+                                className="inline-flex items-center gap-1 rounded bg-amber-600 px-2 py-1 text-[10px] font-semibold text-white transition-colors hover:bg-amber-700"
+                              >
+                                <FolderSync className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                {t('Привязать папку', 'Relink folder')}
+                              </button>
+                            )}
+                          </div>
+                        )}
                     </li>
                   ))}
                 </ul>
@@ -1294,32 +1356,56 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
             onClick={handleCompileWithCommittedLimit}
             disabled={isCompiling || !hasActiveSources}
             data-testid="compile-pdf-btn"
-            title={t(
-              'Обновить источники и скомпилировать PDF в выбранном режиме (Ctrl+Enter)',
-              'Refresh sources & compile PDF in the selected mode (Ctrl+Enter)',
-            )}
-            className={`flex min-w-0 flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-slate-300 ${
-              isPublicNoPii
-                ? 'bg-amber-700 hover:bg-amber-800 focus-visible:outline-amber-700'
-                : 'bg-[#0f2942] hover:bg-[#193d60] focus-visible:outline-[#0f2942]'
+            aria-label={isCompiling && compileEta ? compileEta.ariaLabel : undefined}
+            aria-busy={isCompiling || undefined}
+            title={
+              isCompiling && compileEta
+                ? compileEta.ariaLabel
+                : t(
+                    'Обновить источники и скомпилировать PDF в выбранном режиме (Ctrl+Enter)',
+                    'Refresh sources & compile PDF in the selected mode (Ctrl+Enter)',
+                  )
+            }
+            className={`relative flex min-w-0 flex-1 items-center justify-center gap-2 overflow-hidden rounded-md px-3 py-2 text-xs font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              isCompiling
+                ? 'compile-btn-scarlet cursor-wait ring-1 ring-rose-400/80 focus-visible:outline-rose-600'
+                : isPublicNoPii
+                  ? 'bg-amber-700 hover:bg-amber-800 focus-visible:outline-amber-700 disabled:bg-slate-300'
+                  : 'bg-[#0f2942] hover:bg-[#193d60] focus-visible:outline-[#0f2942] disabled:bg-slate-300'
             }`}
           >
-            <RefreshCw
-              className={`h-3.5 w-3.5 shrink-0 ${isCompiling ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span className="truncate">
-              {isCompiling
-                ? t('Идёт компиляция...', 'Compiling...')
-                : isPublicNoPii
-                  ? t('Собрать публичный PDF', 'Compile Public PDF')
-                  : t('Скомпилировать PDF', 'Compile PDF')}
-            </span>
-            {!isCompiling && (
-              <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-white/85 sm:inline">
-                Ctrl+Enter
-              </span>
+            {isCompiling && compileEta && (
+              <span
+                data-testid="compile-progress-bar"
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-red-500/90 via-rose-500/80 to-rose-400/55 transition-[width] duration-300 ease-out"
+                style={{ width: `${Math.max(8, Math.min(100, compileEta.percent))}%` }}
+              />
             )}
+            <span className="relative z-10 flex min-w-0 items-center justify-center gap-1.5">
+              {isCompiling && (
+                <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/85 opacity-80" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+                </span>
+              )}
+              <RefreshCw
+                className={`h-3.5 w-3.5 shrink-0 ${isCompiling ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span className="truncate tabular-nums">
+                {isCompiling
+                  ? compileEta?.buttonText ?? t('Идёт компиляция...', 'Compiling...')
+                  : isPublicNoPii
+                    ? t('Собрать публичный PDF', 'Compile Public PDF')
+                    : t('Скомпилировать PDF', 'Compile PDF')}
+              </span>
+              {!isCompiling && (
+                <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-normal text-white/85 sm:inline">
+                  Ctrl+Enter
+                </span>
+              )}
+            </span>
           </button>
           {isCompiling && (
             <button

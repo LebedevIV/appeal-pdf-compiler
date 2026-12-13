@@ -90,6 +90,7 @@ This repository follows the single-agent + progressive-disclosure **Agent Skills
 | `src/lib/sectionFilter.ts` | Pure multi-token search and quick status filter (`all` / `missing` / `pii` / `excluded`) over project sections. |
 | `src/lib/limitInput.ts` | Pure free-form KB/MB portal limit parser, validator, and blur/Enter clamper (`150 KB–102,400 KB`). |
 | `src/lib/preflightCheck.ts` | Pure pre-flight portal readiness diagnostics (`missing_files`, `web_doc_errors`, `empty_sections`, `over_limit`, `stale_build`, `public_no_pii_unmarked`). |
+| `src/lib/compileProgress.ts` | Pure weighted per-source compilation progress estimator, elapsed timer, and live smoothed remaining-time (ETA) countdown formatter (`en`/`ru`). |
 | `src/lib/portalPresets.ts` | Pure loader and regional grouper (`RU/EU/US/UK/KZ/GLOBAL`) for the open community catalog in `src/data/portalPresets.json`. |
 | `src/lib/sizeBudget.ts` | Pure per-section KB breakdown calculator & 1-click optimization hints (`enable_bw_1bit`, `enable_smart_images`). |
 | `src/lib/scanHeuristic.ts` | Pure pixel classifier detecting paper document scans and blue rubber stamps for 1-click 1-bit B&W recommendations. |
