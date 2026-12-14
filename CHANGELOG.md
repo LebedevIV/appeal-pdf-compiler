@@ -9,6 +9,26 @@ All notable changes to **Appeal PDF Compiler** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [7.0.0] - 2026-12-14
+
+### Added
+- **Universal Text PII Phrase Masking & Visual Redaction Across Every Source Type (`src/lib/piiTextMasking.ts`, `src/components/PiiMaskPhrasesModal.tsx`, `src/lib/pdfEngine.ts`, `src/lib/portalWebForm.ts`)**:
+  - Added **Mask my contacts / strings (Public)** (`Скрыть мои контакты / строки (Публичная)`) to automatically detect and replace personal addresses, emails, phones, and custom strings with `[PII redacted]` / `[ПДн скрыты]` across Google Docs, DOCX, HTML, TXT, inline text, PDF text layers, and Portal Web-Form text **without losing vector searchability** — while keeping raw phrases 100% browser-local and stripped from public `APC1:` PDF templates and `#appeal-agent-live-state`.
+  - Enabled **Visual Redaction (`Redact PII`) on arbitrary Google Docs, DOCX, HTML, and TXT sources** by rendering an on-the-fly vector PDF preview inside the Visual Redaction Editor (`RedactionModal`), so users can also draw visual redaction boxes on any non-PDF element (public-only or all builds).
+- **Blind Zero-Leak Local Text PII Auto-Masking for External AI Agents (`src/lib/piiTextMasking.ts`, `src/lib/agentApi.ts`, `src/lib/webMcpBridge.ts`)**:
+  - Added **`api.scanAndMaskTextPii({ autoApply?, fetchWebDocs? })`** (WebMCP **`appeal_scan_and_mask_text_pii`**) alongside **`api.setPiiMaskPhrases(phrases)`** (`appeal_set_pii_mask_phrases`): runs 100% browser-local PII text scanning across all active sources, optionally applies newly discovered strings directly into local settings, and returns **only PII-free category counts** (`foundCount`, `addedCount`, `totalConfiguredCount`, `byCategory`, `privacyGuarantee`) so external AI agents never see raw citizen contacts.
+- **Future-Proof Two-Tier Advisory Skills Contract & New Civic Drafting Skill (`appeal-drafting-from-evidence`) (`src/lib/agentPlaybooks.ts`, `.agents/skills/appeal-drafting-from-evidence/SKILL.md`, `.agents/skills/*/SKILL.md`)**:
+  - Upgraded all 5 civic skills and browser-embedded offline playbooks to an explicit **Two-Tier Advisory Contract** (`guidanceMode: 'advisory'`, `optional: true`, `precedence: 'model-judgment-within-invariants'`, `reviewedAt: '2026-12'`) separating non-negotiable **`hardInvariants`** (local-first privacy, zero PII leaks, exact portal limits, factual grounding) from optional, adaptable baseline **`steps`** and **`outcomeCriteria`** — ensuring stronger future AI models treat playbooks as flexible guidance rather than rigid scripts.
+  - Added new portable civic skill **`appeal-drafting-from-evidence`** (both in `.agents/skills/` and embedded bilingual `EN`/`RU` inside the browser & standalone offline `Appeal_Compiler_Local.html`) guiding AI assistants to transform raw user photos, documents, official replies, and timelines into a structured, legally grounded petition mapped to the 4-level evidence pyramid with verifiable exhibit cross-references.
+- **100% AI-Connector Parity: Browser API `v1.10.0` (52 methods), WebMCP `45` Tools & Local `stdio` MCP `v7.0.0` Resources + Prompts (`src/lib/agentApi.ts`, `src/lib/webMcpBridge.ts`, `src/mcp/mcpHandlers.ts`)**:
+  - Upgraded **`window.__APPEAL_COMPILER_API__` to `v1.10.0` (52 methods)** with `playbookPolicy` in `getManifest()`, 5 advisory embedded playbooks, `setPiiMaskPhrases`, and `scanAndMaskTextPii`.
+  - Expanded progressive **WebMCP (`navigator.modelContext`) to 45 structured tools** maintaining **100% (52/52) Browser API coverage** (enforced automatically by `npm run verify:sync`).
+  - Upgraded portless local **`stdio` MCP (`npm run mcp`, v7.0.0)** to expose all 5 civic skills through both **MCP Resources** (`8` total resources including `appeal://skills/<id>`) and standard **MCP Prompts** (`prompts/list`, `prompts/get` with `prompts: { listChanged: false }` advertised during `initialize`).
+- **Verified Real-World Case Study & Compiled `_PUBLIC_NO_PII.pdf` Links on GitHub & GitVerse (`README.md`, `README.ru.md`, `examples/case-study-sim-regulation/`, `src/components/HelpGuideView.tsx`, `methodology/`)**:
+  - Linked the live civic petition campaign repository (`sim-regulation-russia`) and its ready-to-inspect compiled `_PUBLIC_NO_PII.pdf` dossier across both **GitHub** and **GitVerse** mirrors throughout bilingual documentation, examples, and in-app Help.
+- **Refreshed Multi-Locale Light & Dark README Screenshots (`docs/screenshots/`)**:
+  - Regenerated all four `1440×900` Light/Dark English and Russian workspace screenshots (`workspace-{en,ru}-{light,dark}.png`) reflecting the new PII masking controls and source badges.
+
 ## [6.8.0] - 2026-12-12
 
 ### Added
