@@ -108,6 +108,9 @@ export interface SourceCache {
   renderedOrientation?: 'portrait' | 'landscape' | null;
   renderedRotation?: PageRotationDegrees;
   renderedRedactionsSig?: string;
+  /** Dynamically matched redaction boxes from `settings.piiMaskPhrases` during Public PDF compilation */
+  dynamicPhraseRedactions?: Record<number, RedactionRect[]>;
+  renderedPhraseMaskSig?: string;
   selectedPages?: number[];
   canvases: Record<number, HTMLCanvasElement>;
   viewports: Record<number, { width: number; height: number }>;
@@ -227,6 +230,14 @@ export interface CompilerSettings {
    * via `inspectSourcePage()` to locate PII on pure raster scans without a text layer.
    */
   allowAgentPageInspection?: boolean;
+  /**
+   * Optional list of personal contact strings / phrases (e.g. home address, email, phone)
+   * automatically masked in Public (No-PII) builds:
+   * - Vector text/HTML/DOCX/web-form sources: pure vector substitution (`[ПДн скрыты]` / `[PII redacted]`)
+   * - PDF & Google Doc (PDF) sources: dynamic PDF text-layer coordinate tracking & opaque burn-in
+   * Strictly local-only: ALWAYS stripped from Public PDFs (`APC1:`) and sanitized public JSON.
+   */
+  piiMaskPhrases?: string[];
 }
 
 export interface PreviewItem {

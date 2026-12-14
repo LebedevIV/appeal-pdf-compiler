@@ -21,6 +21,8 @@ interface PortalWebFormHelperProps {
   selectedPreset?: PortalPreset;
   summaryText: string;
   extractPlainText: (section: SectionItem) => Promise<string>;
+  piiMaskPhrases?: string[];
+  isPublicNoPii?: boolean;
 }
 
 export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
@@ -28,6 +30,8 @@ export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
   selectedPreset,
   summaryText,
   extractPlainText,
+  piiMaskPhrases,
+  isPublicNoPii = false,
 }) => {
   const { locale, t } = useLocale();
   const numLocale = locale === 'en' ? 'en-US' : 'ru-RU';
@@ -132,6 +136,7 @@ export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
     [textLimitOverride, selectedPreset?.maxTextChars, selectedPreset?.shortLabel, locale],
   );
 
+  const activePiiPhrases = isPublicNoPii ? piiMaskPhrases : undefined;
   const report = useMemo(
     () =>
       buildPortalWebFormReport({
@@ -140,8 +145,9 @@ export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
         includeSummary: appendSummary,
         maxTextChars: resolvedLimit.maxTextChars,
         locale,
+        piiMaskPhrases: activePiiPhrases,
       }),
-    [bodyDraft, summaryText, appendSummary, resolvedLimit.maxTextChars, locale],
+    [bodyDraft, summaryText, appendSummary, resolvedLimit.maxTextChars, locale, activePiiPhrases],
   );
 
   const handleCopy = async () => {
@@ -200,6 +206,17 @@ export const PortalWebFormHelper: React.FC<PortalWebFormHelperProps> = ({
               ? `${formattedChars} / ${formattedLimit} ${t('зн.', 'chars')}`
               : `${formattedChars} ${t('зн.', 'chars')}`}
           </span>
+          {activePiiPhrases && activePiiPhrases.length > 0 && (
+            <span
+              data-testid="webform-pii-masked-badge"
+              className="inline-flex shrink-0 items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900"
+            >
+              {t(
+                `ПДн скрыты (${activePiiPhrases.length})`,
+                `PII masked (${activePiiPhrases.length})`,
+              )}
+            </span>
+          )}
         </div>
 
         <button

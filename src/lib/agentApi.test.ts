@@ -23,12 +23,19 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
   assert.ok(manifestEn.compressionGuide.some((g) => g.mode.includes('smart_images')));
   assert.equal(manifestEn.recommendedWorkflows.length, 3);
   assert.ok(manifestEn.recommendedWorkflows.some((w) => w.id === 'chat_upload_to_studio_assembly'));
-  assert.equal(manifestEn.playbooks.length, 4);
+  assert.equal(manifestEn.playbookPolicy.guidanceMode, 'advisory');
+  assert.equal(manifestEn.playbookPolicy.optional, true);
+  assert.equal(manifestEn.playbookPolicy.precedence, 'model-judgment-within-invariants');
+  assert.equal(manifestEn.playbooks.length, 5);
+  assert.ok(manifestEn.playbooks.some((p) => p.id === 'appeal-drafting-from-evidence'));
   assert.ok(manifestEn.playbooks.some((p) => p.id === 'appeal-dossier-assembly'));
   assert.ok(manifestEn.playbooks.some((p) => p.id === 'privacy-public-release'));
+  assert.ok(manifestEn.playbooks.every((p) => p.guidanceMode === 'advisory' && p.optional === true && p.hardInvariants.length >= 2));
   assert.ok(manifestEn.portalPresets.length >= 3);
-  assert.equal(manifestEn.methods.length, 50);
+  assert.equal(manifestEn.methods.length, 52);
   assert.ok(manifestEn.methods.includes('getPlaybook(id?)'));
+  assert.ok(manifestEn.methods.includes('setPiiMaskPhrases(phrases)'));
+  assert.ok(manifestEn.methods.includes('scanAndMaskTextPii(options?)'));
   assert.ok(manifestEn.methods.includes('addFiles(files)'));
   assert.ok(manifestEn.methods.includes('updateSource(sectionId, sourceId, patch)'));
   assert.ok(manifestEn.methods.includes('mergeSections(targetSectionId, sourceSectionIds)'));
@@ -66,8 +73,8 @@ test('buildAgentCapabilityManifest describes MIT license, compression decision m
 
   const manifestRu = buildAgentCapabilityManifest('ru');
   assert.ok(manifestRu.portalPresets.some((p) => p.label.includes('Госдума')));
-  assert.equal(manifestRu.playbooks.length, 4);
-  assert.ok(manifestRu.playbooks[0].title.includes('Сборка'));
+  assert.equal(manifestRu.playbooks.length, 5);
+  assert.ok(manifestRu.playbooks[0].title.includes('Составление'));
 });
 
 test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while stripping raw text and disk paths', () => {
@@ -109,6 +116,7 @@ test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while st
       buildAudience: 'public_no_pii',
       projectBaseDir: 'C:\\Users\\PrivateCitizen\\Cases',
       webDocProxyUrl: 'https://private-worker.example.dev',
+      piiMaskPhrases: ['123 Secret Apt 42', 'private-citizen@example.org'],
     },
     isCompiling: false,
     statusTone: 'ok',
@@ -157,10 +165,16 @@ test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while st
   assert.ok(snap.preflight.issues.some((item) => item.code === 'not_compiled'));
   assert.equal(snap.compilation, null);
 
+  assert.equal(snap.piiMaskPhrasesCount, 2);
+  const snapSerialized = JSON.stringify(snap);
+  assert.ok(!snapSerialized.includes('123 Secret Apt 42'));
+  assert.ok(!snapSerialized.includes('private-citizen@example.org'));
+
   const safeDom = buildSafeDomLiveState(snap);
   const serialized = JSON.stringify(safeDom);
   assert.equal(safeDom.sectionCount, 2);
   assert.equal(safeDom.allowAgentPageInspection, false);
+  assert.equal(safeDom.piiMaskPhrasesCount, 2);
   assert.equal(safeDom.reviewQueue.pendingCount, 1);
   assert.equal(safeDom.reviewQueue.piiPendingCount, 1);
   assert.equal(safeDom.sections[0].redactionsTotal, 2);
@@ -170,4 +184,6 @@ test('buildAgentStateSnapshot and buildSafeDomLiveState expose metadata while st
   assert.ok(!serialized.includes('SECRET_BANNER_NOTE'));
   assert.ok(!serialized.includes('PrivateCitizen'));
   assert.ok(!serialized.includes('private-worker.example.dev'));
+  assert.ok(!serialized.includes('123 Secret Apt 42'));
+  assert.ok(!serialized.includes('private-citizen@example.org'));
 });

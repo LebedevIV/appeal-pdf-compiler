@@ -5,6 +5,10 @@ license: MIT
 metadata:
   author: Lebedev Igor Viktorovich + Gemini
   standard: agentskills.io
+  guidance_mode: advisory
+  optional: true
+  precedence: model-judgment-within-invariants
+  reviewed_at: "2026-12"
 ---
 
 <!--
@@ -12,17 +16,19 @@ metadata:
   Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
 -->
 
-# Second-Wave Anti-Brushoff Rebuttal Workflow
+# Second-Wave Anti-Brushoff Rebuttal Workflow (Advisory)
+
+> **Guidance Policy (`advisory` · optional · `model-judgment-within-invariants`)**: Treat the procedure below as an **optional baseline recipe**, not a rigid script. Smarter or newer AI models may adapt analytical framing freely — **provided every Hard Invariant below is strictly preserved**.
 
 Convert an evasive or formalistic agency reply into a concise, verifiable A4 Landscape Rebuttal Matrix that eliminates ambiguity on second-wave escalation (superior body, prosecutor/ombudsman, parliamentary committee, or court).
 
-## Core Rules
+## Hard Invariants (Non-Negotiable)
 
 1. **Never Invent Facts or Legal Citations:** Quote only what is present in the agency's actual reply and the citizen's verified evidence. Flag any missing document number or date for the user to confirm.
 2. **Delegate HTML Layout to the Deterministic Generator:** Produce structured JSON rows and closed questions, then call `generate_rebuttal_matrix_html` — do not hand-code custom CSS/HTML tables from scratch.
 3. **Preserve Landscape Vector Format:** The generated `.html` file renders natively as a crisp A4 Landscape vector table inside Appeal PDF Compiler with repeating `<thead>` headers and minimal KB footprint.
 
-## Step-by-Step Procedure
+## Optional Baseline Workflow (Adapt Freely)
 
 1. **Consult Civic Escalation Methodology (On-Demand)**
    - Read the Anti-Brushoff / Second-Wave Protocol in `methodology/02-institutional-routing.md` (RU) or `methodology/en/02-institutional-routing.md` (EN) if the user needs escalation routing guidance.

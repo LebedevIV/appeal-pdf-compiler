@@ -3311,6 +3311,47 @@ test('serializeProjectConfig and mergeImportedProjectConfig persist redactionSty
   assert.equal(legacyImported.settings.redactionStyle, 'graphite_pii');
 });
 
+test('piiMaskPhrases round-trips in local JSON and is stripped while masking inline text in Public PDF templates', () => {
+  let nextSecId = 1;
+  let nextSrcId = 1;
+  const demo = createDemoSections(
+    () => nextSecId++,
+    () => nextSrcId++,
+    'ru',
+  );
+  demo[0].sources[0].inlineHeading = 'Обращение (citizen@example.ru)';
+  demo[0].sources[0].inlineText = 'Мой адрес: г. Москва, ул. Примерная, д. 12, кв. 34. Email: citizen@example.ru.';
+
+  const phrases = ['г. Москва, ул. Примерная, д. 12, кв. 34', 'citizen@example.ru'];
+  const exported = serializeProjectConfig(
+    { ...DEFAULT_SETTINGS, piiMaskPhrases: phrases },
+    demo,
+    'Тест маскировки',
+    '',
+    false,
+    {},
+    'ru',
+  );
+  assert.deepEqual(exported.settings.piiMaskPhrases, phrases);
+
+  const imported = mergeImportedProjectConfig(
+    JSON.stringify(exported),
+    [],
+    () => nextSecId++,
+    () => nextSrcId++,
+    'ru',
+  );
+  assert.deepEqual(imported.settings.piiMaskPhrases, phrases);
+
+  // Public PDF template must strip piiMaskPhrases completely AND mask matching strings in inlineText/inlineHeading
+  const sanitized = sanitizeProjectTemplateForPublicPdf(exported, 'ru');
+  assert.equal(sanitized.settings.piiMaskPhrases, undefined);
+  const serializedPublic = JSON.stringify(sanitized);
+  assert.ok(!serializedPublic.includes('ул. Примерная'));
+  assert.ok(!serializedPublic.includes('citizen@example.ru'));
+  assert.ok(sanitized.sections[0].sourcesMeta[0].inlineText.includes('[ПДн скрыты]'));
+});
+
 
 
 

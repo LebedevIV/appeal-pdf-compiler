@@ -15,6 +15,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  EyeOff,
   FileArchive,
   FileCode2,
   FolderSync,
@@ -71,6 +72,7 @@ import type {
   UnifiedReviewQueueSummary,
 } from '../lib/reviewQueue';
 import { normalizeCustomProxyUrl } from '../lib/webDocUtils';
+import { normalizePiiMaskPhrases, parsePiiMaskPhrasesInput } from '../lib/piiTextMasking';
 import { useLocale } from '../i18n/LocaleContext';
 import { ReviewQueuePanel } from './ReviewQueuePanel';
 
@@ -121,6 +123,8 @@ interface CompileControlRailProps {
   onOpenReviewItem?: (item: UnifiedReviewQueueItem) => void;
   onResolveReviewItem?: (itemId: string) => void;
   onClearReviewQueue?: () => void;
+  piiMaskFocusSeq?: number;
+  onExtractSuggestedPiiPhrases?: () => Promise<string[]>;
 }
 
 export const CompileControlRail: React.FC<CompileControlRailProps> = ({
@@ -161,6 +165,8 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   onOpenReviewItem,
   onResolveReviewItem,
   onClearReviewQueue,
+  piiMaskFocusSeq = 0,
+  onExtractSuggestedPiiPhrases,
 }) => {
   const { locale, t } = useLocale();
   const uiFeatures = getUiModeFeatures(uiMode);
@@ -211,6 +217,51 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
   const [copiedQuickSha, setCopiedQuickSha] = useState(false);
   const [compileTickNowMs, setCompileTickNowMs] = useState(() => Date.now());
   const rightScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const normalizedMaskPhrases = useMemo(
+    () => normalizePiiMaskPhrases(settings.piiMaskPhrases),
+    [settings.piiMaskPhrases],
+  );
+  const [piiMaskOpen, setPiiMaskOpen] = useState(() => normalizedMaskPhrases.length > 0);
+  const [phrasesDraft, setPhrasesDraft] = useState(() => normalizedMaskPhrases.join('\n'));
+  const [isEditingPhrases, setIsEditingPhrases] = useState(false);
+  const [isSuggestingContacts, setIsSuggestingContacts] = useState(false);
+  const [suggestedContacts, setSuggestedContacts] = useState<string[] | null>(null);
+  const piiMaskPanelRef = useRef<HTMLDivElement | null>(null);
+  const piiMaskTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!isEditingPhrases) {
+      setPhrasesDraft(normalizedMaskPhrases.join('\n'));
+    }
+  }, [normalizedMaskPhrases, isEditingPhrases]);
+
+  useEffect(() => {
+    if (!piiMaskFocusSeq) return;
+    setPiiMaskOpen(true);
+    window.requestAnimationFrame(() => {
+      piiMaskPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      piiMaskTextareaRef.current?.focus();
+    });
+  }, [piiMaskFocusSeq]);
+
+  const handleSuggestContacts = async () => {
+    if (!onExtractSuggestedPiiPhrases || isSuggestingContacts) return;
+    setIsSuggestingContacts(true);
+    try {
+      const found = await onExtractSuggestedPiiPhrases();
+      setSuggestedContacts(found);
+      setPiiMaskOpen(true);
+    } finally {
+      setIsSuggestingContacts(false);
+    }
+  };
+
+  const handleAddSuggestedPhrase = (phrase: string) => {
+    const next = normalizePiiMaskPhrases([...normalizedMaskPhrases, phrase]);
+    setPhrasesDraft(next.join('\n'));
+    onChangeSettings({ piiMaskPhrases: next.length > 0 ? next : undefined });
+  };
 
   useEffect(() => {
     if (!isCompiling) return;
@@ -1280,6 +1331,174 @@ export const CompileControlRail: React.FC<CompileControlRailProps> = ({
                 ))}
               </ul>
             )}
+
+            {/* Local Personal Strings / Contacts Masking for Public (No PII) Builds */}
+            {(() => {
+              const isExpanded =
+                piiMaskOpen || normalizedMaskPhrases.length > 0 || isPublicNoPii;
+              const remainingSuggestions = (suggestedContacts ?? []).filter(
+                (item) =>
+                  !normalizedMaskPhrases.some(
+                    (existing) => existing.toLowerCase() === item.toLowerCase(),
+                  ),
+              );
+              return (
+                <div
+                  ref={piiMaskPanelRef}
+                  data-testid="pii-mask-phrases-panel"
+                  className="mt-3 rounded-md border border-slate-200/90 bg-white/90 text-slate-800"
+                >
+                  <button
+                    type="button"
+                    data-testid="pii-mask-toggle-btn"
+                    aria-expanded={isExpanded}
+                    onClick={() => setPiiMaskOpen((v) => !v)}
+                    className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-[11px] font-semibold text-slate-800 hover:text-slate-950"
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <EyeOff
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          normalizedMaskPhrases.length > 0 ? 'text-amber-700' : 'text-slate-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {t(
+                          'Скрыть мои контакты / строки (Публичная)',
+                          'Mask my contacts / strings (Public)',
+                        )}
+                      </span>
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-1.5">
+                      {normalizedMaskPhrases.length > 0 && (
+                        <span
+                          data-testid="pii-mask-count-badge"
+                          className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900 tabular-nums"
+                        >
+                          {normalizedMaskPhrases.length}
+                        </span>
+                      )}
+                      {isExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="space-y-2 border-t border-slate-200/80 px-2.5 py-2">
+                      <label htmlFor="pii-mask-phrases-textarea" className="sr-only">
+                        {t(
+                          'Список личных строк для сокрытия в публичной сборке (по одной на строку)',
+                          'Personal strings to mask in Public builds (one per line)',
+                        )}
+                      </label>
+                      <textarea
+                        ref={piiMaskTextareaRef}
+                        id="pii-mask-phrases-textarea"
+                        data-testid="pii-mask-phrases-input"
+                        rows={3}
+                        value={phrasesDraft}
+                        onFocus={() => setIsEditingPhrases(true)}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setPhrasesDraft(raw);
+                          const parsed = parsePiiMaskPhrasesInput(raw);
+                          onChangeSettings({
+                            piiMaskPhrases: parsed.length > 0 ? parsed : undefined,
+                          });
+                        }}
+                        onBlur={() => {
+                          setIsEditingPhrases(false);
+                          const parsed = parsePiiMaskPhrasesInput(phrasesDraft);
+                          setPhrasesDraft(parsed.join('\n'));
+                          onChangeSettings({
+                            piiMaskPhrases: parsed.length > 0 ? parsed : undefined,
+                          });
+                        }}
+                        placeholder={t(
+                          'По одной строке: ваш домашний адрес, личный email, телефон...\nНапример:\nг. Москва, ул. Примерная, д. 1, кв. 10\nmy.personal@mail.ru',
+                          'One per line: home address, personal email, phone...\nExample:\n123 Maple Street, Apt 4B\nmy.personal@example.com',
+                        )}
+                        className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[11px] leading-snug text-slate-900 placeholder:text-slate-400 focus:border-[#0f2942] focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        {onExtractSuggestedPiiPhrases && (
+                          <button
+                            type="button"
+                            data-testid="pii-mask-autosuggest-btn"
+                            disabled={isSuggestingContacts || !hasActiveSources}
+                            onClick={() => void handleSuggestContacts()}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0f2942]/40 hover:bg-slate-100 disabled:opacity-45"
+                          >
+                            {isSuggestingContacts ? (
+                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Sparkles className="h-3 w-3 text-amber-700" aria-hidden="true" />
+                            )}
+                            <span>{t('Найти контакты', 'Find contacts')}</span>
+                          </button>
+                        )}
+                        {normalizedMaskPhrases.length > 0 && (
+                          <button
+                            type="button"
+                            data-testid="pii-mask-clear-btn"
+                            onClick={() => {
+                              setPhrasesDraft('');
+                              onChangeSettings({ piiMaskPhrases: undefined });
+                            }}
+                            className="text-[10px] font-medium text-slate-500 underline-offset-2 hover:text-rose-700 hover:underline"
+                          >
+                            {t('Очистить список', 'Clear list')}
+                          </button>
+                        )}
+                      </div>
+
+                      {suggestedContacts !== null && (
+                        <div
+                          data-testid="pii-mask-suggestions"
+                          className="rounded border border-slate-200 bg-slate-50/80 p-1.5 text-[10px]"
+                        >
+                          {remainingSuggestions.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {remainingSuggestions.map((item) => (
+                                <button
+                                  key={item}
+                                  type="button"
+                                  data-testid="pii-mask-suggestion-chip"
+                                  onClick={() => handleAddSuggestedPhrase(item)}
+                                  className="inline-flex max-w-full items-center gap-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-left font-medium text-amber-950 transition-colors hover:bg-amber-100"
+                                  title={t('Нажмите, чтобы добавить в список сокрытия', 'Click to add to mask list')}
+                                >
+                                  <span className="shrink-0 font-bold">+</span>
+                                  <span className="truncate">{item}</span>
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-slate-500">
+                              {t(
+                                'Новых личных контактов (email, телефонов, адресов) в загруженных текстах и PDF не найдено.',
+                                'No new personal contacts (emails, phones, addresses) found in loaded texts or PDFs.',
+                              )}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <p className="text-[10px] leading-snug text-slate-500">
+                        {t(
+                          'Работает только в «Публичной (без ПДн)» сборке: для DOCX/HTML/текста/анкеты — векторная замена [ПДн скрыты], для PDF и Google Docs — автопоиск и закраска на слое текста. Хранится только локально и не попадает в публичный PDF и JSON.',
+                          'Applied in Public (No PII) builds only: pure vector [PII redacted] for DOCX/HTML/text/web-form, plus dynamic text-layer redaction for PDF & Google Docs. Stored locally only — never embedded in Public PDFs or JSON.',
+                        )}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </section>
         </div>
       </div>

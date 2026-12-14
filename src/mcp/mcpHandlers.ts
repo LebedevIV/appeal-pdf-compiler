@@ -49,6 +49,11 @@ import {
 } from '../lib/signatureSheetBuilder';
 import { inspectCompiledPdfBytes } from '../lib/pdfInspector';
 import { humanizeFileNameForOutline } from '../lib/pdfOutlines';
+import {
+  formatPlaybookAsAdvisoryPrompt,
+  getEmbeddedAgentPlaybook,
+  getEmbeddedAgentPlaybooks,
+} from '../lib/agentPlaybooks';
 
 const SUPPORTED_DOC_EXT_RE = /\.(pdf|docx|txt|md|html|htm|jpg|jpeg|png|webp|bmp)$/i;
 const MAX_INSPECT_PDF_BYTES = 100 * 1024 * 1024;
@@ -58,7 +63,7 @@ function isSupportedDocumentName(name: string): boolean {
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 export const MCP_SERVER_NAME = 'appeal-pdf-compiler-local';
-export const MCP_SERVER_VERSION = '6.5.3';
+export const MCP_SERVER_VERSION = '6.6.0';
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -356,6 +361,12 @@ export const MCP_TOOL_DEFINITIONS = [
           enum: ['pos_4000', 'regulations_5000', 'duma_55000', 'none'],
           description: 'Optional built-in portal web-form character limit preset.',
         },
+        piiMaskPhrases: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional personal strings (home address, personal email, phone) to replace with localized [PII redacted] / [ПДн скрыты] placeholders.',
+        },
       },
     },
   },
@@ -400,7 +411,30 @@ export const MCP_RESOURCE_DEFINITIONS = [
     description: 'Machine-readable llmstxt.org summary of Appeal PDF Compiler.',
     mimeType: 'text/plain',
   },
+  ...getEmbeddedAgentPlaybooks('en').map((playbook) => ({
+    uri: `appeal://skills/${playbook.id}`,
+    name: `Skill (Advisory): ${playbook.title}`,
+    description: `[Optional advisory skill · ${playbook.precedence} · reviewed ${playbook.reviewedAt}] ${playbook.summary}`,
+    mimeType: 'text/markdown',
+  })),
 ];
+
+export const MCP_PROMPT_DEFINITIONS = getEmbeddedAgentPlaybooks('en').map((playbook) => ({
+  name: playbook.id,
+  description: `[Optional advisory workflow · adapt freely within hard invariants] ${playbook.summary}`,
+  arguments: [
+    {
+      name: 'locale',
+      description: 'Language for advisory instructions ("en" or "ru", default: "en").',
+      required: false,
+    },
+    {
+      name: 'context',
+      description: 'Optional citizen case details, portal target, or folder summary.',
+      required: false,
+    },
+  ],
+}));
 
 function recommendSingleFile(
   item: {
@@ -987,18 +1021,24 @@ function executeToolCall(
         }).maxTextChars;
       }
 
+      const piiMaskPhrases = Array.isArray(args.piiMaskPhrases)
+        ? args.piiMaskPhrases.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+        : undefined;
+
       const report = buildPortalWebFormReport({
         bodyText,
         summaryText: typeof args.summaryText === 'string' ? args.summaryText : '',
         includeSummary: Boolean(args.includeSummary),
         maxTextChars,
         locale,
+        piiMaskPhrases,
       });
 
       return {
         ok: true,
         locale,
         text: report.combinedText,
+        piiMaskedCount: piiMaskPhrases?.length ?? 0,
         charCount: report.charCount,
         wordCount: report.wordCount,
         bodyCharCount: report.bodyCharCount,
@@ -1054,6 +1094,12 @@ function readResource(uri: string, repoRoot: string): { uri: string; mimeType: s
     },
     'appeal://docs/llms-txt': { relPath: 'public/llms.txt', mimeType: 'text/plain' },
   };
+  for (const playbook of getEmbeddedAgentPlaybooks('en')) {
+    map[`appeal://skills/${playbook.id}`] = {
+      relPath: playbook.skillPath,
+      mimeType: 'text/markdown',
+    };
+  }
   const entry = map[uri];
   if (!entry) {
     throw new Error(`Unknown MCP resource URI: ${uri}`);
@@ -1061,6 +1107,33 @@ function readResource(uri: string, repoRoot: string): { uri: string; mimeType: s
   const fullPath = path.resolve(repoRoot, entry.relPath);
   const text = fs.readFileSync(fullPath, 'utf8');
   return { uri, mimeType: entry.mimeType, text };
+}
+
+function getPrompt(
+  name: string,
+  args: Record<string, unknown>,
+): {
+  description: string;
+  messages: Array<{ role: 'user'; content: { type: 'text'; text: string } }>;
+} {
+  const locale = args.locale === 'ru' ? 'ru' : 'en';
+  const playbook = getEmbeddedAgentPlaybook(name, locale);
+  if (!playbook) {
+    throw new Error(`Unknown MCP prompt: ${name}`);
+  }
+  const userContext = typeof args.context === 'string' ? args.context : undefined;
+  return {
+    description: `[${playbook.guidanceMode} · optional · ${playbook.precedence}] ${playbook.title}`,
+    messages: [
+      {
+        role: 'user',
+        content: {
+          type: 'text',
+          text: formatPlaybookAsAdvisoryPrompt(playbook, locale, userContext),
+        },
+      },
+    ],
+  };
 }
 
 /**
@@ -1088,6 +1161,7 @@ export function handleMcpJsonRpcRequest(
           capabilities: {
             tools: { listChanged: false },
             resources: { subscribe: false, listChanged: false },
+            prompts: { listChanged: false },
           },
           serverInfo: {
             name: MCP_SERVER_NAME,
@@ -1141,6 +1215,28 @@ export function handleMcpJsonRpcRequest(
         jsonrpc: '2.0',
         id,
         result: { contents: [item] },
+      };
+    }
+
+    if (req.method === 'prompts/list') {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: { prompts: MCP_PROMPT_DEFINITIONS },
+      };
+    }
+
+    if (req.method === 'prompts/get') {
+      const promptName = typeof req.params?.name === 'string' ? req.params.name : '';
+      const promptArgs =
+        req.params?.arguments && typeof req.params.arguments === 'object'
+          ? (req.params.arguments as Record<string, unknown>)
+          : {};
+      const promptResult = getPrompt(promptName, promptArgs);
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: promptResult,
       };
     }
 

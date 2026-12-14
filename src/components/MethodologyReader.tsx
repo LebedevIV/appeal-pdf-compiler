@@ -10,8 +10,23 @@ import { triggerBlobDownload } from '../lib/pdfEngine';
 import { useLocale } from '../i18n/LocaleContext';
 
 function renderInlineFormatting(text: string): React.ReactNode[] {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
+  const tokens = text.split(/(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
   return tokens.map((tok, i) => {
+    const linkMatch = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+    if (linkMatch) {
+      const [, label, href] = linkMatch;
+      return (
+        <a
+          key={i}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-sky-700 underline underline-offset-2 hover:text-sky-900 break-words"
+        >
+          {renderInlineFormatting(label)}
+        </a>
+      );
+    }
     if (tok.startsWith('**') && tok.endsWith('**')) {
       return (
         <strong key={i} className="font-semibold text-slate-900">

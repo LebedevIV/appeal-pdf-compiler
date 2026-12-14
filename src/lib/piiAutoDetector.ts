@@ -17,7 +17,7 @@ export interface DetectedPiiCandidate {
   confidence: 'high' | 'medium';
 }
 
-interface VisualTextLine {
+export interface VisualTextLine {
   y1: number;
   y2: number;
   x1: number;
@@ -127,7 +127,7 @@ export function getPiiCategoryLabel(category: PiiEntityCategory, locale: AppLoca
   }
 }
 
-function isAgencyEmail(email: string): boolean {
+export function isAgencyEmail(email: string): boolean {
   const lower = email.trim().toLowerCase();
   const atIdx = lower.lastIndexOf('@');
   if (atIdx < 0) return false;
@@ -140,7 +140,7 @@ function isAgencyEmail(email: string): boolean {
 /**
  * Groups normalized visual text items into horizontal reading lines sorted top-to-bottom, left-to-right.
  */
-function groupTextItemsIntoLines(items: readonly NormalizedPdfTextItem[]): VisualTextLine[] {
+export function groupTextItemsIntoLines(items: readonly NormalizedPdfTextItem[]): VisualTextLine[] {
   if (!items || items.length === 0) return [];
   const sorted = [...items]
     .filter((it) => it && typeof it.text === 'string' && it.text.trim().length > 0)
@@ -224,7 +224,7 @@ function groupTextItemsIntoLines(items: readonly NormalizedPdfTextItem[]): Visua
  * Computes a tight normalized bounding box for character range `[matchStart, matchEnd)` inside a line,
  * interpolating proportionally within boundary text runs when a single PDF run contains surrounding prose.
  */
-function computeLineSubBox(
+export function computeLineSubBox(
   line: VisualTextLine,
   matchStart: number,
   matchEnd: number,
@@ -253,7 +253,7 @@ function computeLineSubBox(
   return { x1, y1, x2, y2 };
 }
 
-function computeOverlapRatio(
+export function computeOverlapRatio(
   a: Pick<RedactionRect, 'x' | 'y' | 'w' | 'h'>,
   b: Pick<RedactionRect, 'x' | 'y' | 'w' | 'h'>,
 ): number {

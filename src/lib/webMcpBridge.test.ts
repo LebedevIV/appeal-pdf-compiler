@@ -15,10 +15,10 @@ import {
 function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
   const calls: string[] = [];
   const api = {
-    version: '1.8.0',
+    version: '1.10.0',
     getManifest: () => {
       calls.push('getManifest');
-      return { apiVersion: '1.8.0' } as never;
+      return { apiVersion: '1.10.0' } as never;
     },
     getPlaybook: (id?: string) => {
       calls.push(`getPlaybook:${id ?? 'all'}`);
@@ -42,6 +42,22 @@ function createStubApi(): { api: AppealCompilerAgentApi; calls: string[] } {
     },
     setSettings: (patch: Record<string, unknown>) => {
       calls.push(`setSettings:${JSON.stringify(patch)}`);
+    },
+    setPiiMaskPhrases: (phrases: string[]) => {
+      calls.push(`setPiiMaskPhrases:${phrases.length}`);
+      return { ok: true, count: phrases.length };
+    },
+    scanAndMaskTextPii: async (opts?: { autoApply?: boolean; fetchWebDocs?: boolean }) => {
+      calls.push(`scanAndMaskTextPii:${opts?.autoApply ?? true}:${opts?.fetchWebDocs ?? true}`);
+      return {
+        ok: true,
+        foundCount: 2,
+        addedCount: 2,
+        totalConfiguredCount: 2,
+        applied: opts?.autoApply !== false,
+        byCategory: { email: 1, address: 1 },
+        privacyGuarantee: '100% browser-local scan; zero raw PII returned.',
+      };
     },
     addFiles: (files: Array<{ fileName: string }>) => {
       calls.push(`addFiles:${files.map((f) => f.fileName).join(',')}`);
@@ -287,7 +303,7 @@ test('registerWebMcpTools safely no-ops when navigator.modelContext is unavailab
   res.unregister();
 });
 
-test('registerWebMcpTools registers all 43 tools via registerTool, executes them, and cleans up', async () => {
+test('registerWebMcpTools registers all 45 tools via registerTool, executes them, and cleans up', async () => {
   const { api, calls } = createStubApi();
   const registered: WebMcpToolDefinition[] = [];
   const unregistered: string[] = [];
@@ -301,11 +317,11 @@ test('registerWebMcpTools registers all 43 tools via registerTool, executes them
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'registerTool');
-  assert.equal(res.registeredCount, 43);
-  assert.equal(registered.length, 43);
+  assert.equal(res.registeredCount, 45);
+  assert.equal(registered.length, 45);
 
   const byName = new Map(registered.map((t) => [t.name, t]));
-  await byName.get('appeal_get_playbook')!.execute({ id: 'privacy-public-release' });
+  await byName.get('appeal_get_playbook')!.execute({ id: 'appeal-drafting-from-evidence' });
   await byName.get('appeal_set_locale_and_view')!.execute({ locale: 'ru', view: 'templates' });
   await byName.get('appeal_set_ui_mode')!.execute({ mode: 'simple' });
   await byName.get('appeal_set_settings')!.execute({
@@ -315,6 +331,13 @@ test('registerWebMcpTools registers all 43 tools via registerTool, executes them
     buildAudience: 'public_no_pii',
     redactionStyle: 'light_framed_pii',
     allowAgentPageInspection: true,
+  });
+  await byName.get('appeal_set_pii_mask_phrases')!.execute({
+    phrases: ['citizen@example.org', 'г. Москва, ул. Примерная, д. 10'],
+  });
+  await byName.get('appeal_scan_and_mask_text_pii')!.execute({
+    autoApply: true,
+    fetchWebDocs: false,
   });
   await byName.get('appeal_add_web_doc_section')!.execute({
     url: 'https://docs.google.com/document/d/abc/edit',
@@ -411,7 +434,7 @@ test('registerWebMcpTools registers all 43 tools via registerTool, executes them
   await byName.get('appeal_undo_redo')!.execute({ action: 'undo' });
   await byName.get('appeal_undo_redo')!.execute({ action: 'redo' });
 
-  assert.ok(calls.includes('getPlaybook:privacy-public-release'));
+  assert.ok(calls.includes('getPlaybook:appeal-drafting-from-evidence'));
   assert.ok(calls.includes('setLocale:ru'));
   assert.ok(calls.includes('setView:templates'));
   assert.ok(calls.includes('setUiMode:simple'));
@@ -422,6 +445,8 @@ test('registerWebMcpTools registers all 43 tools via registerTool, executes them
       'setSettings:{"targetLimitKB":150,"buildAudience":"public_no_pii","redactionStyle":"light_framed_pii","allowAgentPageInspection":true}',
     ),
   );
+  assert.ok(calls.includes('setPiiMaskPhrases:2'));
+  assert.ok(calls.includes('scanAndMaskTextPii:true:false'));
   assert.ok(calls.includes('addWebDocSection:https://docs.google.com/document/d/abc/edit:html'));
   assert.ok(calls.includes('addChapterDivider:Part II:true'));
   assert.ok(calls.includes('addFiles:petition.html'));
@@ -466,7 +491,7 @@ test('registerWebMcpTools registers all 43 tools via registerTool, executes them
   assert.ok(calls.includes('redo'));
 
   res.unregister();
-  assert.equal(unregistered.length, 43);
+  assert.equal(unregistered.length, 45);
 });
 
 test('registerWebMcpTools supports provideContext / clearContext fallback surface', () => {
@@ -475,7 +500,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
   let cleared = false;
 
   const defs = buildWebMcpToolDefinitions(api);
-  assert.equal(defs.length, 43);
+  assert.equal(defs.length, 45);
 
   const res = registerWebMcpTools(api, {
     modelContext: {
@@ -490,7 +515,7 @@ test('registerWebMcpTools supports provideContext / clearContext fallback surfac
 
   assert.equal(res.supported, true);
   assert.equal(res.mode, 'provideContext');
-  assert.equal(providedCount, 43);
+  assert.equal(providedCount, 45);
   res.unregister();
   assert.equal(cleared, true);
 });

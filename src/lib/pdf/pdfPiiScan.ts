@@ -5,13 +5,17 @@
 
 import type * as pdfjsLib from 'pdfjs-dist';
 import type { AppLocale } from '../../i18n/locale';
-import type { RedactionRect, RedactionScope, SourceItem } from '../../types/compiler';
-import { normalizePageRotation } from '../compilerLogic';
+import type { RedactionRect, RedactionScope, SectionItem, SourceItem } from '../../types/compiler';
+import { htmlToStructuredText, isChapterDivider, normalizePageRotation } from '../compilerLogic';
 import { extractNormalizedPdfTextItems, type RawPdfJsTextItemLike } from '../pdfRedactionTextLayer';
 import {
   detectPiiCandidatesAcrossPages,
   type DetectedPiiCandidate,
 } from '../piiAutoDetector';
+import {
+  extractSuggestedPiiPhrasesFromText,
+  type SuggestedPiiPhrase,
+} from '../piiTextMasking';
 import { openPdfJsDocument } from './pdfFonts';
 import { loadImageFromFile, rotateCanvasClockwise } from './pdfRasterUtils';
 
@@ -225,4 +229,83 @@ export async function renderSourcePageSnapshotLocally(
   } finally {
     safelyDisposePdfJsDoc(docProxy);
   }
+}
+
+/**
+ * 100% browser-local scanner that collects candidate personal contacts (emails, phones,
+ * residential addresses, IDs) across all loaded active sources (inline text, TXT/MD, HTML,
+ * DOCX, fetched Google Docs, and PDF text layers) for the local "Mask my contacts/strings" list.
+ */
+export async function extractSuggestedPiiPhrasesFromSources(
+  sections: readonly SectionItem[],
+  maxItems = 20,
+): Promise<SuggestedPiiPhrase[]> {
+  const chunks: string[] = [];
+
+  for (const sec of sections) {
+    if (sec.excluded || isChapterDivider(sec)) continue;
+    for (const src of sec.sources) {
+      if (src.excluded || src.kind === 'missing_file') continue;
+
+      if (src.kind === 'inline_text') {
+        if (src.inlineHeading) chunks.push(src.inlineHeading);
+        if (src.inlineText) chunks.push(src.inlineText);
+        continue;
+      }
+
+      if (src.cache.extractedText && src.cache.extractedText.trim()) {
+        chunks.push(src.cache.extractedText);
+        continue;
+      }
+
+      if (src.cache.rawHtml && src.cache.rawHtml.trim()) {
+        chunks.push(htmlToStructuredText(src.cache.rawHtml));
+        continue;
+      }
+
+      if (src.fileType === 'text' && (src.cache.rawBuffer || src.file)) {
+        try {
+          const buf = src.cache.rawBuffer ?? (await src.file!.arrayBuffer());
+          const decoded = new TextDecoder('utf-8').decode(buf);
+          chunks.push(decoded.includes('<') ? htmlToStructuredText(decoded) : decoded);
+        } catch {
+          // Ignore unreadable text file
+        }
+        continue;
+      }
+
+      if (src.fileType === 'pdf') {
+        let ownedDoc: pdfjsLib.PDFDocumentProxy | null = null;
+        try {
+          let rawBuf =
+            src.cache.rawBuffer && src.cache.rawBuffer.byteLength > 0 ? src.cache.rawBuffer : null;
+          if (!rawBuf && src.file) {
+            rawBuf = await src.file.arrayBuffer();
+          }
+          if (!rawBuf || rawBuf.byteLength === 0) continue;
+          const docProxy = await openPdfJsDocument(rawBuf).promise;
+          ownedDoc = docProxy;
+          // Scan first 5 pages + last 2 pages (where applicant contact blocks almost always live)
+          const total = docProxy.numPages;
+          const pagesToCheck = new Set<number>();
+          for (let p = 1; p <= Math.min(5, total); p++) pagesToCheck.add(p);
+          for (let p = Math.max(1, total - 1); p <= total; p++) pagesToCheck.add(p);
+          for (const p of pagesToCheck) {
+            const page = await docProxy.getPage(p);
+            const tc = await page.getTextContent();
+            const lineText = ((tc.items || []) as RawPdfJsTextItemLike[])
+              .map((it) => (typeof it.str === 'string' ? it.str : ''))
+              .join(' ');
+            if (lineText.trim()) chunks.push(lineText);
+          }
+        } catch {
+          // Ignore unreadable PDF
+        } finally {
+          if (ownedDoc) safelyDisposePdfJsDoc(ownedDoc);
+        }
+      }
+    }
+  }
+
+  return extractSuggestedPiiPhrasesFromText(chunks.join('\n'), maxItems);
 }

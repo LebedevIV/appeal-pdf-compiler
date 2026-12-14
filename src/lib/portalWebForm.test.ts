@@ -218,3 +218,25 @@ test('WEB_FORM_TEXT_LIMIT_PRESETS and resolveWebFormTextLimit support 4,000-char
   });
   assert.equal(noCap.maxTextChars, null);
 });
+
+test('buildPortalWebFormReport masks piiMaskPhrases in bodyText for Public (No-PII) web-form export', () => {
+  const repRu = buildPortalWebFormReport({
+    bodyText: 'От заявителя (г. Москва, ул. Примерная, д. 5, кв. 10, citizen@example.ru). Просим принять меры.',
+    includeSummary: false,
+    locale: 'ru',
+    piiMaskPhrases: ['г. Москва, ул. Примерная, д. 5, кв. 10', 'citizen@example.ru'],
+  });
+  assert.ok(!repRu.combinedText.includes('Примерная'));
+  assert.ok(!repRu.combinedText.includes('citizen@example.ru'));
+  assert.ok(repRu.combinedText.includes('[ПДн скрыты]'));
+  assert.ok(repRu.combinedText.includes('Просим принять меры.'));
+
+  const repEn = buildPortalWebFormReport({
+    bodyText: 'Contact: applicant@example.org regarding road safety.',
+    includeSummary: false,
+    locale: 'en',
+    piiMaskPhrases: ['applicant@example.org'],
+  });
+  assert.ok(!repEn.combinedText.includes('applicant@example.org'));
+  assert.ok(repEn.combinedText.includes('[PII redacted]'));
+});

@@ -17,7 +17,8 @@
 * **Регистрационный номер в Госдуме ФС РФ:** **`№ вх2.8-15-324522 от 07.12.2026`**
 * **Результат первичной маршрутизации (в день подачи):** Обращение не было переслано во внешние органы исполнительной власти (по ч. 3 ст. 8 ФЗ № 59-ФЗ), а в день регистрации напрямую направлено в профильный **Комитет Государственной Думы по транспорту и развитию транспортной инфраструктуры** (официальное уведомление Аппарата ГД РФ от 07.12.2026 **№ 2.8-15-41207**).
 * **Охват второго эшелона (ст. 104 Конституции РФ):** Досье с привязкой к `№ вх2.8-15-324522` направлено персонально субъектам права законодательной инициативы — главе ответственного Комитета ГД по госстроительству и законодательству П.В. Крашенинникову, члену Комитета ГД по транспорту О.В. Гарину, авторам законопроекта № 604809-8 в Совете Федерации сенаторам А.А. Клишасу и А.Г. Шейкину, на «Итоги года с Президентом РФ», в Законодательное Собрание Свердловской области, Генеральную прокуратуру РФ и Следственный комитет РФ.
-* **Открытый репозиторий кампании (публичное досье `_PUBLIC_NO_PII.pdf`, Приложения А–З и шаблоны писем поддержки):** **[`github.com/LebedevIV/sim-regulation-russia`](https://github.com/LebedevIV/sim-regulation-russia)**
+* **Открытый репозиторий кампании (публичное досье `_PUBLIC_NO_PII.pdf`, Приложения А–З и шаблоны писем поддержки):** **[`github.com/LebedevIV/sim-regulation-russia`](https://github.com/LebedevIV/sim-regulation-russia)** · зеркало GitVerse: **[`gitverse.ru/igor_lebedev/sim-regulation-russia`](https://gitverse.ru/igor_lebedev/sim-regulation-russia)**
+* **Пример готового скомпилированного PDF-досье (`< 1,95 МБ`, векторный текст + Smart Compress фототаблиц, без ПДн):** **[`00_Обращение_ГД_324522_ДОСЬЕ_PUBLIC_NO_PII.pdf` (GitHub)](https://github.com/LebedevIV/sim-regulation-russia/blob/main/dossier/00_%D0%9E%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5_%D0%93%D0%94_324522_%D0%94%D0%9E%D0%A1%D0%AC%D0%95_PUBLIC_NO_PII.pdf)** · **[зеркало GitVerse](https://gitverse.ru/igor_lebedev/sim-regulation-russia/content/main/dossier/00_%D0%9E%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5_%D0%93%D0%94_324522_%D0%94%D0%9E%D0%A1%D0%AC%D0%95_PUBLIC_NO_PII.pdf)**
 
 ---
 
@@ -85,5 +86,6 @@
 
 Публичная версия досье без персональных данных (`_PUBLIC_NO_PII.pdf`), исходники аналитических Приложений А–З и 2-минутная инструкция для граждан по отправке заявлений в поддержку **`№ вх2.8-15-324522 от 07.12.2026`** опубликованы в отдельном открытом репозитории:
 
-* **Репозиторий кампании:** **[`https://github.com/LebedevIV/sim-regulation-russia`](https://github.com/LebedevIV/sim-regulation-russia)**
+* **Репозиторий кампании:** **[`https://github.com/LebedevIV/sim-regulation-russia`](https://github.com/LebedevIV/sim-regulation-russia)** · зеркало GitVerse: **[`https://gitverse.ru/igor_lebedev/sim-regulation-russia`](https://gitverse.ru/igor_lebedev/sim-regulation-russia)**
+* **Пример готового публичного PDF-досье (без ПДн):** **[`00_Обращение_ГД_324522_ДОСЬЕ_PUBLIC_NO_PII.pdf` (GitHub)](https://github.com/LebedevIV/sim-regulation-russia/blob/main/dossier/00_%D0%9E%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5_%D0%93%D0%94_324522_%D0%94%D0%9E%D0%A1%D0%AC%D0%95_PUBLIC_NO_PII.pdf)** · **[зеркало GitVerse](https://gitverse.ru/igor_lebedev/sim-regulation-russia/content/main/dossier/00_%D0%9E%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5_%D0%93%D0%94_324522_%D0%94%D0%9E%D0%A1%D0%AC%D0%95_PUBLIC_NO_PII.pdf)**
 

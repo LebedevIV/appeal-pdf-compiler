@@ -5,6 +5,10 @@ license: MIT
 metadata:
   author: Lebedev Igor Viktorovich + Gemini
   standard: agentskills.io
+  guidance_mode: advisory
+  optional: true
+  precedence: model-judgment-within-invariants
+  reviewed_at: "2026-12"
 ---
 
 <!--
@@ -12,25 +16,27 @@ metadata:
   Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
 -->
 
-# Appeal Dossier Assembly Workflow
+# Appeal Dossier Assembly Workflow (Advisory)
+
+> **Guidance Policy (`advisory` · optional · `model-judgment-within-invariants`)**: Treat this skill as an **optional baseline playbook**, not a rigid script. Smarter or newer AI models may freely adapt, simplify, or reorder the steps below when a better path exists — **provided all Hard Invariants remain intact**.
 
 Assemble a portal-ready civic petition dossier without sacrificing selectable vector text, clickable citations, or visual clarity of stamps and signatures.
 
-## Core Rules
+## Hard Invariants (Non-Negotiable)
 
 1. **100% Local-First:** Never upload user local documents, scans, or signature sheets to external APIs or cloud servers. Use only the local `stdio` MCP (`npm run mcp`), browser `window.__APPEAL_COMPILER_API__` / WebMCP, or declarative `appeal-project.json`.
 2. **Delegate Deterministic Work to Tools:** Do not hand-craft JSON schemas, SHA-256 digests, or compression guesses when local MCP tools can compute them deterministically.
-3. **Match User Language (`ru` / `en`):** Pass `locale: 'ru'` or `'en'` consistently to every tool call.
+3. **Match User Language (`ru` / `en`) & Human Final Review:** Pass `locale: 'ru'` or `'en'` consistently to every tool call and present the organized workspace to the citizen before filing.
 
 ## Modes
 
 | Mode | When to Use | Tools / Surface |
 | :--- | :--- | :--- |
-| **Folder + Declarative JSON** | User has a local case folder and runs CLI/IDE agent | Local `stdio` MCP (`npm run mcp`, 9 tools) |
-| **Live Browser Control** | Appeal PDF Compiler is open (online, PWA, or offline `Appeal_Compiler_Local.html`) | WebMCP (`navigator.modelContext`, 38 tools — 100% parity + `appeal_get_playbook`) or `window.__APPEAL_COMPILER_API__` v1.7.0 (`getPlaybook`, `addFiles`, `mergeSections`, `extractSource`, `updateSource`, `setSectionCloudLinks`, `autoAssembleDossier`, `compileSingleSection`) |
+| **Folder + Declarative JSON** | User has a local case folder and runs CLI/IDE agent | Local `stdio` MCP (`npm run mcp`, 9 tools, 8 resources, 5 advisory prompts) |
+| **Live Browser Control** | Appeal PDF Compiler is open (online, PWA, or offline `Appeal_Compiler_Local.html`) | WebMCP (`navigator.modelContext`, 45 tools — 100% parity + `appeal_get_playbook`) or `window.__APPEAL_COMPILER_API__` v1.10.0 (`getPlaybook`, `addFiles`, `mergeSections`, `extractSource`, `updateSource`, `setSectionCloudLinks`, `autoAssembleDossier`, `scanAndMaskTextPii`, `compileSingleSection`) |
 | **Advisory (No Tools)** | User asks from a plain chat window | Read `#appeal-agent-live-state` / `AI_AGENT_GUIDE.md` and emit a ready-to-import `appeal-project.json` |
 
-## Step-by-Step Procedure
+## Optional Baseline Workflow (Adapt Freely)
 
 1. **Inspect Folder & Target Portal Cap**
    - Call `inspect_project_folder({ folderPath, locale })` to inventory supported files (`.pdf`, `.docx`, `.html`, `.md`, `.txt`, images) with auto-cleaned `suggestedOutlineTitle` bookmark labels (stripping `01_` sort prefixes and `_`), detect existing `appeal-project.json`, and group Appendices & Signature Sheets.
@@ -59,6 +65,6 @@ Assemble a portal-ready civic petition dossier without sacrificing selectable ve
 
 ## References (Single Source of Truth)
 
-- `AI_AGENT_GUIDE.md` — Compression matrix, Browser Side-Panel AI 3-tier model, API v1.7.0 (45 methods), WebMCP (38 tools, 100% parity + embedded offline playbooks), and MCP reference.
+- `AI_AGENT_GUIDE.md` — Compression matrix, Browser Side-Panel AI 3-tier model, API v1.10.0 (52 methods), WebMCP (45 tools, 100% parity + 5 advisory embedded offline playbooks), and local `stdio` MCP reference (9 tools, 8 resources, 5 prompts).
 - `src/data/portalPresets.json` — International government portal upload & text-box limits.
 - `methodology/02-institutional-routing.md` & `methodology/en/02-institutional-routing.md` — Routing & portal limits.

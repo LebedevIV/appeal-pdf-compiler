@@ -19,9 +19,12 @@ import type {
   WebExportFormat,
 } from '../types/compiler';
 import {
+  AGENT_PLAYBOOKS_REVIEWED_AT,
   getEmbeddedAgentPlaybooks,
   type AgentPlaybook,
   type AgentPlaybookId,
+  type SkillGuidanceMode,
+  type SkillPrecedence,
 } from './agentPlaybooks';
 import type {
   AgentFileUploadInput,
@@ -51,6 +54,7 @@ import {
   type AgentReviewQueueInputItem,
   type UnifiedReviewQueueSummary,
 } from './reviewQueue';
+import { normalizePiiMaskPhrases } from './piiTextMasking';
 import type { UiMode } from './uiMode';
 
 export type StudioViewId = 'compiler' | 'templates' | 'methodology' | 'publish' | 'help';
@@ -118,6 +122,8 @@ export interface AgentStateSnapshot {
     totalPii: number;
     activePii: number;
   };
+  /** Count of user-configured local PII strings masked in Public builds (raw values are never exposed here). */
+  piiMaskPhrasesCount: number;
   history: {
     canUndo: boolean;
     canRedo: boolean;
@@ -274,6 +280,24 @@ export interface AgentDetectPiiResult {
   addedCount: number;
   appliedToSources: boolean;
   findings: AgentDetectPiiFinding[];
+  error?: string;
+}
+
+export interface AgentScanAndMaskTextPiiOptions {
+  /** Automatically merge newly discovered personal strings into local `settings.piiMaskPhrases` (default: true). */
+  autoApply?: boolean;
+  /** Fetch uncached public web_doc sources (e.g. Google Docs) locally before scanning (default: true). */
+  fetchWebDocs?: boolean;
+}
+
+export interface AgentScanAndMaskTextPiiResult {
+  ok: boolean;
+  foundCount: number;
+  addedCount: number;
+  totalConfiguredCount: number;
+  applied: boolean;
+  byCategory: Partial<Record<PiiEntityCategory, number>>;
+  privacyGuarantee: string;
   error?: string;
 }
 
@@ -467,6 +491,7 @@ export interface SafeBrowserAgentLiveState {
   compilableSectionCount: number;
   excludedCounts: AgentStateSnapshot['excludedCounts'];
   piiCounts: AgentStateSnapshot['piiCounts'];
+  piiMaskPhrasesCount: number;
   preflightStatus: PreflightReport['status'];
   preflightBlockers: number;
   preflightWarnings: number;
@@ -522,11 +547,23 @@ export interface AgentWorkflowGuideItem {
   steps: string[];
 }
 
+export interface AgentPlaybookPolicy {
+  guidanceMode: SkillGuidanceMode;
+  optional: true;
+  precedence: SkillPrecedence;
+  reviewedAt: string;
+  note: string;
+}
+
 export interface AgentPlaybookManifestEntry {
   id: AgentPlaybookId;
   skillPath: string;
+  guidanceMode: SkillGuidanceMode;
+  optional: true;
+  reviewedAt: string;
   title: string;
   summary: string;
+  hardInvariants: string[];
   keyTools: string[];
 }
 
@@ -537,6 +574,7 @@ export interface AgentCapabilityManifest {
   authors: string;
   privacyModel: string;
   globalApplicability: string;
+  playbookPolicy: AgentPlaybookPolicy;
   compressionGuide: AgentCompressionGuideItem[];
   recommendedWorkflows: AgentWorkflowGuideItem[];
   playbooks: AgentPlaybookManifestEntry[];
@@ -586,6 +624,10 @@ export interface AppealCompilerAgentApi {
   setSourceExcluded: (sectionId: number, sourceId: number, excluded: boolean) => boolean;
   setSourceOutlineTitle: (sectionId: number, sourceId: number, outlineTitle: string) => boolean;
   setSourceRedactions: (sectionId: number, sourceId: number, rects: RedactionRect[]) => boolean;
+  setPiiMaskPhrases: (phrases: string[]) => { ok: boolean; count: number };
+  scanAndMaskTextPii: (
+    options?: AgentScanAndMaskTextPiiOptions,
+  ) => Promise<AgentScanAndMaskTextPiiResult>;
   detectPiiCandidates: (options?: AgentDetectPiiOptions) => Promise<AgentDetectPiiResult>;
   setReviewQueue: (items: AgentReviewQueueInputItem[]) => AgentSetReviewQueueResult;
   clearReviewQueue: () => { ok: boolean };
@@ -640,7 +682,7 @@ export interface AppealCompilerAgentApi {
   redo: () => boolean;
 }
 
-export const AGENT_API_VERSION = '1.8.0';
+export const AGENT_API_VERSION = '1.10.0';
 
 export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCapabilityManifest {
   const presets = getPortalPresets(locale).map((p) => ({
@@ -658,6 +700,13 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       '100% browser-local PDF compilation, image compression, SHA-256 hashing, and PII scanning. Local files are never uploaded to any server.',
     globalApplicability:
       'Universal civic petition & official evidence compiler for any jurisdiction worldwide (parliaments, ministries, regulators, municipalities, ombudsmen, FOI portals) enforcing strict 2 MB / 5 MB / 10 MB PDF attachment limits.',
+    playbookPolicy: {
+      guidanceMode: 'advisory',
+      optional: true,
+      precedence: 'model-judgment-within-invariants',
+      reviewedAt: AGENT_PLAYBOOKS_REVIEWED_AT,
+      note: 'Embedded playbooks and .agents/skills/ workflows are OPTIONAL baseline recipes, not rigid scripts. Newer or stronger AI models may freely adapt, simplify, or bypass step ordering when a better path exists, provided all hardInvariants (100% local-first zero-upload privacy, FZ-152/GDPR Public No-PII hygiene, blank wet-ink signature column, factual fidelity, and human final review) are strictly preserved.',
+    },
     compressionGuide: [
       {
         mode: 'vector / vector_text',
@@ -732,8 +781,12 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
     playbooks: getEmbeddedAgentPlaybooks(locale).map((p) => ({
       id: p.id,
       skillPath: p.skillPath,
+      guidanceMode: p.guidanceMode,
+      optional: p.optional,
+      reviewedAt: p.reviewedAt,
       title: p.title,
       summary: p.summary,
+      hardInvariants: p.hardInvariants,
       keyTools: p.keyTools,
     })),
     portalPresets: presets,
@@ -761,6 +814,8 @@ export function buildAgentCapabilityManifest(locale: AppLocale = 'en'): AgentCap
       'setSourceExcluded(sectionId, sourceId, excluded)',
       'setSourceOutlineTitle(sectionId, sourceId, outlineTitle)',
       'setSourceRedactions(sectionId, sourceId, rects)',
+      'setPiiMaskPhrases(phrases)',
+      'scanAndMaskTextPii(options?)',
       'detectPiiCandidates(options?)',
       'setReviewQueue(items)',
       'clearReviewQueue()',
@@ -833,6 +888,8 @@ export function buildAgentStateSnapshot(params: {
 
   const effectiveReviewQueue =
     reviewQueue ?? buildUnifiedReviewQueue({ sections, agentItems: [], locale });
+  const piiMaskPhrasesCount = normalizePiiMaskPhrases(settings.piiMaskPhrases).length;
+  const { piiMaskPhrases: _omittedPiiMaskPhrases, ...safeSettings } = settings;
 
   return {
     apiVersion: AGENT_API_VERSION,
@@ -842,7 +899,7 @@ export function buildAgentStateSnapshot(params: {
     projectTitle,
     isProjectTitleLocked,
     settings: {
-      ...settings,
+      ...safeSettings,
       allowAgentPageInspection: Boolean(settings.allowAgentPageInspection),
     },
     isCompiling,
@@ -851,6 +908,7 @@ export function buildAgentStateSnapshot(params: {
     hasActiveSources: sections.some((s) => isSectionCompilable(s)),
     excludedCounts: countExcludedItems(sections),
     piiCounts: countPiiSections(sections),
+    piiMaskPhrasesCount,
     history: {
       canUndo: undoDepth > 0,
       canRedo: redoDepth > 0,
@@ -970,6 +1028,7 @@ export function buildSafeDomLiveState(snapshot: AgentStateSnapshot): SafeBrowser
     compilableSectionCount: snapshot.sections.filter((s) => s.compilable).length,
     excludedCounts: snapshot.excludedCounts,
     piiCounts: snapshot.piiCounts,
+    piiMaskPhrasesCount: snapshot.piiMaskPhrasesCount,
     preflightStatus: snapshot.preflight.status,
     preflightBlockers: snapshot.preflight.blockerCount,
     preflightWarnings: snapshot.preflight.warnCount,
@@ -1053,6 +1112,9 @@ export function buildSafeDomLiveState(snapshot: AgentStateSnapshot): SafeBrowser
         redactionSaveBtn: 'redaction-save-btn',
         reviewQueuePanel: 'review-queue-panel',
         scanAllPiiBtn: 'scan-all-pii-btn',
+        piiMaskPhrasesPanel: 'pii-mask-phrases-panel',
+        piiMaskPhrasesInput: 'pii-mask-phrases-input',
+        piiMaskAutoSuggestBtn: 'pii-mask-autosuggest-btn',
         allowAgentInspectionCheckbox: 'allow-agent-inspection-checkbox',
       },
     },

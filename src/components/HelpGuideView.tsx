@@ -6,7 +6,9 @@
 import React from 'react';
 import {
   Bookmark,
+  ExternalLink,
   FileCode2,
+  FileText,
   FolderSync,
   Globe,
   HelpCircle,
@@ -54,6 +56,77 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
         >
           {t('Вернуться в компилятор', 'Back to Compiler')}
         </button>
+      </div>
+
+      <div
+        data-testid="help-case-study-card"
+        className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/70 px-4 py-3"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-950">
+            <FileText className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden="true" />
+            <span>
+              {t(
+                'Живой эталонный кейс и пример готового PDF (< 1,95 МБ, без ПДн)',
+                'Real-World Reference Case Study & Compiled PDF Example (< 1.95 MB, No PII)',
+              )}
+            </span>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-slate-700">
+            {t(
+              'Федеральное коллективное обращение в Госдуму ФС РФ (№ вх2.8-15-324522): 19 стр. текста, векторные таблицы, 15 стр. фототаблиц 127 электросамокатов и публичная версия без ПДн, собранные этим мастером.',
+              'Federal legislative petition (State Duma Reg. No. вх2.8-15-324522): 19 pages of legal text, vector tables, 15 pages of 127-scooter photo plates, and Public (No-PII) output compiled with this studio.',
+            )}
+          </p>
+        </div>
+        <div className="flex flex-col items-start gap-1.5 sm:items-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="https://github.com/LebedevIV/sim-regulation-russia/blob/main/dossier/00_%D0%9E%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5_%D0%93%D0%94_324522_%D0%94%D0%9E%D0%A1%D0%AC%D0%95_PUBLIC_NO_PII.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="help-case-study-pdf-link"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#0f2942] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#193d60]"
+            >
+              <span>{t('Готовый PDF (GitHub)', 'Compiled PDF (GitHub)')}</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+            <a
+              href="https://gitverse.ru/igor_lebedev/sim-regulation-russia/content/main/dossier/00_%D0%9E%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5_%D0%93%D0%94_324522_%D0%94%D0%9E%D0%A1%D0%AC%D0%95_PUBLIC_NO_PII.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="help-case-study-gitverse-pdf-link"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              <span>{t('PDF · GitVerse', 'PDF · GitVerse')}</span>
+              <ExternalLink className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            </a>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600">
+            <span>{t('Репозиторий кейса:', 'Case Study Repo:')}</span>
+            <a
+              href="https://github.com/LebedevIV/sim-regulation-russia"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="help-case-study-repo-link"
+              className="inline-flex items-center gap-1 font-semibold text-sky-800 underline underline-offset-2 hover:text-sky-950"
+            >
+              <span>GitHub</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="https://gitverse.ru/igor_lebedev/sim-regulation-russia"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="help-case-study-gitverse-repo-link"
+              className="inline-flex items-center gap-1 font-semibold text-sky-800 underline underline-offset-2 hover:text-sky-950"
+            >
+              <span>GitVerse</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -511,8 +584,14 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 <em>Black</em>), zoom <code className="font-mono">50–400%</code> /{' '}
                 <code className="font-mono">Space+drag</code> pan, choose scope (<em>Public PDF only</em>{' '}
                 or <em>All PDFs incl. Official</em>), or click{' '}
-                <strong>Download Redacted PDF of this file</strong>. Redacted PDF pages automatically
-                keep a protected high-DPI clarity floor and a leak-proof invisible text layer so
+                <strong>Download Redacted PDF of this file</strong> — available directly on{' '}
+                <strong>any PDF, image, or Google Doc PDF</strong> in both Simple and Pro modes.
+                When only 1–2 personal lines (home address, personal email, phone) appear inside a
+                text petition, DOCX, HTML, or Google Doc, open{' '}
+                <strong>Mask my contacts/strings (Public)</strong> in the right rail (with 1-click{' '}
+                <strong>Find contacts</strong>) to hide those exact strings automatically in Public
+                builds without hiding the whole section. Redacted PDF pages automatically keep a
+                protected high-DPI clarity floor and a leak-proof invisible text layer so
                 surrounding text remains searchable (<code className="font-mono">Ctrl+F</code>) and
                 copyable while hidden PII is permanently absent from both pixels and text.
               </li>
@@ -600,10 +679,17 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 <em>Чёрный</em>), масштаб <code className="font-mono">50–400%</code> /{' '}
                 <code className="font-mono">Пробел+перетаскивание</code>, выбор области (
                 <em>Только публичная</em> или <em>Все PDF, включая ведомство</em>) и кнопка{' '}
-                <strong>«Скачать замазанный PDF этого файла»</strong>. На замазанных страницах PDF
-                сохраняются повышенная чёткость шрифтов и защищённый невидимый текстовый слой:
-                окружающий текст можно искать (<code className="font-mono">Ctrl+F</code>) и
-                копировать, а скрытые ПДн полностью отсутствуют и в пикселях, и в тексте.
+                <strong>«Скачать замазанный PDF этого файла»</strong> — доступно на{' '}
+                <strong>любом PDF, фото или Google Документе (PDF)</strong> как в простом, так и в
+                профессиональном режиме. Если в тексте основного обращения (DOCX, HTML, TXT или
+                Google Документе) нужно скрыть только 1–2 строки (домашний адрес, личный email,
+                телефон), откройте справа блок{' '}
+                <strong>«Скрыть мои контакты / строки (Публичная)»</strong> (с кнопкой{' '}
+                <strong>«Найти контакты»</strong>) — строки скроются в публичном PDF и веб-анкете,
+                не скрывая весь раздел. На замазанных страницах PDF сохраняются повышенная чёткость
+                шрифтов и защищённый невидимый текстовый слой: окружающий текст можно искать (
+                <code className="font-mono">Ctrl+F</code>) и копировать, а скрытые ПДн полностью
+                отсутствуют и в пикселях, и в тексте.
               </li>
               <li>
                 <strong className="text-slate-900">
@@ -783,8 +869,8 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
             </p>
             <p className="mt-1.5 text-slate-700">
               {t(
-                'Даже если вы скачали автономный однофайловый компилятор (Appeal_Compiler_Local.html) и открыли его двойным кликом без интернета, сервера и Node.js — он всё равно открывается в вашем браузере. Встроенный ИИ-чат или боковая панель ИИ браузера (Chrome Gemini, Edge Copilot, Comet, Dia и др.) автоматически читает паспорт, встроенные пошаговые плейбуки (appeal_get_playbook) и команды страницы со 100% паритетом интерфейса (WebMCP, 43 инструмента / window.__APPEAL_COMPILER_API__ v1.8.0, 50 методов, включая автопоиск ПДн и «Витрину проверки») — документы никуда не отправляются.',
-                'Even when you save the standalone single-file compiler (Appeal_Compiler_Local.html) and double-click it locally with zero internet, server, or Node.js, it still runs inside your browser. Your browser’s built-in AI chat or side-panel assistant (Chrome Gemini, Edge Copilot, Comet, Dia, etc.) automatically reads the page’s capability manifest, embedded civic playbooks (appeal_get_playbook), and full-parity commands (WebMCP, 43 tools / window.__APPEAL_COMPILER_API__ v1.8.0, 50 methods incl. local PII auto-detection & Review Queue Showcase) — your documents never leave your device.',
+                'Даже если вы скачали автономный однофайловый компилятор (Appeal_Compiler_Local.html) и открыли его двойным кликом без интернета, сервера и Node.js — он всё равно открывается в вашем браузере. Встроенный ИИ-чат или боковая панель ИИ браузера (Chrome Gemini, Edge Copilot, Comet, Dia и др.) автоматически читает паспорт, 5 опциональных рекомендательных плейбуков (appeal_get_playbook — включая составление обращения из документов и работу с ПДн) и команды страницы со 100% паритетом интерфейса (WebMCP, 45 инструментов / window.__APPEAL_COMPILER_API__ v1.10.0, 52 метода, включая слепую локальную маскировку контактов scanAndMaskTextPii, автопоиск ПДн и «Витрину проверки») — документы никуда не отправляются.',
+                'Even when you save the standalone single-file compiler (Appeal_Compiler_Local.html) and double-click it locally with zero internet, server, or Node.js, it still runs inside your browser. Your browser’s built-in AI chat or side-panel assistant (Chrome Gemini, Edge Copilot, Comet, Dia, etc.) automatically reads the page’s capability manifest, 5 optional advisory civic playbooks (appeal_get_playbook — incl. drafting appeals from user evidence & PII privacy), and full-parity commands (WebMCP, 45 tools / window.__APPEAL_COMPILER_API__ v1.10.0, 52 methods incl. blind local contact auto-masking scanAndMaskTextPii, local PII auto-detection & Review Queue Showcase) — your documents never leave your device.',
               )}
             </p>
             <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
@@ -846,11 +932,13 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   accessible <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code> controls, progressive{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  43 tools covering 100% of studio actions + embedded offline playbooks via{' '}
+                  45 tools covering 100% of studio actions + 5 optional advisory offline playbooks via{' '}
                   <code className="font-mono">appeal_get_playbook</code>), and{' '}
                   <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.8.0</code>, 50 methods:{' '}
+                  (<code className="font-mono">v1.10.0</code>, 52 methods:{' '}
                   <code className="font-mono">getPlaybook</code>,{' '}
+                  <code className="font-mono">scanAndMaskTextPii</code>,{' '}
+                  <code className="font-mono">setPiiMaskPhrases</code>,{' '}
                   <code className="font-mono">addFiles</code>,{' '}
                   <code className="font-mono">updateSource</code>,{' '}
                   <code className="font-mono">mergeSections</code>,{' '}
@@ -885,7 +973,7 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                 <p>
                   <strong className="text-slate-900">
                     Independent Portless <code className="font-mono">stdio</code> MCP Server &amp;
-                    Portable Skills (Not Bound to Port <code className="font-mono">3000</code>):
+                    Optional Advisory Skills (Not Bound to Port <code className="font-mono">3000</code>):
                   </strong>{' '}
                   Starting the web server (<code className="font-mono">npm run dev</code> / port{' '}
                   <code className="font-mono">3000</code>) intentionally <strong>never</strong>{' '}
@@ -896,11 +984,12 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   <code className="font-mono">generate_signature_sheets_html</code> with chat/Excel{' '}
                   <code className="font-mono">bulkSignatoriesText</code>,{' '}
                   <code className="font-mono">format_portal_web_form_text</code>, and{' '}
-                  <code className="font-mono">inspect_pdf_file</code>, 3 resources, zero open
+                  <code className="font-mono">inspect_pdf_file</code>, 8 resources incl.{' '}
+                  <code className="font-mono">appeal://skills/*</code>, 5 optional advisory prompts, zero open
                   ports — works even with port <code className="font-mono">3000</code> stopped),
                   paired with <code className="font-mono">AI_AGENT_GUIDE.md</code>,{' '}
                   <code className="font-mono">/llms.txt</code>, <code className="font-mono">AGENTS.md</code>,
-                  and 6 portable <code className="font-mono">agentskills.io</code> workflows in{' '}
+                  and 7 portable <code className="font-mono">agentskills.io</code> workflows in{' '}
                   <code className="font-mono">.agents/skills/</code>.
                 </p>
                 <p>
@@ -928,11 +1017,13 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   <code className="font-mono">aria-label</code> /{' '}
                   <code className="font-mono">data-testid</code>, прогрессивный{' '}
                   <strong>WebMCP</strong> (<code className="font-mono">navigator.modelContext</code>,
-                  43 инструмента — 100% паритет действий Мастера + встроенные офлайн-плейбуки{' '}
+                  45 инструментов — 100% паритет действий Мастера + 5 опциональных рекомендательных офлайн-плейбуков{' '}
                   <code className="font-mono">appeal_get_playbook</code>) и{' '}
                   <code className="font-mono">window.__APPEAL_COMPILER_API__</code>{' '}
-                  (<code className="font-mono">v1.8.0</code>, 50 методов:{' '}
+                  (<code className="font-mono">v1.10.0</code>, 52 метода:{' '}
                   <code className="font-mono">getPlaybook</code>,{' '}
+                  <code className="font-mono">scanAndMaskTextPii</code>,{' '}
+                  <code className="font-mono">setPiiMaskPhrases</code>,{' '}
                   <code className="font-mono">addFiles</code>,{' '}
                   <code className="font-mono">updateSource</code>,{' '}
                   <code className="font-mono">mergeSections</code>,{' '}
@@ -965,7 +1056,7 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
               <div className="space-y-2">
                 <p>
                   <strong className="text-slate-900">
-                    Независимый <code className="font-mono">stdio</code> MCP без портов и скилы
+                    Независимый <code className="font-mono">stdio</code> MCP без портов и опциональные скилы
                     (разделён с портом <code className="font-mono">3000</code>):
                   </strong>{' '}
                   запуск веб-сервера (<code className="font-mono">npm run dev</code> / порт{' '}
@@ -978,11 +1069,12 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({ onOpenCompiler }) 
                   <code className="font-mono">generate_signature_sheets_html</code> с массовой
                   вставкой <code className="font-mono">bulkSignatoriesText</code>,{' '}
                   <code className="font-mono">format_portal_web_form_text</code> и{' '}
-                  <code className="font-mono">inspect_pdf_file</code>, 3 ресурса, 0 открытых
+                  <code className="font-mono">inspect_pdf_file</code>, 8 ресурсов вкл.{' '}
+                  <code className="font-mono">appeal://skills/*</code>, 5 опциональных промптов, 0 открытых
                   портов — работает даже при выключенном порте <code className="font-mono">3000</code>)
                   в связке с <code className="font-mono">AI_AGENT_GUIDE.md</code>,{' '}
                   <code className="font-mono">/llms.txt</code>, <code className="font-mono">AGENTS.md</code>{' '}
-                  и 6 переносимыми <code className="font-mono">agentskills.io</code>-скилами из{' '}
+                  и 7 переносимыми <code className="font-mono">agentskills.io</code>-скилами из{' '}
                   <code className="font-mono">.agents/skills/</code>.
                 </p>
                 <p>

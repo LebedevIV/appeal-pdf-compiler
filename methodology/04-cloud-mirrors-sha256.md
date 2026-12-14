@@ -42,3 +42,13 @@
 Не кладите многомегабайтные несжатые PDF (`Paket_Full_Uncompressed_Original.pdf`) в обычные коммиты Git:
 * В **Git-дереве** храните только исходники (`appeal/*.md`, `appendices-html/*.html`, `project-config.json`, текстовые расшифровки ответов).
 * Скомпилированные **обезличенные** PDF (сжатый `< 2 МБ` и полный эталонный оригинал) прикрепляйте как файлы к **Releases** на GitHub и GitVerse с тегом редакции (например, `v2.0-red2-2026-11-20`) и контрольными суммами `SHA-256` в описании релиза.
+
+---
+
+## 4. Живой пример готового досье (эталонный кейс)
+
+Посмотреть, как двухслойная сборка, векторные таблицы, `Smart Compress` фототаблиц и публичная очистка ПДн работают на реальном федеральном обращении (Госдума ФС РФ, `№ вх2.8-15-324522 от 07.12.2026`, уложено в `< 1,95 МБ`):
+
+* **Репозиторий эталонного кейса:** [github.com/LebedevIV/sim-regulation-russia](https://github.com/LebedevIV/sim-regulation-russia) · зеркало GitVerse: [gitverse.ru/igor_lebedev/sim-regulation-russia](https://gitverse.ru/igor_lebedev/sim-regulation-russia)
+* **Готовый скомпилированный PDF-пример (без ПДн):** [00_Обращение_ГД_324522_ДОСЬЕ_PUBLIC_NO_PII.pdf (GitHub)](https://github.com/LebedevIV/sim-regulation-russia/blob/main/dossier/00_%D0%9E%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5_%D0%93%D0%94_324522_%D0%94%D0%9E%D0%A1%D0%AC%D0%95_PUBLIC_NO_PII.pdf) · [зеркало GitVerse](https://gitverse.ru/igor_lebedev/sim-regulation-russia/content/main/dossier/00_%D0%9E%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5_%D0%93%D0%94_324522_%D0%94%D0%9E%D0%A1%D0%AC%D0%95_PUBLIC_NO_PII.pdf)
+

@@ -79,6 +79,13 @@ import {
 import { buildCustomProxyRequest, extractHtmlTitle, normalizeWebDocUrl } from './webDocUtils';
 import { embedProjectTemplateInPdf } from './pdfTemplateCodec';
 import {
+  computePiiMaskPhrasesSignature,
+  detectCustomPhraseRectsOnPdfPage,
+  maskPiiInHtml,
+  maskPiiInPlainText,
+  normalizePiiMaskPhrases,
+} from './piiTextMasking';
+import {
   estimateDataUrlByteLength,
   reconcileSectionSizes,
   transferPdfPagesBatched,
@@ -1633,6 +1640,18 @@ function paginateTextToCanvases(
   return pages;
 }
 
+function getEffectiveRedactionsForPdfPage(
+  src: SourceItem,
+  page: number,
+  buildAudience: BuildAudience,
+): RedactionRect[] {
+  const manual = getRedactionsForPage(src.redactions, page, buildAudience);
+  if (buildAudience !== 'public_no_pii') return manual;
+  const dynamic = src.cache.dynamicPhraseRedactions?.[page];
+  if (!dynamic || dynamic.length === 0) return manual;
+  return manual.length === 0 ? dynamic : [...manual, ...dynamic];
+}
+
 async function ensureSourcePrepared(
   src: SourceItem,
   targetWidth: number,
@@ -1642,9 +1661,14 @@ async function ensureSourcePrepared(
   locale: AppLocale = 'ru',
   customProxyUrl?: string,
   buildAudience: BuildAudience = 'official',
+  piiMaskPhrases?: readonly string[],
 ): Promise<void> {
   throwIfAborted(signal);
   if (src.kind === 'missing_file') return;
+
+  const activeMaskPhrases =
+    buildAudience === 'public_no_pii' ? normalizePiiMaskPhrases(piiMaskPhrases) : [];
+  const phraseMaskSig = computePiiMaskPhrasesSignature(activeMaskPhrases);
 
   const effectiveOrientation = resolveEffectiveOrientationSetting(
     sectionOrientation,
@@ -1684,12 +1708,17 @@ async function ensureSourcePrepared(
       src.cache.renderedWidth === targetWidth &&
       src.cache.renderedOrientation === resolvedOrient &&
       (src.cache.renderedRotation ?? 0) === srcRot &&
+      (src.cache.renderedPhraseMaskSig ?? '') === phraseMaskSig &&
       Object.keys(src.cache.canvases).length > 0
     ) {
       return;
     }
+    const docxPlain =
+      activeMaskPhrases.length > 0
+        ? maskPiiInPlainText(src.cache.extractedText || '', activeMaskPhrases, locale).text
+        : src.cache.extractedText || '';
     const pages = paginateTextToCanvases(
-      src.cache.extractedText || '',
+      docxPlain,
       src.fileName.replace(/\.[^.]+$/, ''),
       targetWidth,
       resolvedOrient,
@@ -1707,6 +1736,7 @@ async function ensureSourcePrepared(
     src.cache.renderedWidth = targetWidth;
     src.cache.renderedOrientation = resolvedOrient;
     src.cache.renderedRotation = srcRot;
+    src.cache.renderedPhraseMaskSig = phraseMaskSig;
     return;
   }
 
@@ -1743,12 +1773,17 @@ async function ensureSourcePrepared(
       src.cache.renderedWidth === targetWidth &&
       src.cache.renderedOrientation === resolvedOrient &&
       (src.cache.renderedRotation ?? 0) === srcRot &&
+      (src.cache.renderedPhraseMaskSig ?? '') === phraseMaskSig &&
       Object.keys(src.cache.canvases).length > 0
     ) {
       return;
     }
+    const textPlain =
+      activeMaskPhrases.length > 0
+        ? maskPiiInPlainText(src.cache.extractedText || '', activeMaskPhrases, locale).text
+        : src.cache.extractedText || '';
     const pages = paginateTextToCanvases(
-      src.cache.extractedText || '',
+      textPlain,
       src.fileName.replace(/\.[^.]+$/, ''),
       targetWidth,
       resolvedOrient,
@@ -1766,6 +1801,7 @@ async function ensureSourcePrepared(
     src.cache.renderedWidth = targetWidth;
     src.cache.renderedOrientation = resolvedOrient;
     src.cache.renderedRotation = srcRot;
+    src.cache.renderedPhraseMaskSig = phraseMaskSig;
     return;
   }
 
@@ -1779,7 +1815,51 @@ async function ensureSourcePrepared(
     src.cache.selectedPages = selectedPages;
 
     const redactedPageNums = getRedactedPagesForAudience(src.redactions, buildAudience);
-    const redactedSig = computeRedactedPagesSignature(redactedPageNums);
+
+    // Dynamically locate user-configured PII phrases (e.g. home address, email) on PDF text layers
+    // during Public (No-PII) builds so edits in Google Docs / PDFs never shift coordinates off-target.
+    if (activeMaskPhrases.length > 0) {
+      const needPhraseRescan =
+        (src.cache.renderedPhraseMaskSig ?? '') !== phraseMaskSig ||
+        (src.cache.renderedRotation ?? 0) !== srcRot ||
+        !src.cache.dynamicPhraseRedactions;
+      if (needPhraseRescan) {
+        const dynamicMap: Record<number, RedactionRect[]> = {};
+        src.cache.pageTextItems = src.cache.pageTextItems || {};
+        for (const p of selectedPages) {
+          await yieldToMain(signal);
+          const pg = await pdfDocProxy.getPage(p);
+          const origVp = pg.getViewport({ scale: 1.0 });
+          const textItems =
+            src.cache.pageTextItems[p] ?? (await extractPageTextItemsSafe(pg, origVp, srcRot));
+          src.cache.pageTextItems[p] = textItems;
+          const hits = detectCustomPhraseRectsOnPdfPage({
+            page: p,
+            items: textItems,
+            phrases: activeMaskPhrases,
+            existingRedactions: getRedactionsForPage(src.redactions, p, buildAudience),
+            locale,
+            idPrefix: `pii-mask-s${src.id}`,
+          });
+          if (hits.length > 0) {
+            dynamicMap[p] = hits;
+          }
+        }
+        src.cache.dynamicPhraseRedactions = dynamicMap;
+        src.cache.renderedPhraseMaskSig = phraseMaskSig;
+      }
+      for (const pStr of Object.keys(src.cache.dynamicPhraseRedactions || {})) {
+        const pNum = Number(pStr);
+        if ((src.cache.dynamicPhraseRedactions?.[pNum]?.length ?? 0) > 0) {
+          redactedPageNums.add(pNum);
+        }
+      }
+    } else if (src.cache.dynamicPhraseRedactions || src.cache.renderedPhraseMaskSig) {
+      src.cache.dynamicPhraseRedactions = undefined;
+      src.cache.renderedPhraseMaskSig = '';
+    }
+
+    const redactedSig = `${computeRedactedPagesSignature(redactedPageNums)}|${phraseMaskSig}`;
     const isBw1Bit = src.bwScan && !uncompressedMode;
 
     if (uncompressedMode || src.mode === 'vector' || src.mode === 'smart_images') {
@@ -1981,6 +2061,7 @@ async function appendSectionToPdfDoc(
   locale: AppLocale = 'ru',
   buildAudience: BuildAudience = 'official',
   redactionStyle: RedactionStyle = DEFAULT_REDACTION_STYLE,
+  piiMaskPhrases?: readonly string[],
 ): Promise<{
   rasterBytes: number;
   vectorBytes: number;
@@ -1988,6 +2069,8 @@ async function appendSectionToPdfDoc(
   redactedPagesCount: number;
 }> {
   const isEn = locale === 'en';
+  const activeMaskPhrases =
+    buildAudience === 'public_no_pii' ? normalizePiiMaskPhrases(piiMaskPhrases) : [];
   const validLinks = sec.cloudLinks.filter((l) => l.url && l.url.trim());
   const hasTitle = sec.printTitleInBanner && sec.title && sec.title.trim();
   const hasBannerNote = Boolean(sec.bannerNote && sec.bannerNote.trim());
@@ -2074,7 +2157,11 @@ async function appendSectionToPdfDoc(
         src.cache.rawHtml &&
         (src.fileType === 'docx' || isHtmlFileName(src.fileName, src.webResolvedKind))
       ) {
-        const blocks = parseHtmlToPdfBlocks(src.cache.rawHtml);
+        const htmlForPdf =
+          activeMaskPhrases.length > 0
+            ? maskPiiInHtml(src.cache.rawHtml, activeMaskPhrases, locale).html
+            : src.cache.rawHtml;
+        const blocks = parseHtmlToPdfBlocks(htmlForPdf);
         if (blocks.length > 0) {
           if (!src.cache.smartImageCache) {
             src.cache.smartImageCache = {};
@@ -2099,15 +2186,23 @@ async function appendSectionToPdfDoc(
 
       if (!ok) {
         extractedHeadings.length = 0;
-        const heading =
+        const rawHeading =
           src.kind === 'inline_text'
             ? src.inlineHeading
             : src.kind === 'web_doc'
               ? src.fileName
               : '';
+        const heading =
+          activeMaskPhrases.length > 0
+            ? maskPiiInPlainText(rawHeading, activeMaskPhrases, locale).text
+            : rawHeading;
+        const bodyForPdf =
+          activeMaskPhrases.length > 0
+            ? maskPiiInPlainText(src.cache.extractedText || '', activeMaskPhrases, locale).text
+            : src.cache.extractedText || '';
         ok = await appendVectorTextPagesToPdfDoc(
           targetDoc,
-          src.cache.extractedText || '',
+          bodyForPdf,
           heading,
           targetOrient,
           firstPageInset,
@@ -2259,7 +2354,7 @@ async function appendSectionToPdfDoc(
       let vectorPageCount = 0;
 
       for (const p of selectedPages) {
-        const pageRedactions = getRedactionsForPage(src.redactions, p, buildAudience);
+        const pageRedactions = getEffectiveRedactionsForPdfPage(src, p, buildAudience);
         const useVectorForThisPage =
           pageRedactions.length === 0 &&
           (uncompressedMode ||
@@ -2348,7 +2443,7 @@ async function appendSectionToPdfDoc(
           const nativeVp = src.cache.viewports[p];
           const rawCanvas = src.cache.canvases[p];
           if (!nativeVp || !rawCanvas) continue;
-          const pageRedactions = getRedactionsForPage(src.redactions, p, buildAudience);
+          const pageRedactions = getEffectiveRedactionsForPdfPage(src, p, buildAudience);
           const isBw1Bit = src.bwScan && !uncompressedMode;
           const c =
             pageRedactions.length > 0
@@ -2716,6 +2811,7 @@ export async function compilePackagePdf(params: {
   buildAudience?: BuildAudience;
   insertPiiPlaceholders?: boolean;
   redactionStyle?: RedactionStyle;
+  piiMaskPhrases?: string[];
   webDocProxyUrl?: string;
   projectTemplate?: ProjectConfigExport | null;
   projectTitle?: string;
@@ -2734,6 +2830,7 @@ export async function compilePackagePdf(params: {
     buildAudience = 'official',
     insertPiiPlaceholders = true,
     redactionStyle = DEFAULT_REDACTION_STYLE,
+    piiMaskPhrases,
     webDocProxyUrl,
     projectTemplate = null,
     projectTitle,
@@ -2918,6 +3015,7 @@ export async function compilePackagePdf(params: {
           locale,
           webDocProxyUrl,
           buildAudience,
+          piiMaskPhrases,
         );
         preparedSourceUnits += estimateSourceWorkUnits(src, buildAudience) * 0.55;
         emitSectionProgress(Math.min(sectionWeights[i] * 0.75, preparedSourceUnits));
@@ -2934,6 +3032,7 @@ export async function compilePackagePdf(params: {
         locale,
         buildAudience,
         resolvedRedactionStyle,
+        piiMaskPhrases,
       );
       redactedPagesCount += est.redactedPagesCount;
       const pagesAdded = mergedDoc.getPageCount() - secStartPageIndex;
@@ -3134,6 +3233,7 @@ export async function compileMultiVolumePackage(params: {
   buildAudience?: BuildAudience;
   insertPiiPlaceholders?: boolean;
   redactionStyle?: RedactionStyle;
+  piiMaskPhrases?: string[];
   webDocProxyUrl?: string;
   projectTemplate?: ProjectConfigExport | null;
   projectTitle: string;
@@ -3154,6 +3254,7 @@ export async function compileMultiVolumePackage(params: {
     buildAudience = 'official',
     insertPiiPlaceholders = true,
     redactionStyle = DEFAULT_REDACTION_STYLE,
+    piiMaskPhrases,
     webDocProxyUrl,
     projectTemplate = null,
     projectTitle,
@@ -3213,6 +3314,7 @@ export async function compileMultiVolumePackage(params: {
       buildAudience,
       insertPiiPlaceholders,
       redactionStyle: resolvedRedactionStyle,
+      piiMaskPhrases,
       webDocProxyUrl,
       projectTemplate: null,
       projectTitle,
@@ -3267,6 +3369,7 @@ export async function compileMultiVolumePackage(params: {
       buildAudience,
       insertPiiPlaceholders,
       redactionStyle: resolvedRedactionStyle,
+      piiMaskPhrases,
       webDocProxyUrl,
       projectTemplate: null,
       projectTitle,
@@ -3349,6 +3452,7 @@ export async function compileMultiVolumePackage(params: {
           buildAudience,
           insertPiiPlaceholders,
           redactionStyle: resolvedRedactionStyle,
+          piiMaskPhrases,
           webDocProxyUrl,
           projectTemplate: null,
           projectTitle,

@@ -23,11 +23,13 @@ test('MCP initialize, tools/list, and resources/list respond with valid JSON-RPC
   assert.equal(initRes?.id, 1);
   const initResult = initRes?.result as {
     protocolVersion: string;
+    capabilities: { prompts?: { listChanged: boolean } };
     serverInfo: { name: string; version: string };
   };
   assert.equal(initResult.protocolVersion, MCP_PROTOCOL_VERSION);
   assert.equal(initResult.serverInfo.name, MCP_SERVER_NAME);
   assert.equal(initResult.serverInfo.version, MCP_SERVER_VERSION);
+  assert.deepEqual(initResult.capabilities.prompts, { listChanged: false });
 
   const notif = handleMcpJsonRpcRequest({
     jsonrpc: '2.0',
@@ -46,7 +48,17 @@ test('MCP initialize, tools/list, and resources/list respond with valid JSON-RPC
 
   const resList = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
   const resources = (resList?.result as { resources: Array<{ uri: string }> }).resources;
+  assert.equal(resources.length, 8);
   assert.ok(resources.some((r) => r.uri === 'appeal://guide/ai-agent'));
+  assert.ok(resources.some((r) => r.uri === 'appeal://skills/appeal-drafting-from-evidence'));
+  assert.ok(resources.some((r) => r.uri === 'appeal://skills/privacy-public-release'));
+
+  const promptList = handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 4, method: 'prompts/list' });
+  const prompts = (promptList?.result as { prompts: Array<{ name: string; description: string }> })
+    .prompts;
+  assert.equal(prompts.length, 5);
+  assert.ok(prompts.some((p) => p.name === 'appeal-drafting-from-evidence'));
+  assert.ok(prompts.every((p) => p.description.toLowerCase().includes('optional advisory')));
 });
 
 test('MCP tools recommend compression, build & save project JSON, inspect folder, and audit privacy', () => {
@@ -178,7 +190,7 @@ test('MCP tools recommend compression, build & save project JSON, inspect folder
   }
 });
 
-test('MCP resources/read serves AI_AGENT_GUIDE.md and portalPresets.json', () => {
+test('MCP resources/read serves AI_AGENT_GUIDE.md, portalPresets.json, and civic SKILL.md files; prompts/get returns optional advisory prompts', () => {
   const readRes = handleMcpJsonRpcRequest({
     jsonrpc: '2.0',
     id: 20,
@@ -189,6 +201,36 @@ test('MCP resources/read serves AI_AGENT_GUIDE.md and portalPresets.json', () =>
   const parsed = JSON.parse(text);
   assert.ok(Array.isArray(parsed.presets));
   assert.ok(parsed.presets.length >= 9);
+
+  const skillRes = handleMcpJsonRpcRequest({
+    jsonrpc: '2.0',
+    id: 21,
+    method: 'resources/read',
+    params: { uri: 'appeal://skills/appeal-drafting-from-evidence' },
+  });
+  const skillText = (skillRes?.result as { contents: Array<{ text: string }> }).contents[0].text;
+  assert.ok(skillText.includes('name: appeal-drafting-from-evidence'));
+  assert.ok(skillText.includes('guidance_mode: advisory'));
+
+  const promptRes = handleMcpJsonRpcRequest({
+    jsonrpc: '2.0',
+    id: 22,
+    method: 'prompts/get',
+    params: {
+      name: 'appeal-drafting-from-evidence',
+      arguments: { locale: 'ru', context: 'Ответ мэрии + 5 фото дороги' },
+    },
+  });
+  const promptResult = promptRes?.result as {
+    description: string;
+    messages: Array<{ role: string; content: { type: string; text: string } }>;
+  };
+  assert.ok(promptResult.description.includes('advisory'));
+  assert.equal(promptResult.messages.length, 1);
+  assert.equal(promptResult.messages[0].role, 'user');
+  assert.ok(promptResult.messages[0].content.text.includes('опциональный ориентир'));
+  assert.ok(promptResult.messages[0].content.text.includes('Непреложные инварианты'));
+  assert.ok(promptResult.messages[0].content.text.includes('Ответ мэрии + 5 фото дороги'));
 });
 
 test('MCP async inspect_pdf_file computes SHA-256, checks portal fit, and validates expected hash', async () => {
@@ -325,4 +367,26 @@ test('MCP format_portal_web_form_text converts HTML to clean plain text and enfo
   assert.ok(payload.text.includes('Коллективное обращение'));
   assert.ok(payload.text.includes('Просим рассмотреть инициативу.'));
   assert.ok(!payload.text.includes('<h1>'));
+
+  const maskedRes = handleMcpJsonRpcRequest({
+    jsonrpc: '2.0',
+    id: 42,
+    method: 'tools/call',
+    params: {
+      name: 'format_portal_web_form_text',
+      arguments: {
+        locale: 'ru',
+        htmlOrText: '<p>Адрес: г. Казань, ул. Баумана, д. 7, кв. 5. Email: citizen@example.ru</p>',
+        piiMaskPhrases: ['г. Казань, ул. Баумана, д. 7, кв. 5', 'citizen@example.ru'],
+      },
+    },
+  });
+  const maskedPayload = JSON.parse(
+    (maskedRes?.result as { content: Array<{ text: string }> }).content[0].text,
+  );
+  assert.equal(maskedPayload.ok, true);
+  assert.equal(maskedPayload.piiMaskedCount, 2);
+  assert.ok(!maskedPayload.text.includes('Баумана'));
+  assert.ok(!maskedPayload.text.includes('citizen@example.ru'));
+  assert.ok(maskedPayload.text.includes('[ПДн скрыты]'));
 });

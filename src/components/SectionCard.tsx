@@ -116,6 +116,8 @@ interface SectionCardProps {
   onRemoveSource: (secIndex: number, srcIndex: number) => void;
   onExtractSource: (secIndex: number, srcIndex: number) => void;
   onOpenRedaction?: (sectionId: number, sourceId: number) => void;
+  piiMaskPhrasesCount?: number;
+  onFocusPiiMaskInput?: () => void;
 }
 
 export const SectionCard: React.FC<SectionCardProps> = ({
@@ -152,6 +154,8 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   onRemoveSource,
   onExtractSource,
   onOpenRedaction,
+  piiMaskPhrasesCount = 0,
+  onFocusPiiMaskInput,
 }) => {
   const { locale, t } = useLocale();
   const uiFeatures = getUiModeFeatures(uiMode);
@@ -1161,6 +1165,35 @@ export const SectionCard: React.FC<SectionCardProps> = ({
         />
       )}
 
+      {/* Inline guidance when whole section is marked PII without visual redactions */}
+      {!isExcluded && isPii && piiRedaction.state === 'placeholder' && (
+        <div
+          data-testid={`section-pii-placeholder-hint-${index}`}
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-50/75 px-4 py-2 text-[11px] text-amber-950"
+        >
+          <span className="min-w-0 flex-1 leading-snug">
+            {t(
+              'Раздел целиком помечен как ПДн: в «Публичной (без ПДн)» сборке он заменится на 1 лист-заглушку ФЗ-152. Чтобы оставить текст и скрыть только отдельные строки (домашний адрес, email), снимите метку «ПДн» и используйте «Замазка ПДн» или «Скрыть строки ПДн».',
+              'The whole section is marked PII: Public (No PII) builds will replace it with a 1-page notice. To keep the text and hide only 1–2 lines (home address, email), unmark PII on this section and use "Redact PII" or "Mask PII strings".',
+            )}
+          </span>
+          {onFocusPiiMaskInput && (
+            <button
+              type="button"
+              data-testid={`section-unmark-and-mask-btn-${index}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onUpdateSection(section.id, { containsPii: false });
+                onFocusPiiMaskInput();
+              }}
+              className="shrink-0 rounded border border-amber-400 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-950 transition-colors hover:bg-amber-100"
+            >
+              {t('Снять метку и скрыть строки', 'Unmark & mask strings')}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Sources List (Hairline dividers, no nested cards) */}
       <div className={`divide-y divide-slate-100 px-4 transition-opacity ${isExcluded ? 'opacity-65' : ''}`}>
         {section.sources.length === 0 ? (
@@ -1233,6 +1266,35 @@ export const SectionCard: React.FC<SectionCardProps> = ({
               testId: `source-toggle-${src.id}`,
               size: 'sm',
             });
+            const renderMaskPhrasesShortcutBtn = (targetSrcId: number) => {
+              if (!onFocusPiiMaskInput) return null;
+              return (
+                <button
+                  type="button"
+                  data-testid={`source-text-mask-btn-${targetSrcId}`}
+                  onClick={() => onFocusPiiMaskInput()}
+                  title={t(
+                    'Настроить список личных строк (домашний адрес, email, телефон) для автоматического сокрытия в публичной сборке (_PUBLIC_NO_PII.pdf) без потери векторного текста',
+                    'Configure personal strings (home address, email, phone) to mask automatically in Public (_PUBLIC_NO_PII.pdf) builds while preserving selectable vector text',
+                  )}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors ${
+                    piiMaskPhrasesCount > 0
+                      ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {piiMaskPhrasesCount > 0
+                      ? t(
+                          `Строки ПДн (${piiMaskPhrasesCount})`,
+                          `PII strings (${piiMaskPhrasesCount})`,
+                        )
+                      : t('Скрыть строки ПДн', 'Mask PII strings')}
+                  </span>
+                </button>
+              );
+            };
             const outlineTitleEditorEl =
               section.sources.length >= 2 && src.kind !== 'inline_text'
                 ? (() => {
@@ -1750,6 +1812,57 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                         </>
                       )}
 
+                      {isResolvedPdf && onOpenRedaction && (() => {
+                        const redCounts = countRedactionsByScope(src.redactions);
+                        const hasAllBuilds = redCounts.allBuilds > 0;
+                        const canOpenWebRedact = Boolean(rawUrl) && src.webFetchStatus !== 'loading';
+                        return (
+                          <button
+                            type="button"
+                            data-testid={`source-redact-btn-${src.id}`}
+                            disabled={!canOpenWebRedact}
+                            onClick={() => onOpenRedaction(section.id, src.id)}
+                            title={
+                              !rawUrl
+                                ? t(
+                                    'Сначала вставьте ссылку на Google Документ / веб-PDF',
+                                    'Paste a Google Doc / web PDF URL first',
+                                  )
+                                : hasAllBuilds
+                                  ? t(
+                                      `Визуальная замазка: ${redCounts.total} блок(ов), из них ${redCounts.allBuilds} впекаются ВО ВСЕ сборки и ${redCounts.publicOnly} — только в публичную`,
+                                      `Visual redaction: ${redCounts.total} box(es) — ${redCounts.allBuilds} in ALL builds and ${redCounts.publicOnly} Public-only`,
+                                    )
+                                  : t(
+                                      'Визуальная замазка ПДн (адрес, email, ФИО) прямо на страницах веб-PDF. Если документ ещё не загружен, загрузится автоматически.',
+                                      'Visual PII redaction (address, email, names) directly on web PDF pages. Automatically fetches the document if not loaded yet.',
+                                    )
+                            }
+                            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                              hasAllBuilds
+                                ? 'border-rose-400 bg-rose-50 text-rose-950 hover:bg-rose-100'
+                                : redCounts.total > 0
+                                  ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              {hasAllBuilds
+                                ? t(
+                                    `Замазка (${redCounts.total} · все)`,
+                                    `Redact (${redCounts.total} · all)`,
+                                  )
+                                : redCounts.total > 0
+                                  ? t(`Замазка (${redCounts.total})`, `Redact (${redCounts.total})`)
+                                  : t('Замазка ПДн', 'Redact PII')}
+                            </span>
+                          </button>
+                        );
+                      })()}
+
+                      {renderMaskPhrasesShortcutBtn(src.id)}
+
                       {renderSourceOrientationAndRotation(src)}
                     </div>
 
@@ -2097,9 +2210,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
 
                   <div className="flex flex-wrap items-center gap-2">
                     {onOpenRedaction &&
-                      (src.fileType === 'image' || src.fileType === 'pdf') &&
-                      (src.kind === 'file' || src.kind === 'web_doc') &&
-                      (uiFeatures.showRedactionTools || isPii || (src.redactions?.length ?? 0) > 0) && (() => {
+                      (src.fileType === 'image' || src.fileType === 'pdf') && (() => {
                         const redCounts = countRedactionsByScope(src.redactions);
                         const hasAllBuilds = redCounts.allBuilds > 0;
                         return (
@@ -2140,6 +2251,8 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                           </button>
                         );
                       })()}
+
+                    {isTextOrDocx && renderMaskPhrasesShortcutBtn(src.id)}
 
                     {uiFeatures.showAdvancedSourceControls && src.fileType === 'pdf' && (
                       <label className="flex items-center gap-1.5 text-slate-600">
@@ -2322,6 +2435,7 @@ export const SectionCard: React.FC<SectionCardProps> = ({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {renderMaskPhrasesShortcutBtn(src.id)}
                     {uiFeatures.showAdvancedSourceControls && renderSourceOrientationAndRotation(src)}
                     <div className="inline-flex items-center rounded border border-slate-200 bg-slate-50 p-0.5">
                       <button

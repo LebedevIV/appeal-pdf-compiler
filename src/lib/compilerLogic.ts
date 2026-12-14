@@ -35,6 +35,7 @@ import {
   normalizeRedactionStyle,
   sanitizeRedactionsForPublicTemplate,
 } from './pdfRedaction';
+import { maskPiiInPlainText, normalizePiiMaskPhrases } from './piiTextMasking';
 
 export const PORTAL_PRESETS: PortalPreset[] = loadPortalPresets('ru');
 
@@ -329,10 +330,12 @@ export function sanitizeProjectTemplateForPublicPdf(
   const redactedLabel = isEn
     ? '[Redacted PII source — official build only]'
     : '[Скрытый источник с ПДн — только в официальной сборке]';
+  const maskPhrases = normalizePiiMaskPhrases(template.settings.piiMaskPhrases);
   const nextSettings: CompilerSettings = { ...template.settings };
   delete nextSettings.projectBaseDir;
   delete nextSettings.webDocProxyUrl;
   delete nextSettings.allowAgentPageInspection;
+  delete nextSettings.piiMaskPhrases;
 
   return {
     ...template,
@@ -352,6 +355,14 @@ export function sanitizeProjectTemplateForPublicPdf(
           sourcesMeta: sec.sourcesMeta.map((m) => {
             const copy = { ...m };
             delete copy.absolutePath;
+            if (maskPhrases.length > 0) {
+              if (copy.inlineHeading) {
+                copy.inlineHeading = maskPiiInPlainText(copy.inlineHeading, maskPhrases, locale).text;
+              }
+              if (copy.inlineText) {
+                copy.inlineText = maskPiiInPlainText(copy.inlineText, maskPhrases, locale).text;
+              }
+            }
             if (copy.redactions && copy.redactions.length > 0) {
               copy.redactions = sanitizeRedactionsForPublicTemplate(copy.redactions);
             }
@@ -2871,6 +2882,13 @@ export function serializeProjectConfig(
       : savedAtUnix;
 
   const cleanBaseDir = (settings.projectBaseDir || '').trim();
+  const cleanMaskPhrases = normalizePiiMaskPhrases(settings.piiMaskPhrases);
+  const serializedSettings: CompilerSettings = { ...settings };
+  if (cleanMaskPhrases.length > 0) {
+    serializedSettings.piiMaskPhrases = cleanMaskPhrases;
+  } else {
+    delete serializedSettings.piiMaskPhrases;
+  }
   return {
     format: PROJECT_CONFIG_FORMAT,
     version: 6,
@@ -2882,7 +2900,7 @@ export function serializeProjectConfig(
     ...(projectTitleLocked ? { projectTitleLocked: true } : {}),
     ...(projectFolderName.trim() ? { projectFolderName: projectFolderName.trim() } : {}),
     ...(cleanBaseDir ? { projectBaseDir: cleanBaseDir } : {}),
-    settings: { ...settings },
+    settings: serializedSettings,
     sections: sections.map((s) => ({
       ...(isChapterDivider(s) ? { sectionKind: 'chapter_divider' as const } : {}),
       title: s.title,
@@ -3422,6 +3440,11 @@ export function mergeImportedProjectConfig(
     const savedProxyUrl = readFirstString(st, ['webDocProxyUrl', 'corsProxyUrl'])?.trim();
     if (savedProxyUrl) {
       settingsPatch.webDocProxyUrl = savedProxyUrl;
+    }
+
+    const savedMaskPhrases = normalizePiiMaskPhrases(st.piiMaskPhrases);
+    if (savedMaskPhrases.length > 0) {
+      settingsPatch.piiMaskPhrases = savedMaskPhrases;
     }
   } else {
     defaultsAppliedCount += 1;

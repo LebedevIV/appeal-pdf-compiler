@@ -141,9 +141,11 @@ import {
   type UnifiedReviewQueueItem,
 } from './lib/reviewQueue';
 import {
+  extractSuggestedPiiPhrasesFromSources,
   renderSourcePageSnapshotLocally,
   scanSourcePdfForPiiLocally,
 } from './lib/pdf/pdfPiiScan';
+import { normalizePiiMaskPhrases, summarizeBlindPiiScan } from './lib/piiTextMasking';
 import {
   getEmbeddedAgentPlaybook,
   getEmbeddedAgentPlaybooks,
@@ -279,6 +281,7 @@ export default function App() {
   const agentReviewItemsRef = useRef<AgentCustomReviewItem[]>([]);
   agentReviewItemsRef.current = agentReviewItems;
   const [isScanningPii, setIsScanningPii] = useState(false);
+  const [piiMaskFocusSeq, setPiiMaskFocusSeq] = useState(0);
   const [compilation, setCompilation] = useState<CompilationResult | null>(null);
   const [dualBundle, setDualBundle] = useState<DualBundleResult | null>(null);
   const [multiVolume, setMultiVolume] = useState<MultiVolumeResult | null>(null);
@@ -364,6 +367,8 @@ export default function App() {
   const actionToastTimerRef = useRef<number | null>(null);
   const sectionsRef = useRef<SectionItem[]>(sections);
   sectionsRef.current = sections;
+  const settingsRef = useRef<CompilerSettings>(settings);
+  settingsRef.current = settings;
   const projectTitleRef = useRef(projectTitle);
   projectTitleRef.current = projectTitle;
   const isProjectTitleLockedRef = useRef(isProjectTitleLocked);
@@ -1436,12 +1441,95 @@ export default function App() {
     [sections, agentReviewItems, locale],
   );
 
+  const handleFocusPiiMaskInput = () => {
+    setActiveView('compiler');
+    setPiiMaskFocusSeq((n) => n + 1);
+  };
+
+  const handleExtractSuggestedPiiPhrases = async (): Promise<string[]> => {
+    const current = sectionsRef.current;
+    // Best-effort auto-fetch of unfetched web docs that have URLs so contact extraction works in 1 click
+    for (const sec of current) {
+      if (sec.excluded) continue;
+      for (const src of sec.sources) {
+        if (src.excluded) continue;
+        if (
+          src.kind === 'web_doc' &&
+          src.sourceUrl?.trim() &&
+          src.webFetchStatus !== 'loading' &&
+          !src.cache.rawBuffer?.byteLength &&
+          !src.cache.rawHtml &&
+          !src.cache.extractedText
+        ) {
+          await handleFetchWebDocNow(sec.id, src.id);
+        }
+      }
+    }
+    const suggested = await extractSuggestedPiiPhrasesFromSources(sectionsRef.current);
+    return suggested.map((item) => item.value);
+  };
+
   const handleOpenRedaction = (
     sectionId: number,
     sourceId: number,
     options?: { page?: number; rectId?: string | null },
   ) => {
     setActiveView('compiler');
+    const sec = sectionsRef.current.find((s) => s.id === sectionId);
+    const src = sec?.sources.find((item) => item.id === sourceId);
+
+    if (
+      src &&
+      src.kind === 'web_doc' &&
+      (!src.cache.rawBuffer || src.cache.rawBuffer.byteLength === 0)
+    ) {
+      if (!src.sourceUrl?.trim()) {
+        showActionToast(
+          'warn',
+          t(
+            'Сначала вставьте ссылку на Google Документ / веб-PDF, затем откройте «Замазка ПДн».',
+            'Paste a Google Doc / web PDF URL first, then open "Redact PII".',
+          ),
+        );
+        return;
+      }
+      showActionToast(
+        'neutral',
+        t(
+          'Загружаем веб-документ для визуальной замазки ПДн...',
+          'Fetching web document for visual PII redaction...',
+        ),
+      );
+      void handleFetchWebDocNow(sectionId, sourceId).then((fetchedType) => {
+        const refreshed = sectionsRef.current
+          .find((s) => s.id === sectionId)
+          ?.sources.find((item) => item.id === sourceId);
+        if (
+          fetchedType === 'pdf' &&
+          refreshed &&
+          refreshed.cache.rawBuffer &&
+          refreshed.cache.rawBuffer.byteLength > 0
+        ) {
+          setRedactionTarget({
+            sectionId,
+            sourceId,
+            ...(options?.page !== undefined ? { initialPage: options.page } : {}),
+            ...(options?.rectId !== undefined ? { focusRectId: options.rectId } : {}),
+          });
+        } else if (fetchedType === 'text') {
+          showActionToast(
+            'neutral',
+            t(
+              'Этот веб-документ загружен в векторном HTML/тексте — используйте список «Скрыть мои контакты / строки» справа, чтобы замаскировать адрес/email без потери текста.',
+              'This web document loaded as vector HTML/text — use "Mask my contacts / strings" on the right to mask address/email while keeping selectable text.',
+            ),
+          );
+          handleFocusPiiMaskInput();
+        }
+      });
+      return;
+    }
+
     setRedactionTarget({
       sectionId,
       sourceId,
@@ -1487,7 +1575,11 @@ export default function App() {
       if (options?.sectionId !== undefined && sec.id !== options.sectionId) continue;
       for (const src of sec.sources) {
         if (options?.sourceId !== undefined && src.id !== options.sourceId) continue;
-        if (src.fileType === 'pdf' && src.kind !== 'missing_file') {
+        const isWebDocPdfCandidate =
+          src.kind === 'web_doc' &&
+          Boolean(src.sourceUrl?.trim()) &&
+          (src.fileType === 'pdf' || (src.webExportFormat || 'pdf') === 'pdf');
+        if ((src.fileType === 'pdf' && src.kind !== 'missing_file') || isWebDocPdfCandidate) {
           targets.push({ sec, src });
         }
       }
@@ -1518,8 +1610,21 @@ export default function App() {
       const additionsByKey = new Map<string, RedactionRect[]>();
 
       for (const { sec, src } of targets) {
-        const res = await scanSourcePdfForPiiLocally(src, {
-          existingRedactions: src.redactions ?? [],
+        let activeSrc = src;
+        if (
+          activeSrc.kind === 'web_doc' &&
+          activeSrc.sourceUrl?.trim() &&
+          (!activeSrc.cache.rawBuffer || activeSrc.cache.rawBuffer.byteLength === 0)
+        ) {
+          await handleFetchWebDocNow(sec.id, activeSrc.id);
+          activeSrc =
+            sectionsRef.current
+              .find((s) => s.id === sec.id)
+              ?.sources.find((item) => item.id === activeSrc.id) ?? activeSrc;
+        }
+        if (activeSrc.fileType !== 'pdf') continue;
+        const res = await scanSourcePdfForPiiLocally(activeSrc, {
+          existingRedactions: activeSrc.redactions ?? [],
           scope,
           locale: activeLocale,
         });
@@ -2153,10 +2258,13 @@ export default function App() {
     markStaleIfCompiled();
   };
 
-  const handleFetchWebDocNow = async (sectionId: number, sourceId: number) => {
-    const sec = sections.find((s) => s.id === sectionId);
+  const handleFetchWebDocNow = async (
+    sectionId: number,
+    sourceId: number,
+  ): Promise<SourceItem['fileType'] | null> => {
+    const sec = sectionsRef.current.find((s) => s.id === sectionId);
     const src = sec?.sources.find((item) => item.id === sourceId);
-    if (!sec || !src) return;
+    if (!sec || !src) return null;
 
     handleUpdateSource(sectionId, sourceId, {
       webFetchStatus: 'loading',
@@ -2235,6 +2343,7 @@ export default function App() {
           ),
         );
       }
+      return meta.fileType;
     } catch (err) {
       const msg =
         err instanceof Error
@@ -2248,6 +2357,7 @@ export default function App() {
       setStatusMessage(
         t(`Ошибка загрузки веб-источника: ${msg}`, `Web document fetch failed: ${msg}`),
       );
+      return null;
     }
   };
 
@@ -2892,6 +3002,7 @@ export default function App() {
         buildAudience: activeAudience,
         insertPiiPlaceholders: activePlaceholders,
         redactionStyle: normalizeRedactionStyle(activeSettings.redactionStyle),
+        piiMaskPhrases: activeSettings.piiMaskPhrases,
         webDocProxyUrl: activeSettings.webDocProxyUrl,
         projectTemplate: templatePayload,
         projectTitle,
@@ -3053,6 +3164,7 @@ export default function App() {
             webDocProxyUrl: baseSettings.webDocProxyUrl,
             insertPiiPlaceholders: activePlaceholders,
             redactionStyle: normalizeRedactionStyle(baseSettings.redactionStyle),
+            piiMaskPhrases: baseSettings.piiMaskPhrases,
             projectTitle,
             locale,
             signal: controller.signal,
@@ -3227,6 +3339,7 @@ export default function App() {
           buildAudience: audience,
           insertPiiPlaceholders: activePlaceholders,
           redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
+          piiMaskPhrases: settings.piiMaskPhrases,
           webDocProxyUrl: settings.webDocProxyUrl,
           projectTemplate: buildTemplate(baseResPx, baseQual),
           projectTitle,
@@ -3269,6 +3382,7 @@ export default function App() {
                 buildAudience: audience,
                 insertPiiPlaceholders: activePlaceholders,
                 redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
+                piiMaskPhrases: settings.piiMaskPhrases,
                 webDocProxyUrl: settings.webDocProxyUrl,
                 projectTitle,
                 locale,
@@ -3303,6 +3417,7 @@ export default function App() {
             buildAudience: audience,
             insertPiiPlaceholders: activePlaceholders,
             redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
+            piiMaskPhrases: settings.piiMaskPhrases,
             webDocProxyUrl: settings.webDocProxyUrl,
             projectTemplate: buildTemplate(tunedResPx, tunedQual),
             projectTitle,
@@ -3653,6 +3768,7 @@ export default function App() {
         buildAudience,
         insertPiiPlaceholders,
         redactionStyle: normalizeRedactionStyle(settings.redactionStyle),
+        piiMaskPhrases: settings.piiMaskPhrases,
         webDocProxyUrl: settings.webDocProxyUrl,
         projectTemplate: templatePayload,
         projectTitle,
@@ -4021,7 +4137,7 @@ export default function App() {
         activeView,
         projectTitle,
         isProjectTitleLocked,
-        settings,
+        settings: settingsRef.current,
         isCompiling,
         statusTone,
         statusMessage,
@@ -4077,9 +4193,84 @@ export default function App() {
         ...(patch.allowAgentPageInspection !== undefined
           ? { allowAgentPageInspection: Boolean(patch.allowAgentPageInspection) }
           : {}),
+        ...(patch.piiMaskPhrases !== undefined
+          ? (() => {
+              const cleaned = normalizePiiMaskPhrases(patch.piiMaskPhrases);
+              return { piiMaskPhrases: cleaned.length > 0 ? cleaned : undefined };
+            })()
+          : {}),
       };
+      const nextSettings = { ...settingsRef.current, ...sanitizedPatch };
+      settingsRef.current = nextSettings;
       setSettings((prev) => ({ ...prev, ...sanitizedPatch }));
       markStaleIfCompiled();
+    },
+    setPiiMaskPhrases: (phrases) => {
+      const cleaned = normalizePiiMaskPhrases(Array.isArray(phrases) ? phrases : []);
+      settingsRef.current = {
+        ...settingsRef.current,
+        piiMaskPhrases: cleaned.length > 0 ? cleaned : undefined,
+      };
+      setSettings((prev) => ({
+        ...prev,
+        piiMaskPhrases: cleaned.length > 0 ? cleaned : undefined,
+      }));
+      markStaleIfCompiled();
+      return { ok: true, count: cleaned.length };
+    },
+    scanAndMaskTextPii: async (options) => {
+      try {
+        const shouldFetch = options?.fetchWebDocs !== false;
+        const autoApply = options?.autoApply !== false;
+        if (shouldFetch) {
+          for (const sec of sectionsRef.current) {
+            if (sec.excluded) continue;
+            for (const src of sec.sources) {
+              if (src.excluded) continue;
+              if (
+                src.kind === 'web_doc' &&
+                src.sourceUrl?.trim() &&
+                src.webFetchStatus !== 'loading' &&
+                !src.cache.rawBuffer?.byteLength &&
+                !src.cache.rawHtml &&
+                !src.cache.extractedText
+              ) {
+                await handleFetchWebDocNow(sec.id, src.id);
+              }
+            }
+          }
+        }
+        const suggested = await extractSuggestedPiiPhrasesFromSources(sectionsRef.current);
+        const { nextPhrases, summary } = summarizeBlindPiiScan({
+          suggested,
+          existingPhrases: settingsRef.current.piiMaskPhrases,
+          autoApply,
+        });
+        if (autoApply && summary.addedCount > 0) {
+          settingsRef.current = {
+            ...settingsRef.current,
+            piiMaskPhrases: nextPhrases.length > 0 ? nextPhrases : undefined,
+          };
+          setSettings((prev) => ({
+            ...prev,
+            piiMaskPhrases: nextPhrases.length > 0 ? nextPhrases : undefined,
+          }));
+          markStaleIfCompiled();
+        }
+        return summary;
+      } catch (err) {
+        return {
+          ok: false,
+          foundCount: 0,
+          addedCount: 0,
+          totalConfiguredCount: normalizePiiMaskPhrases(settingsRef.current.piiMaskPhrases).length,
+          applied: false,
+          byCategory: {},
+          privacyGuarantee:
+            '100% browser-local scan; raw personal strings are never returned to AI agents or serialized to DOM.',
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
     },
     addFiles: (files) => {
       if (!Array.isArray(files) || files.length === 0) {
@@ -5153,7 +5344,11 @@ export default function App() {
           summaryText,
           includeSummary: Boolean(opts.includeSummary),
           maxTextChars: opts.charLimit ?? null,
-          locale,
+          locale: localeRef.current,
+          piiMaskPhrases:
+            (settingsRef.current.buildAudience ?? 'official') === 'public_no_pii'
+              ? settingsRef.current.piiMaskPhrases
+              : undefined,
         });
         return {
           ok: true,
@@ -5220,6 +5415,8 @@ export default function App() {
         agentBridgeRef.current!.setSourceOutlineTitle(secId, srcId, title),
       setSourceRedactions: (secId, srcId, rects) =>
         agentBridgeRef.current!.setSourceRedactions(secId, srcId, rects),
+      setPiiMaskPhrases: (phrases) => agentBridgeRef.current!.setPiiMaskPhrases(phrases),
+      scanAndMaskTextPii: (opts) => agentBridgeRef.current!.scanAndMaskTextPii(opts),
       detectPiiCandidates: (opts) => agentBridgeRef.current!.detectPiiCandidates(opts),
       setReviewQueue: (items) => agentBridgeRef.current!.setReviewQueue(items),
       clearReviewQueue: () => agentBridgeRef.current!.clearReviewQueue(),
@@ -5575,6 +5772,9 @@ export default function App() {
             onOpenReviewItem={handleOpenReviewItem}
             onResolveReviewItem={handleResolveCustomReviewItem}
             onClearReviewQueue={handleClearReviewQueue}
+            piiMaskFocusSeq={piiMaskFocusSeq}
+            onFocusPiiMaskInput={handleFocusPiiMaskInput}
+            onExtractSuggestedPiiPhrases={handleExtractSuggestedPiiPhrases}
           />
         )}
 

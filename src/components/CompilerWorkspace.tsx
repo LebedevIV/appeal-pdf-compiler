@@ -208,6 +208,9 @@ interface CompilerWorkspaceProps {
   onOpenReviewItem?: (item: UnifiedReviewQueueItem) => void;
   onResolveReviewItem?: (itemId: string) => void;
   onClearReviewQueue?: () => void;
+  piiMaskFocusSeq?: number;
+  onFocusPiiMaskInput?: () => void;
+  onExtractSuggestedPiiPhrases?: () => Promise<string[]>;
 }
 
 export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
@@ -310,6 +313,9 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
   onOpenReviewItem,
   onResolveReviewItem,
   onClearReviewQueue,
+  piiMaskFocusSeq = 0,
+  onFocusPiiMaskInput,
+  onExtractSuggestedPiiPhrases,
 }) => {
   const { locale, t } = useLocale();
   const uiFeatures = getUiModeFeatures(uiMode);
@@ -1891,6 +1897,8 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                           onRemoveSource={onRemoveSource}
                           onExtractSource={onExtractSourceToSection}
                           onOpenRedaction={onOpenRedaction}
+                          piiMaskPhrasesCount={(settings.piiMaskPhrases ?? []).length}
+                          onFocusPiiMaskInput={onFocusPiiMaskInput}
                         />
                       );
                     })}
@@ -2151,6 +2159,8 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
                           selectedPreset={selectedPortalPreset}
                           summaryText={summaryText}
                           extractPlainText={extractSectionPlainText}
+                          piiMaskPhrases={settings.piiMaskPhrases}
+                          isPublicNoPii={buildAudience === 'public_no_pii'}
                         />
                       </div>
                     )}
@@ -2211,6 +2221,8 @@ export const CompilerWorkspace: React.FC<CompilerWorkspaceProps> = ({
           onOpenReviewItem={onOpenReviewItem}
           onResolveReviewItem={onResolveReviewItem}
           onClearReviewQueue={onClearReviewQueue}
+          piiMaskFocusSeq={piiMaskFocusSeq}
+          onExtractSuggestedPiiPhrases={onExtractSuggestedPiiPhrases}
         />
       </div>
 

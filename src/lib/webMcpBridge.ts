@@ -81,13 +81,14 @@ export function buildWebMcpToolDefinitions(
     {
       name: 'appeal_get_playbook',
       description:
-        'Read one or all embedded civic workflow playbooks mirrored from `.agents/skills/` (works even inside standalone offline `Appeal_Compiler_Local.html` with no disk access). Pass id: "appeal-dossier-assembly" | "privacy-public-release" | "rebuttal-second-wave" | "signature-sheets-campaign", or omit id to list all 4 playbooks.',
+        'Read one or all OPTIONAL advisory civic workflow playbooks mirrored from `.agents/skills/` (works even inside standalone offline `Appeal_Compiler_Local.html` with no disk access). Each playbook separates non-negotiable `hardInvariants` from optional baseline `steps` that stronger models may freely adapt. Pass id: "appeal-drafting-from-evidence" | "appeal-dossier-assembly" | "privacy-public-release" | "rebuttal-second-wave" | "signature-sheets-campaign", or omit id to list all 5 playbooks.',
       inputSchema: {
         type: 'object',
         properties: {
           id: {
             type: 'string',
             enum: [
+              'appeal-drafting-from-evidence',
               'appeal-dossier-assembly',
               'privacy-public-release',
               'rebuttal-second-wave',
@@ -218,6 +219,53 @@ export function buildWebMcpToolDefinitions(
           applied: patch,
         };
       },
+    },
+    {
+      name: 'appeal_set_pii_mask_phrases',
+      description:
+        'Configure browser-local personal strings/contacts (home address, personal email, phone, passport/ID) to automatically mask in Public (No-PII) builds across DOCX, HTML, TXT, Google Docs, Portal Web-Form text, and PDF text layers without hiding the whole section. Phrases stay strictly local and are stripped from public PDF templates and #appeal-agent-live-state. Pass [] to clear.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          phrases: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'List of personal strings to mask in Public (No-PII) builds (pass [] to clear).',
+          },
+        },
+        required: ['phrases'],
+      },
+      execute: (args) => {
+        const phrases = Array.isArray(args.phrases)
+          ? args.phrases.filter((p): p is string => typeof p === 'string')
+          : [];
+        return api.setPiiMaskPhrases(phrases);
+      },
+    },
+    {
+      name: 'appeal_scan_and_mask_text_pii',
+      description:
+        'Run a 100% browser-local blind PII contact/address scan across all loaded DOCX, HTML, TXT, inline text, Google Docs, and PDF text layers (skipping official agency domains/addresses). When autoApply is true (default), merges discovered personal strings directly into local settings.piiMaskPhrases for Public (No-PII) builds and returns ONLY PII-free category counts (zero raw addresses, emails, phones, or IDs are exposed to the AI context).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          autoApply: {
+            type: 'boolean',
+            default: true,
+            description: 'Merge discovered personal strings into local settings.piiMaskPhrases automatically.',
+          },
+          fetchWebDocs: {
+            type: 'boolean',
+            default: true,
+            description: 'Fetch uncached public web_doc sources (e.g. Google Docs) locally before scanning.',
+          },
+        },
+      },
+      execute: (args) =>
+        api.scanAndMaskTextPii({
+          ...(typeof args.autoApply === 'boolean' ? { autoApply: args.autoApply } : {}),
+          ...(typeof args.fetchWebDocs === 'boolean' ? { fetchWebDocs: args.fetchWebDocs } : {}),
+        }),
     },
     {
       name: 'appeal_add_text_section',

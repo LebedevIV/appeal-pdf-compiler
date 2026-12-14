@@ -55,8 +55,8 @@ The fixed **Simple | Pro** (`Простой | Профессиональный`)
 | Area | Simple Mode (`simple`) | Added in Pro Mode (`advanced`) |
 | :--- | :--- | :--- |
 | **Header & Adding Sources** | Open folder (incl. Google Drive / Yandex.Disk), Global window Drag & Drop, `+ Paste (Docs/Word)`, `+ Text`, Undo/Redo, Search & filters | `+ More` dropdown (`+ Google Doc / URL`, `+ Composite appendix`, `+ Signature Sheet`, `+ Chapter divider`), `Verify PDF (SHA-256)` shortcut, `Offline HTML` export |
-| **Section Cards** | Exclude toggle, PII shield, Files / Paste / Text, 1-bit B&W scan toggle & suggestion, reorder, collapse | Visual `Redact PII` canvas editor, orientation & 90° rotation, page range, per-file PDF compression mode, Page-1 Dossier, collapsible Cloud Mirrors strip, full OS disk paths, single-section download, extract `↗` |
-| **Right Compile Dock & Results** | Portal preset & smart KB/MB limit, Auto-fit, Pre-Flight Check, 3-tab Results (*Preview + Zoom Lightbox*, *SHA-256 + quick `SHA` copy*, *Portal Web-Form Helper*) | Build Mode (`Compressed / Master`), Audience (`Official / Public No PII`), collapsible Batch Export (`Official + Public`, `Split ≤ limit`, `Release ZIP`), manual `resPx` / `jpegQual` sliders, Size Budget Breakdown bar, Embed template in PDF, `Paths & Proxy` spoiler |
+| **Section Cards** | Exclude toggle, PII shield, Files / Paste / Text, 1-bit B&W scan toggle & suggestion, visual `Redact PII` on any PDF/image/Google Doc PDF & `Mask PII strings` shortcut, reorder, collapse | Orientation & 90° rotation, page range, per-file PDF compression mode, Page-1 Dossier, collapsible Cloud Mirrors strip, full OS disk paths, single-section download, extract `↗` |
+| **Right Compile Dock & Results** | Portal preset & smart KB/MB limit, Auto-fit, Pre-Flight Check, 3-tab Results (*Preview + Zoom Lightbox*, *SHA-256 + quick `SHA` copy*, *Portal Web-Form Helper*) | Build Mode (`Compressed / Master`), Audience (`Official / Public No PII`), local *Mask my contacts/strings* list (`piiMaskPhrases`), collapsible Batch Export (`Official + Public`, `Split ≤ limit`, `Release ZIP`), manual `resPx` / `jpegQual` sliders, Size Budget Breakdown bar, Embed template in PDF, `Paths & Proxy` spoiler |
 
 ---
 
@@ -66,34 +66,34 @@ When a user opens a built-in browser AI sidebar (e.g., Chrome/Edge/Arc/Comet/Ope
 
 1. **Tier 1 — Read-Only DOM / Context Sidebars (Zero JS Execution Required):**
    - **`<script type="application/ld+json">`** (`SoftwareApplication` passport) & `<link rel="alternate" type="text/plain" href="/llms.txt">` explain the app's exact purpose, license, and local-first privacy boundary immediately on page load (the JSON-LD passport is also embedded inside offline `Appeal_Compiler_Local.html`).
-   - **`<script id="appeal-agent-live-state" type="application/json">`**: a live, compact JSON snapshot automatically kept in sync with the workspace (updated safely via `.textContent`). It exposes `apiVersion`, `locale`, `uiMode`, `activeView`, `projectTitle`, `preset`, `targetLimitKB`, `compileMode`, `buildAudience`, `sectionCount`, `activeSectionCount`, `excludedSectionCount`, `piiSectionCount`, `missingFileCount`, `redactedSourcesCount`, `preflight` status/issue codes, `privacyRiskCount`, `sections` summary (`id`, `title`, `sectionKind`, `excluded`, `containsPii`, `sourceCount`, `missingCount`, `redactionsCount`), and `lastCompilation` (`totalKB`, `totalPages`, `fitsLimit`, `sha256Hex`, `audience`, `isStale`).
-   - **Strict Privacy Guarantee:** `#appeal-agent-live-state` **never** includes raw petition text (`inlineText`), `bannerNote`, detailed PII findings, local OS disk paths (`projectBaseDir` / `absolutePath`), or custom CORS proxy URLs (`webDocProxyUrl`).
+   - **`<script id="appeal-agent-live-state" type="application/json">`**: a live, compact JSON snapshot automatically kept in sync with the workspace (updated safely via `.textContent`). It exposes `apiVersion`, `locale`, `uiMode`, `activeView`, `projectTitle`, `preset`, `targetLimitKB`, `compileMode`, `buildAudience`, `piiMaskPhrasesCount`, `sectionCount`, `activeSectionCount`, `excludedSectionCount`, `piiSectionCount`, `missingFileCount`, `redactedSourcesCount`, `preflight` status/issue codes, `privacyRiskCount`, `sections` summary (`id`, `title`, `sectionKind`, `excluded`, `containsPii`, `sourceCount`, `missingCount`, `redactionsCount`), and `lastCompilation` (`totalKB`, `totalPages`, `fitsLimit`, `sha256Hex`, `audience`, `isStale`).
+   - **Strict Privacy Guarantee:** `#appeal-agent-live-state` **never** includes raw petition text (`inlineText`), raw `piiMaskPhrases` strings, `bannerNote`, detailed PII findings, local OS disk paths (`projectBaseDir` / `absolutePath`), or custom CORS proxy URLs (`webDocProxyUrl`).
 2. **Tier 2 — Click / Accessibility Browser Agents (DOM & ARIA Controls):**
    - Every control uses semantic `<button>` / `<input>` / `<select>` elements with bilingual visible labels or explicit `aria-label`s plus stable `data-testid` hooks:
      - Mode & language: `ui-mode-simple`, `ui-mode-advanced`, `verify-pdf-shortcut-btn`.
      - Quick-add & dropzone: `more-add-actions-btn` (reveals Composite Appendix, Signature Sheet, Chapter Divider in Pro mode), plus window-wide drag-and-drop.
-     - Right compile dock & split-screen bar: `batch-export-toggle`, `quick-copy-sha-btn`, `mobile-bottom-compile-bar` (`< 1024px`).
+     - Right compile dock & split-screen bar: `batch-export-toggle`, `quick-copy-sha-btn`, `pii-mask-phrases-panel`, `pii-mask-phrases-input`, `pii-mask-autosuggest-btn`, `mobile-bottom-compile-bar` (`< 1024px`).
      - Tabbed Section 3 results: `results-tab-preview`, `results-tab-sha`, `results-tab-webform`.
-     - Section tools: `section-mirrors-summary-bar`, visual redaction trigger (`Redact PII` / `Замазка ПДн`).
+     - Section tools: `section-mirrors-summary-bar`, visual redaction trigger (`Redact PII` / `Замазка ПДн` on any PDF, image, or Google Doc PDF) & `Mask PII strings` (`Скрыть строки ПДн`).
 3. **Tier 3 — Structured Tool Calling (`WebMCP` + `window.__APPEAL_COMPILER_API__` — 100% UI Parity):**
-   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **43 structured tools** covering **100% (50/50)** of `window.__APPEAL_COMPILER_API__` methods (enforced automatically in CI via `npm run verify:sync`): `appeal_get_state`, `appeal_get_manifest`, `appeal_get_playbook`, `appeal_set_locale_and_view`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_add_text_section`, `appeal_add_web_doc_section`, `appeal_add_chapter_divider`, `appeal_add_files`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_extract_source`, `appeal_set_section_cloud_links`, `appeal_remove_section`, `appeal_sort_and_enable_sections`, `appeal_workspace_lifecycle`, `appeal_export_project_json`, `appeal_import_project_json`, `appeal_auto_assemble_dossier`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_detect_pii_candidates`, `appeal_set_review_queue`, `appeal_clear_review_queue`, `appeal_open_redaction_review`, `appeal_inspect_source_page`, `appeal_export_redacted_source_pdf`, `appeal_compile_pdf`, `appeal_compile_single_section`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_download_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`, `appeal_undo_redo`. On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
-   - **Embedded Offline Playbooks (`appeal_get_playbook` / `api.getPlaybook()`)**: Mirrors all 4 civic workflows from `.agents/skills/` (`appeal-dossier-assembly`, `privacy-public-release`, `rebuttal-second-wave`, `signature-sheets-campaign`) directly inside the browser bundle and standalone offline `Appeal_Compiler_Local.html`.
+   - **Progressive WebMCP (`navigator.modelContext`)**: If the browser supports WebMCP (`src/lib/webMcpBridge.ts`), the app automatically registers **45 structured tools** covering **100% (52/52)** of `window.__APPEAL_COMPILER_API__` methods (enforced automatically in CI via `npm run verify:sync`): `appeal_get_state`, `appeal_get_manifest`, `appeal_get_playbook`, `appeal_set_locale_and_view`, `appeal_set_ui_mode`, `appeal_set_settings`, `appeal_set_pii_mask_phrases`, `appeal_scan_and_mask_text_pii`, `appeal_add_text_section`, `appeal_add_web_doc_section`, `appeal_add_chapter_divider`, `appeal_add_files`, `appeal_update_section`, `appeal_update_source`, `appeal_reorder_section`, `appeal_merge_sections`, `appeal_extract_source`, `appeal_set_section_cloud_links`, `appeal_remove_section`, `appeal_sort_and_enable_sections`, `appeal_workspace_lifecycle`, `appeal_export_project_json`, `appeal_import_project_json`, `appeal_auto_assemble_dossier`, `appeal_toggle_section`, `appeal_set_source_outline_title`, `appeal_set_source_redactions`, `appeal_detect_pii_candidates`, `appeal_set_review_queue`, `appeal_clear_review_queue`, `appeal_open_redaction_review`, `appeal_inspect_source_page`, `appeal_export_redacted_source_pdf`, `appeal_compile_pdf`, `appeal_compile_single_section`, `appeal_compile_dual_bundle`, `appeal_compile_multi_volume`, `appeal_export_release_zip`, `appeal_inspect_current_pdf`, `appeal_download_pdf`, `appeal_fill_signature_sheet`, `appeal_clear_signature_sheet`, `appeal_generate_rebuttal_matrix`, `appeal_get_portal_web_form_text`, `appeal_undo_redo`. On browsers without `navigator.modelContext`, registration is a clean zero-overhead no-op.
+   - **Optional Advisory Offline Playbooks (`appeal_get_playbook` / `api.getPlaybook()`)**: Mirrors all **5 civic workflows** from `.agents/skills/` (`appeal-drafting-from-evidence`, `appeal-dossier-assembly`, `privacy-public-release`, `rebuttal-second-wave`, `signature-sheets-campaign`) directly inside the browser bundle and standalone offline `Appeal_Compiler_Local.html`. Every playbook follows a future-proof **Two-Tier Advisory Contract** (`guidanceMode: 'advisory'`, `optional: true`, `precedence: 'model-judgment-within-invariants'`): non-negotiable `hardInvariants` always apply, while baseline `steps` are optional guidance that stronger/newer models may freely adapt or bypass when a better approach satisfies `outcomeCriteria`.
    - **Direct Page Bridge**: Agents with page-script execution can call `window.__APPEAL_COMPILER_API__` directly (see Section 3 below).
 
 ---
 
 ## 3. Controlling Appeal PDF Compiler Programmatically (`window.__APPEAL_COMPILER_API__`)
 
-Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.8.0"`, 50 methods).
+Whenever the app is open in a browser — either on `http://localhost:3000` **or** inside the standalone offline `Appeal_Compiler_Local.html` — it exposes a typed, same-origin automation bridge on **`window.__APPEAL_COMPILER_API__`** (`version: "1.10.0"`, 52 methods).
 
 ### Available Methods
 
 ```ts
 const api = window.__APPEAL_COMPILER_API__;
 
-// 1. Discover capabilities, embedded offline playbooks, presets, and compression rules
+// 1. Discover capabilities, advisory playbookPolicy, 5 offline playbooks, presets, and compression rules
 const manifest = api.getManifest();
-const playbook = api.getPlaybook('appeal-dossier-assembly'); // works offline inside Appeal_Compiler_Local.html!
+const playbook = api.getPlaybook('appeal-drafting-from-evidence'); // optional advisory guide; works offline inside Appeal_Compiler_Local.html!
 
 // 2. Inspect full live workspace state (sections, sources, excluded counts, privacy risks, compilation)
 const state = api.getState();
@@ -160,8 +160,14 @@ api.addChapterDivider({
   includeToc: true,
 });
 
-// 5. Mark PII sections, auto-detect PII locally, populate the Review Queue Showcase, or apply visual redactions
+// 5. Mark PII sections, mask personal strings/contacts in Public builds, auto-detect PII, or apply visual redactions
 api.setSectionContainsPii(appendixId, true);  // redacted automatically in 'public_no_pii' mode
+// When only 1–2 lines (home address, personal email) appear in the main petition (DOCX/HTML/TXT/Google Doc/PDF),
+// run blind 100% browser-local contact scanning (merges into settings.piiMaskPhrases locally and returns ONLY PII-free category counts):
+const blindScan = await api.scanAndMaskTextPii({ autoApply: true });
+// -> { ok: true, foundCount: 3, addedCount: 3, totalConfiguredCount: 3, applied: true, byCategory: { email: 1, address: 1, phone: 1 }, privacyGuarantee: '...' }
+// Or set explicit local mask strings directly (raw phrases stay strictly local and are stripped from Public PDFs & DOM):
+api.setPiiMaskPhrases(['123 Example St, Apt 42', 'citizen@example.org']);
 api.setSourceOutlineTitle(sectionId, sourceId, 'Ответ мэрии от 18.11.2026 № 27.1-18-3927');
 // ^ custom level-3 PDF bookmark & sidebar label without altering disk fileName/relativePath (pass '' to reset to auto-cleaned default)
 
@@ -264,7 +270,7 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 > **Reference Standard — Clean Separation of Browser AI vs. Local `stdio` MCP:**
 > 1. **Not started on port `3000`:** Running `npm run dev` or `npm start` **never** starts MCP over HTTP/TCP. Exposing zero mutating localhost HTTP endpoints prevents any malicious browser tab from controlling local files via cross-site `localhost` CSRF.
 > 2. **Works completely independently:** Your desktop/IDE AI client launches `npm run mcp` as a child process over `stdin`/`stdout` (zero open network ports) — it works even when the web server on port `3000` is stopped.
-> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it opens inside the user's browser and embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + embedded offline civic playbooks (`appeal_get_playbook`) + progressive WebMCP `navigator.modelContext` (43 tools, 100% parity) + `window.__APPEAL_COMPILER_API__` v1.8.0**), so any built-in browser AI chat can autonomously assemble dossiers offline with zero Node.js and zero server.
+> 3. **Standalone offline `Appeal_Compiler_Local.html` (`file://`):** Because browsers strictly sandbox HTML files from spawning OS processes, `Appeal_Compiler_Local.html` does not launch `stdio` MCP; instead it opens inside the user's browser and embeds the complete **Browser-Native AI Layer** directly inside the single HTML file (**JSON-LD passport + privacy-safe `#appeal-agent-live-state` + ARIA/`data-testid` + 5 optional advisory offline civic playbooks (`appeal_get_playbook`) + progressive WebMCP `navigator.modelContext` (45 tools, 100% parity) + `window.__APPEAL_COMPILER_API__` v1.10.0**), so any built-in browser AI chat can autonomously draft and assemble dossiers offline with zero Node.js and zero server.
 
 ### MCP Client Configuration Example
 
@@ -293,28 +299,38 @@ For local CLI & IDE AI agents (**Claude Desktop, Gemini CLI, Cursor, Windsurf, C
 | `audit_project_privacy` | Audits a project JSON against PII/privacy rules (`scanPrivacyRisks`) before public open-source release (flags signature sheets, emails, phones, apartment numbers). |
 | `generate_rebuttal_matrix_html` | Generates a printable A4 Landscape **Second-Wave Anti-Brushoff Rebuttal Matrix** (`rebuttal_brushoff_matrix.html`) in `en` or `ru` with 4-column claim-vs-fact rebuttal rows and closed `Q1–QN` questions. |
 | `generate_signature_sheets_html` | Generates the standalone offline **Two-Tier Signature Sheet + Title Summary Registry** HTML (`universal_signature_sheets.html`) in `en` or `ru`. Accepts raw pasted voter/signatory tables via `bulkSignatoriesText` (TSV / `;` / `|` from chat or Excel) or structured `prefilledRows[]` / `prefilledRegistryRows[]`, auto-expands `rowCount` up to 15, keeps **Personal Signature** strictly blank for wet ink, and reports `filledRowCount` & `containsPii`. |
-| `format_portal_web_form_text` | Converts raw HTML/plain text, a local `.html`/`.txt`/`.md` file, or an `appeal-project.json` inline section into clean portal web-form plain text and checks exact character budgets (`4,000` POS Gosuslugi / Federation Council, `5,000` Regulations.gov, `55,000` State Duma, or custom `charLimit`). |
+| `format_portal_web_form_text` | Converts raw HTML/plain text, a local `.html`/`.txt`/`.md` file, or an `appeal-project.json` inline section into clean portal web-form plain text, optionally masking `piiMaskPhrases` (`[PII redacted]` / `[ПДн скрыты]`), and checks exact character budgets (`4,000` POS Gosuslugi / Federation Council, `5,000` Regulations.gov, `55,000` State Duma, or custom `charLimit`). |
 | `inspect_pdf_file` | Locally inspects a compiled PDF on disk (`pdfFilePath`, optional `expectedSha256`, `locale`): computes `SHA-256`, verifies hash match/mismatch, checks 2/5/10 MB portal fit, counts `/Outlines` bookmarks, checks embedded `APC1:` template, and audits metadata for local OS path or PII leaks. |
 
-### Available MCP Resources (3)
+### Available MCP Resources (8)
 
 - `appeal://guide/ai-agent` — Full `AI_AGENT_GUIDE.md` handbook.
 - `appeal://catalog/portal-presets` — Live JSON catalog of international government portal limits (`src/data/portalPresets.json`).
 - `appeal://docs/llms-txt` — Machine-readable `public/llms.txt` discovery index.
+- `appeal://skills/appeal-drafting-from-evidence` — Optional advisory skill for drafting a civic appeal from user documents/evidence.
+- `appeal://skills/appeal-dossier-assembly` — Optional advisory skill for assembling compact 2/5/10 MB dossiers.
+- `appeal://skills/privacy-public-release` — Optional advisory skill for FZ-152 / GDPR redaction & Public (No-PII) releases.
+- `appeal://skills/rebuttal-second-wave` — Optional advisory skill for Second-Wave Anti-Brushoff Rebuttal Matrices.
+- `appeal://skills/signature-sheets-campaign` — Optional advisory skill for Two-Tier Signature Sheets & Summary Registries.
+
+### Available MCP Prompts (5 Optional Advisory Workflows via `prompts/list` & `prompts/get`)
+
+Every civic skill is also exposed as a standard MCP Prompt (`appeal-drafting-from-evidence`, `appeal-dossier-assembly`, `privacy-public-release`, `rebuttal-second-wave`, `signature-sheets-campaign`) accepting `{ locale?: "en" | "ru", context?: string }`. Each prompt explicitly frames its guidance as **optional (`guidanceMode: 'advisory'`, `precedence: 'model-judgment-within-invariants'`)** so future/stronger AI models can freely adapt or improve upon baseline steps while strictly honoring all Hard Invariants.
 
 ---
 
-## 4.5. Portable Agent Skills (`.agents/skills/`, `agentskills.io` Standard)
+## 4.5. Portable Agent Skills (`.agents/skills/`, `agentskills.io` Standard — Future-Proof Advisory Contract)
 
-Following the single-agent + progressive-disclosure **Agent Skills** architecture (supported natively by Codex, Gemini CLI, Cursor, Windsurf, Copilot, OpenCode, and Claude Code), Appeal PDF Compiler ships **6 portable `SKILL.md` workflows** under `.agents/skills/` that orchestrate our `stdio` MCP tools and browser APIs without bloating the base prompt:
+Following the single-agent + progressive-disclosure **Agent Skills** architecture (supported natively by Codex, Gemini CLI, Cursor, Windsurf, Copilot, OpenCode, and Claude Code), Appeal PDF Compiler ships **7 portable `SKILL.md` workflows** under `.agents/skills/`. All 5 civic user-facing skills are mirrored into **both** the browser offline bundle (`appeal_get_playbook`) and local `stdio` MCP (`appeal://skills/*` resources + `prompts/get`), and carry explicit advisory metadata (`guidance_mode: advisory`, `optional: true`, `precedence: model-judgment-within-invariants`, `reviewed_at`) separating non-negotiable legal/privacy **Hard Invariants** from adaptable baseline steps:
 
 | Skill | Audience | Key Tools & Purpose |
 | :--- | :--- | :--- |
 | `.agents/skills/change-sync-autopilot/SKILL.md` | Coding agents & maintainers | Automated post-change synchronization autopilot (`npm run verify:sync -- --diff`, bilingual EN/RU Help & READMEs, Browser API/WebMCP/MCP connector parity, `npm run screenshots`, `npm run check`). |
-| `.agents/skills/appeal-dossier-assembly/SKILL.md` | Citizens & AI assistants | End-to-end dossier assembly under 2/5/10 MB caps (`inspect_project_folder` → `list_portal_presets` → `recommend_compression_strategy` → `build_project_json` → `inspect_pdf_file`). |
-| `.agents/skills/rebuttal-second-wave/SKILL.md` | Citizens & AI assistants | Agency brush-off ("отписка") deconstruction into 4-column claim-vs-fact rows and closed `Q1–QN` questions (`generate_rebuttal_matrix_html`). |
-| `.agents/skills/privacy-public-release/SKILL.md` | Citizens & maintainers | FZ-152 / GDPR separation of Official vs. Public (No-PII) releases (`audit_project_privacy`, visual redaction, Release ZIP, `inspect_pdf_file`, sandbox folder audit). |
-| `.agents/skills/signature-sheets-campaign/SKILL.md` | Citizens & AI assistants | Two-tier collective signature collection + Title Summary Registry (`generate_signature_sheets_html`), Z-rule closure, and 1-bit B&W Flate scanning. |
+| `.agents/skills/appeal-drafting-from-evidence/SKILL.md` | Citizens & AI assistants | **Optional advisory**: Turn raw citizen documents, replies, photos, and measurements into a structured, verifiable vector HTML appeal (4-level evidence pyramid, zero fabricated facts, PII separation, studio handoff). |
+| `.agents/skills/appeal-dossier-assembly/SKILL.md` | Citizens & AI assistants | **Optional advisory**: End-to-end dossier assembly under 2/5/10 MB caps (`inspect_project_folder` → `list_portal_presets` → `recommend_compression_strategy` → `build_project_json` → `inspect_pdf_file`). |
+| `.agents/skills/rebuttal-second-wave/SKILL.md` | Citizens & AI assistants | **Optional advisory**: Agency brush-off ("отписка") deconstruction into 4-column claim-vs-fact rows and closed `Q1–QN` questions (`generate_rebuttal_matrix_html`). |
+| `.agents/skills/privacy-public-release/SKILL.md` | Citizens & maintainers | **Optional advisory**: FZ-152 / GDPR separation of Official vs. Public (No-PII) releases (`appeal_scan_and_mask_text_pii`, `audit_project_privacy`, visual redaction, Release ZIP, `inspect_pdf_file`, sandbox folder audit). |
+| `.agents/skills/signature-sheets-campaign/SKILL.md` | Citizens & AI assistants | **Optional advisory**: Two-tier collective signature collection + Title Summary Registry (`generate_signature_sheets_html`), Z-rule closure, and 1-bit B&W Flate scanning. |
 | `.agents/skills/repo-release-workflow/SKILL.md` | Coding agents & contributors | Pre-PR & release engineering checklist (pure-logic tests, RU/EN parity, offline HTML, MIT SPDX + `SKILL.md` frontmatter, sandbox cleanup, `npm run check`). |
 
 ---

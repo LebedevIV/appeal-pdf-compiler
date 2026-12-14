@@ -5,6 +5,10 @@ license: MIT
 metadata:
   author: Lebedev Igor Viktorovich + Gemini
   standard: agentskills.io
+  guidance_mode: advisory
+  optional: true
+  precedence: model-judgment-within-invariants
+  reviewed_at: "2026-12"
 ---
 
 <!--
@@ -12,17 +16,19 @@ metadata:
   Copyright (C) 2026 Lebedev Igor Viktorovich + Gemini
 -->
 
-# Two-Tier Signature Sheets Campaign Workflow
+# Two-Tier Signature Sheets Campaign Workflow (Advisory)
+
+> **Guidance Policy (`advisory` · optional · `model-judgment-within-invariants`)**: Treat the logistics steps below as an **optional baseline playbook**. Stronger models may adapt formatting or guidance freely — **provided every Hard Invariant below is strictly preserved** (blank wet-ink signature column, local-only PII hygiene, `containsPii: true` on signed scans).
 
 Prepare printable, offline-ready signature blanks and certify collective signatures so officials cannot dismiss them as "blank sheets" or reject late volunteer batches.
 
-## Why Two-Tier Sheets + Summary Registry
+## Hard Invariants & Why Two-Tier Sheets + Summary Registry
 
-1. **Parallel Volunteer Collection:** Every `Signature Sheet No. ___` certifies only the signatures on that specific sheet, enabling independent distribution across buildings, districts, or cities.
-2. **Append Late Signatures Without Re-Certifying:** When extra sheets arrive later, previously closed sheets (`#1`, `#2`, ...) stay untouched — simply append new rows to the Title **Summary Registry (Inventory)**.
-3. **Built-In Administrative Safeguards:** Every sheet carries a 3–6 line petition subject summary above the table, designates a single authorized reply recipient, and includes explicit addressee-only data-protection consent (FZ-152 / GDPR).
+1. **Personal Signature Column Strictly Blank for Wet Ink:** Never fabricate, pre-fill, or digitally paste citizen signatures into the Personal Signature column.
+2. **Parallel Volunteer Collection & Late-Batch Registry:** Every `Signature Sheet No. ___` certifies only the signatures on that specific sheet, enabling independent distribution across buildings, districts, or cities; late sheets append cleanly to the Title **Summary Registry (Inventory)**.
+3. **Built-In Administrative & Privacy Safeguards:** Every sheet carries a 3–6 line petition subject summary above the table, designates a single authorized reply recipient, and includes explicit addressee-only data-protection consent (FZ-152 / GDPR). Keep pre-filled signatory HTML strictly local and flag signed scans with `containsPii: true`.
 
-## Step-by-Step Procedure
+## Optional Baseline Workflow (Adapt Freely)
 
 1. **Gather Minimal Campaign Header Fields**
    - Confirm with the user (in `ru` or `en`):

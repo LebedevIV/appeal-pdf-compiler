@@ -10,6 +10,7 @@ import {
   isChapterDivider,
   isSectionMarkedPii,
 } from './compilerLogic';
+import { maskPiiInPlainText } from './piiTextMasking';
 
 export type PortalWebFormStatus = 'empty' | 'ok' | 'near_limit' | 'over_limit';
 
@@ -256,11 +257,20 @@ export function buildPortalWebFormReport(params: {
   includeSummary: boolean;
   maxTextChars?: number | null;
   locale?: AppLocale;
+  piiMaskPhrases?: readonly string[];
 }): PortalWebFormReport {
-  const cleanBody = normalizePortalPlainText(params.bodyText);
-  const cleanSummary = params.includeSummary
+  const effectiveLocale = params.locale || 'ru';
+  const rawBody = normalizePortalPlainText(params.bodyText);
+  const rawSummary = params.includeSummary
     ? normalizePortalPlainText(params.summaryText || '')
     : '';
+  const hasMask = Array.isArray(params.piiMaskPhrases) && params.piiMaskPhrases.length > 0;
+  const cleanBody = hasMask
+    ? maskPiiInPlainText(rawBody, params.piiMaskPhrases, effectiveLocale).text
+    : rawBody;
+  const cleanSummary = hasMask
+    ? maskPiiInPlainText(rawSummary, params.piiMaskPhrases, effectiveLocale).text
+    : rawSummary;
 
   let combinedText = cleanBody;
   let effectiveSummaryChars = 0;
